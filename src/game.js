@@ -6,6 +6,8 @@ import { buildLevel, groundAt, syncTerrain, THREE } from './world.js';
 import * as O from './objects.js';
 import { DRAWABLES, DECOY_INK } from './drawables.js';
 
+const reduceMotion = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 export const INK = { start: 60, max: 100, regen: 3.5 };
 const RESCUE_WAIT = 22; // seconds a trapped family can wait before the flood catches them
 const LINE_MAX = 14; // cells
@@ -184,8 +186,9 @@ export function build(g, key, a, b, strength, strokes) {
   } else {
     mesh = O.doodleMesh(strokes);
     mesh.userData.update = (m, t) => {
-      m.userData.card.rotation.y = Math.sin(t * 0.8) * 0.5;
-      m.position.y = surfaceY(g, a.x, a.z) + Math.sin(t * 2) * 0.15;
+      const bob = reduceMotion ? 0 : 1;
+      m.userData.card.rotation.y = Math.sin(t * 0.8) * 0.5 * bob;
+      m.position.y = surfaceY(g, a.x, a.z) + Math.sin(t * 2) * 0.15 * bob;
     };
     note = 'it floats, but it will not stop water';
   }
@@ -253,5 +256,6 @@ function sail(g, boat, dt) {
 
 function wobble(world, mesh) {
   const base = mesh.rotation.z;
+  if (reduceMotion) return void (mesh.rotation.z = base + 0.08); // a still tilt keeps the "unsure" signal
   world.objects.push({ update: (dt, t) => { mesh.rotation.z = base + Math.sin(t * 5) * 0.08; } });
 }

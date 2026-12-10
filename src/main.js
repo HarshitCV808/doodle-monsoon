@@ -212,12 +212,12 @@ function flyInk(tx, ty, mesh) {
     if (reduceMotion) return;
     const s = mesh.scale.clone();
     let t = 0;
-    mesh.scale.setScalar(0.001);
+    mesh.scale.multiplyScalar(0.3); // starts about the size the ink card lands at
     world.objects.push({
       update: (dt) => {
         if (t >= 1) return;
         t = Math.min(1, t + dt / 0.42);
-        const k = 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2; // ease-out-back: a small overshoot then settle
+        const k = 0.3 + 0.7 * (1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2); // ease-out-back from 0.3: a small overshoot then settle
         mesh.scale.set(s.x * k, s.y * k, s.z * k);
       },
     });
@@ -234,12 +234,12 @@ function flyInk(tx, ty, mesh) {
     .animate(
       [
         { transform: 'translate(0,0) scale(1) rotate(-1.2deg)', opacity: 1 },
-        { transform: `translate(${dx}px,${dy}px) scale(0.12) rotate(8deg)`, opacity: 0.2 },
+        { transform: `translate(${dx}px,${dy}px) scale(0.12) rotate(8deg)`, opacity: 0 },
       ],
-      { duration: 420, easing: 'cubic-bezier(0.55, 0, 0.75, 0.25)' }, // speeds up as it drops into the map
+      { duration: 340, easing: 'cubic-bezier(0.77, 0, 0.175, 1)' }, // moves across the screen: strong ease-in-out
     )
     .finished.then(() => img.remove());
-  setTimeout(grow, 360);
+  setTimeout(grow, 280);
 }
 
 // ---- tutorial (first ward only) -------------------------------------------------------------
@@ -416,7 +416,7 @@ function frame(now) {
   } else if (mode === 'result' && idle > IDLE_RESULT) toTitle();
   for (const c of clouds) {
     c.life -= dt;
-    c.grp.position.x = Math.min(c.w.x, c.grp.position.x + dt * 12);
+    c.grp.position.x += (c.w.x - c.grp.position.x) * (1 - Math.exp(-dt * 4)); // eases in to a stop
     c.grp.visible = c.life > 0;
   }
   render(world, dt, mode === 'title' ? 0.7 : g.paused ? 0.25 : Math.min(1, g.sim.rain / 0.004));

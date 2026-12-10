@@ -48,7 +48,7 @@ button { font: inherit; cursor: pointer; }
 }
 .ghost:active { transform: scale(0.97); }
 .ghost.small { font-size: 0.85rem; padding: 0.3em 0.7em; }
-@media (hover: hover) { .ghost:hover { opacity: 1; } .primary:hover { background: #f6cf52; } }
+@media (hover: hover) and (pointer: fine) { .ghost:hover { opacity: 1; } .primary:hover { background: #f6cf52; } }
 
 /* ---- status bar ---- */
 .status {
@@ -148,6 +148,8 @@ button { font: inherit; cursor: pointer; }
 }
 .director { top: 86px; background: rgba(27, 42, 51, 0.92); border: 2px solid var(--auto); }
 .director strong { color: var(--auto); }
+.director, .toast { transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out); }
+@starting-style { .director, .toast { opacity: 0; transform: translate(-50%, 6px); } }
 .toast { bottom: 26px; background: var(--paper); color: var(--ink-text); font-size: 0.95rem; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3); max-width: min(440px, calc(100vw - 720px)); min-width: 260px; }
 .toast b { color: var(--ink); }
 .coach {
@@ -225,5 +227,6 @@ button { font: inherit; cursor: pointer; }
   .coach { right: 250px; width: auto; left: 10px; bottom: 150px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+  /* gentler, not zero: fades stay, movement goes */
+  *, *::before, *::after { transition-property: opacity, background-color, color !important; animation-duration: 0.01ms !important; }
 }
