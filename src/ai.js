@@ -43,7 +43,10 @@ export async function initAI(onChange, onProgress) {
   // everything the CPU backend needs, downloaded side by side
   const [labels, model, ort, wasm] = await Promise.all([
     fetch(`${BASE}models/labels.json`).then((r) => r.json()),
-    fetch(MODEL).then((r) => r.arrayBuffer()),
+    fetch(MODEL).then((r) => {
+      if (!r.ok) throw new Error(`${MODEL} answered ${r.status}`);
+      return r.arrayBuffer();
+    }),
     import('onnxruntime-web/wasm'),
     fetchWithProgress(wasmUrl, onProgress),
   ]);

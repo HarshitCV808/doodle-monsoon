@@ -54,7 +54,7 @@ button { font: inherit; cursor: pointer; }
 .status {
   position: fixed; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: flex-start;
   gap: 24px; padding: 16px 20px; pointer-events: none;
-  background: linear-gradient(rgba(27, 42, 51, 0.75), rgba(27, 42, 51, 0));
+  background: linear-gradient(rgba(27, 42, 51, 0.85), rgba(27, 42, 51, 0));
 }
 .ward h2 { margin: 0 0 6px; font-size: 1.35rem; font-weight: 700; letter-spacing: 0.01em; }
 .clock { width: 220px; height: 6px; border-radius: 3px; background: rgba(243, 246, 242, 0.2); overflow: hidden; }
@@ -63,7 +63,7 @@ button { font: inherit; cursor: pointer; }
 .meter { display: flex; align-items: center; gap: 10px; }
 .meter svg { width: 26px; height: 26px; fill: var(--hud-text); flex: none; }
 #hospital-meter svg { fill: #ff8f96; }
-.meter-label { display: block; font-size: 0.8rem; opacity: 0.85; }
+.meter-label { display: block; font-size: 0.92rem; }
 .meter .bar { width: 140px; }
 .bar { height: 10px; border-radius: 5px; background: rgba(243, 246, 242, 0.22); overflow: hidden; }
 .bar span { display: block; height: 100%; width: 100%; background: var(--hud-text); transform: scaleX(0); transform-origin: left; transition: transform 200ms linear; }
@@ -74,7 +74,7 @@ button { font: inherit; cursor: pointer; }
 
 /* ---- the notebook ---- */
 #notebook {
-  position: fixed; right: 22px; bottom: 22px; width: min(330px, 34vw);
+  position: fixed; right: 22px; bottom: 22px; width: min(330px, 34vw, 48vh);
   background-color: var(--paper);
   background-image:
     linear-gradient(var(--grid) 1px, transparent 1px),
@@ -121,12 +121,21 @@ button { font: inherit; cursor: pointer; }
 
 /* ---- perf panel ---- */
 #perf {
-  position: fixed; left: 18px; bottom: 18px; width: 268px; padding: 12px 14px;
+  position: fixed; left: 18px; bottom: 18px; width: 268px; padding: 8px 14px;
   background: rgba(27, 42, 51, 0.88); border: 1px solid rgba(243, 246, 242, 0.14); border-radius: 8px;
   font-size: 0.85rem; backdrop-filter: blur(6px);
 }
-.perf-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-weight: 700; }
+.perf-head { all: unset; box-sizing: border-box; cursor: pointer; display: flex; gap: 8px; align-items: center; width: 100%; padding: 2px 0; font-weight: 700; }
+.perf-head:focus-visible { outline: 3px solid var(--auto); outline-offset: 3px; border-radius: 4px; }
+.perf-sum { flex: 1; font-weight: 400; font-variant-numeric: tabular-nums; text-align: right; }
+.chev { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; transition: transform 200ms var(--ease-out); }
+#perf:not(.open) { width: auto; }
+#perf:not(.open) #perf-body { display: none; }
+#perf:not(.open) .chev { transform: rotate(180deg); }
+#perf-body { padding-top: 8px; }
+.offline { display: block; margin-bottom: 6px; }
 .offline { font-weight: 400; color: #a6e3b2; }
+.offline[hidden] { display: none; }
 .offline::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: #a6e3b2; }
 .seg { display: flex; border: 1px solid rgba(243, 246, 242, 0.3); border-radius: 6px; overflow: hidden; }
 .seg button { flex: 1; background: none; border: 0; color: var(--hud-text); padding: 6px 4px; font-size: 0.82rem; opacity: 0.8; }
@@ -153,7 +162,7 @@ button { font: inherit; cursor: pointer; }
 .toast { bottom: 26px; background: var(--paper); color: var(--ink-text); font-size: 0.95rem; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3); max-width: min(440px, calc(100vw - 720px)); min-width: 260px; }
 .toast b { color: var(--ink); }
 .coach {
-  position: fixed; right: calc(min(330px, 34vw) + 50px); bottom: 120px; width: 300px; padding: 14px 16px;
+  position: fixed; right: calc(min(330px, 34vw, 48vh) + 50px); bottom: 120px; width: 300px; padding: 14px 16px;
   background: var(--paper); color: var(--ink-text); border-radius: var(--radius-paper); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
 }
 .coach p { margin: 0 0 10px; font: 400 1.15rem/1.3 var(--hand); }
@@ -161,18 +170,18 @@ button { font: inherit; cursor: pointer; }
 .coach .ghost { color: var(--ink); }
 .coach-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .primary.small { font-size: 0.95rem; padding: 0.45em 1em; }
-.goal { margin: 4px 0 0; font-size: 0.9rem; opacity: 0.9; }
+.goal { margin: 4px 0 6px; font-size: 1rem; }
 .goal::before { content: '\2605  '; color: var(--auto); }
 /* the tutorial highlights the thing it is talking about */
-.spotlight { outline: 3px dashed var(--auto); outline-offset: 4px; border-radius: 4px; }
+.spotlight, #pad.spotlight { outline: 3px dashed var(--auto); outline-offset: 4px; border-radius: 4px; }
 
 #labels { position: fixed; inset: 0; pointer-events: none; }
 .tag {
   position: absolute; left: 0; top: 0; will-change: transform; padding: 2px 8px; border-radius: 10px; white-space: nowrap;
-  font-size: 0.8rem; font-weight: 700; background: var(--auto); color: var(--slate);
+  font-size: 0.92rem; font-weight: 700; background: var(--auto); color: var(--slate);
 }
 .tag.safe { background: #a6e3b2; }
-.tag.trapped { background: #ff8f96; }
+.tag.trapped { background: #ff8f96; z-index: 1; } /* when tags overlap, the family that needs help stays on top */
 .tag.caught { background: #d9dfe3; }
 
 .flight { position: fixed; pointer-events: none; z-index: 5; transform-origin: center; }
@@ -210,14 +219,14 @@ button { font: inherit; cursor: pointer; }
 .wards { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .wards button {
   all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; width: 100%;
-  padding: 8px 12px; border-radius: 6px; background: rgba(243, 246, 242, 0.08); border: 1.5px solid rgba(243, 246, 242, 0.25);
+  padding: 8px 12px; border-radius: 6px; background: rgba(27, 42, 51, 0.6); border: 1.5px solid rgba(243, 246, 242, 0.25);
   transition: background-color 160ms, transform 160ms var(--ease-out);
 }
 .wards button:active { transform: scale(0.98); }
 .wards button:focus-visible { outline: 3px solid var(--auto); outline-offset: 2px; }
-@media (hover: hover) and (pointer: fine) { .wards button:hover { background: rgba(243, 246, 242, 0.16); } }
+@media (hover: hover) and (pointer: fine) { .wards button:hover { background: rgba(27, 42, 51, 0.85); } }
 .wards b { font-weight: 700; }
-.wards .ward-goal { grid-column: 1; font-size: 0.85rem; opacity: 0.85; }
+.wards .ward-goal { grid-column: 1; font-size: 0.92rem; }
 .wards .ward-stars { grid-row: 1 / span 2; grid-column: 2; align-self: center; color: var(--auto); font-size: 1.2rem; letter-spacing: 2px; }
 .wards button:disabled { cursor: progress; opacity: 0.6; }
 
@@ -254,6 +263,27 @@ button { font: inherit; cursor: pointer; }
 .learned b { color: var(--ink); }
 .result-actions { display: flex; gap: 12px; margin-top: 20px; flex-wrap: wrap; }
 .result-actions .ghost { color: var(--ink); }
+
+/* pause and the start-of-ward countdown */
+.pause-btn { all: unset; pointer-events: auto; cursor: pointer; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 8px; border: 1.5px solid rgba(243, 246, 242, 0.35); flex: none; margin-left: auto; }
+.pause-btn svg { width: 18px; height: 18px; fill: var(--hud-text); }
+.pause-btn:focus-visible { outline: 3px solid var(--auto); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .pause-btn:hover { background: rgba(243, 246, 242, 0.12); } }
+#pause { background: rgba(27, 42, 51, 0.7); z-index: 10; }
+.pause-card { width: min(460px, 100%); background: var(--paper); color: var(--ink-text); border-radius: var(--radius-paper); padding: 22px 26px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45); }
+.pause-card h1 { font: 700 2.3rem/1.1 var(--hand); color: var(--ink); margin: 0 0 8px; }
+.pause-card p { margin: 0 0 6px; }
+.pause-card .keys { color: var(--muted); font-size: 0.92rem; }
+.pause-card .ghost { color: var(--ink); }
+.countdown {
+  position: fixed; left: 50%; top: 42%; z-index: 6; transform: translate(-50%, -50%); pointer-events: none;
+  font: 700 clamp(5rem, 14vw, 9rem)/1 var(--hand); color: var(--paper); text-shadow: 4px 4px 0 var(--ink);
+}
+.countdown.tick { animation: tick 260ms var(--ease-out); }
+@keyframes tick { from { opacity: 0; transform: translate(-50%, -50%) scale(0.9); } }
+.stars .star { display: inline-block; }
+.stars .star.got { animation: star-in 300ms var(--ease-out) backwards; }
+@keyframes star-in { from { opacity: 0; transform: scale(0.6) rotate(-12deg); } }
 
 /* small screens: keep the pad usable, drop the perf panel to a strip */
 @media (max-width: 760px) {

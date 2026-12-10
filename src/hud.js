@@ -48,7 +48,14 @@ export function renderBackends(onPick) {
     $('backend-seg').after(d);
   }
   d.textContent = dev ? `Using ${dev}` : '';
+  activeLabel = seg.querySelector('[aria-checked="true"]')?.textContent || 'CPU';
+  perfSummary();
 }
+
+// the collapsed panel is one line: backend, last drawing, frame rate
+let activeLabel = 'CPU';
+const perfSummary = () => ($('perf-sum').textContent = [activeLabel, $('perf-ms').textContent, $('perf-fps').textContent].filter((t) => t !== '–').join(' · '));
+$('perf-toggle').onclick = () => $('perf-toggle').setAttribute('aria-expanded', $('perf').classList.toggle('open'));
 
 let fpsFrames = 0, fpsT = 0;
 export function tickPerf(dt) {
@@ -57,11 +64,13 @@ export function tickPerf(dt) {
   if (fpsT >= 0.5) {
     $('perf-fps').textContent = `${Math.round(fpsFrames / fpsT)} fps`;
     fpsFrames = fpsT = 0;
+    perfSummary();
   }
 }
 
 export function showInference(ms) {
   $('perf-ms').textContent = `${ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms`;
+  perfSummary();
   // sparkline: recent inference times, shared 0..max scale, newest at the right
   const h = ai.history, svg = $('spark');
   const max = Math.max(5, ...h);

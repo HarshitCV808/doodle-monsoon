@@ -75,7 +75,7 @@ export function targetsOf(level, groups, defended = () => false) {
   const t = [{ name: 'the hospital', x: h.x, z: h.z, weight: 0.1, defended: defended(h.x, h.z) }];
   level.houses.forEach((o, k) => {
     if (!groups || groups[k].state === 'home' || groups[k].state === 'stranded')
-      t.push({ name: `the family at house ${k + 1}`, x: o.x, z: o.z, weight: 0, defended: defended(o.x, o.z) });
+      t.push({ name: o.family?.replace(/^The /, 'the ') || `the family at house ${k + 1}`, x: o.x, z: o.z, weight: 0, defended: defended(o.x, o.z) });
   });
   return t;
 }

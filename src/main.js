@@ -15,7 +15,11 @@ const world = createWorld($('scene'));
 let g = null, levelIndex = 0, mode = 'title', choice = null, tutorial = null, idle = 0, aiReady = false;
 const levelAt = (i) => (i < 0 ? PRACTICE : LEVELS[i]); // -1 is the practice ward
 const starText = (n) => '★'.repeat(n) + '☆'.repeat(3 - n);
+// grammar for data we don't control: AI labels ('umbrella') and the bus ('Bus 500D is trapped')
+const withA = (label) => (/^the /i.test(label) ? label : `${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${label}`);
+const isAre = (name) => (/^the /i.test(name) ? 'are' : 'is');
 const toolNames = (keys) => keys.map((k) => DRAWABLES[k].name.toLowerCase());
+const rescuersIn = (lv) => toolNames(lv.tools.filter((k) => DRAWABLES[k].rescue)).map((n) => `a ${n}`).join(' or ');
 const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode: nothing is remembered */ } },
@@ -56,10 +60,40 @@ $('bench').onclick = async () => {
 const pad = createPad($('pad'), { onStrokesChanged: recognise });
 $('clear').onclick = () => pad.clear();
 addEventListener('keydown', (e) => {
-  if (mode !== 'play') return;
-  if (e.key === 'Escape') pad.clear();
+  if (e.key === 'Escape' && (mode === 'play' || paused)) return paused ? resume() : pause();
+  if (mode !== 'play' || paused) return;
+  if (e.key === 'Delete' || e.key === 'Backspace') pad.clear();
   if ((e.ctrlKey || e.metaKey) && e.key === 'z') pad.undo();
 });
+
+// ---- pause menu -----------------------------------------------------------------------------
+
+let paused = false, wasPaused = false, focusBefore = null;
+function pause() {
+  if (mode !== 'play' || paused || g.over) return;
+  paused = true;
+  $('hud').inert = true; // a real modal: Tab can't reach the notebook behind it
+  wasPaused = g.paused; // the tutorial and the countdown pause the storm too; put back what they had
+  g.paused = true;
+  focusBefore = document.activeElement;
+  $('pause').hidden = false;
+  $('resume').focus();
+}
+function closePause() {
+  paused = false;
+  $('hud').inert = false;
+  $('pause').hidden = true;
+}
+function resume() {
+  if (!paused) return;
+  closePause();
+  g.paused = wasPaused;
+  focusBefore?.focus?.();
+}
+$('pause-btn').onclick = pause;
+$('resume').onclick = resume;
+$('restart').onclick = () => (closePause(), play(levelIndex));
+$('quit').onclick = () => (closePause(), toTitle());
 
 async function recognise(strokes) {
   choice = null;
@@ -82,9 +116,9 @@ const unlocksAt = (key) => (key !== 'decoy' && !g.level.tools.includes(key) ? LE
 
 function describe(r) {
   const key = interpret([r]).key;
-  if (!key) return { key: 'decoy', html: `a ${r.label}` };
+  if (!key) return { key: 'decoy', html: withA(r.label) };
   const later = unlocksAt(key);
-  return { key, later, html: `<b>${DRAWABLES[key].name}</b> <span>(${later ? `unlocks at ${later.name}` : r.label})</span>` };
+  return { key, later, html: `<b>${DRAWABLES[key].name}</b> <span>(${later ? 'locked' : r.label})</span>` };
 }
 
 function showGuesses(top) {
@@ -101,6 +135,7 @@ function showGuesses(top) {
       btn.type = 'button';
       const d = describe(r);
       btn.innerHTML = `<span class="what">${d.html}</span><span class="conf"><span style="transform:scaleX(${r.p})"></span></span>`;
+      btn.title = d.key === 'decoy' ? r.label : `${DRAWABLES[d.key].name} (${d.later ? `unlocks at ${d.later.name}` : r.label})`; // the row may be cut off
       btn.setAttribute('aria-label', `${d.key === 'decoy' ? r.label : DRAWABLES[d.key].name}, ${Math.round(r.p * 100)} percent. Choose this.`);
       btn.onclick = () => select(top, i);
       const pct = document.createElement('span');
@@ -124,11 +159,10 @@ function select(top, i) {
     return tutorialStep('recognised', { key, label: r.label, p: r.p });
   }
   choice = { key, label: r.label, p: r.p, strength: r.p >= SURE ? 1 : 0.5, strokes: pad.strokes.map((s) => s.map((p) => [...p])) };
-  [...$('guesses').children].forEach((li, k) => li.classList.toggle('picked', k === i));
   const hint = $('build-hint');
   const cost = inkCost(key);
   if (key === 'decoy') {
-    hint.innerHTML = `The AI sees a <strong>${r.label}</strong>. That won't stop water, but you can drop it in anyway (${cost} ink). Or draw again.`;
+    hint.innerHTML = `The AI sees ${withA(r.label).slice(0, -r.label.length)}<strong>${r.label}</strong>. That won't stop water, but you can drop it in anyway (${cost} ink). Or draw again.`;
   } else {
     const d = DRAWABLES[key];
     const how = d.shape === 'line' ? 'Drag on the map' : 'Click the map';
@@ -177,6 +211,8 @@ scene.addEventListener('pointerup', (e) => {
   if (isLine && Math.hypot(b.x - a.x, b.z - a.z) < 2) b = { x: a.x + 6, z: a.z, y: a.y }; // a click lays a short east-west line
   place(a, isLine ? b : null, e);
 });
+
+scene.addEventListener('pointercancel', () => (dragFrom = null, ghostLine.visible = false)); // a touch taken over by the browser drops the drag
 
 // keyboard placement: arrows move the ring (starting at the hospital), Enter places; lines take two Enters
 let kbAt = null, kbFrom = null;
@@ -318,11 +354,13 @@ function tutorialStep(what, c) {
     g.paused = false;
     burst(g.level.flood);
     coach('Here comes the water. Watch what your wall does.');
-    t.timer = setTimeout(() => {
+    const next = () => {
       if (tutorial !== t || t.step !== 'watch') return;
+      if (paused) return (t.timer = setTimeout(next, 500)); // wait for the pause menu to close
       coach('Your wall held: the water piles up behind it and the Lees stay dry. But rain is filling the hollow where <b>the Patils</b> live…');
       burst(g.level.hollow);
-    }, 8000);
+    };
+    t.timer = setTimeout(next, 8000);
   } else if (what === 'stranded' && t.step === 'watch') {
     t.step = 'ladder';
     g.paused = true; // no countdown while you learn
@@ -369,12 +407,14 @@ const events = {
     } else if (ev.land && !reduceMotion) world.flash = 0.6;
   },
   family(f, what) {
-    const rescuers = toolNames(g.level.tools.filter((k) => DRAWABLES[k].rescue)).map((n) => `a ${n}`);
-    if (what === 'stranded') hud.toast(`<b>${f.house.family} are trapped.</b> ${f.house.note} Send ${rescuers.join(' or ')}.`, 5000);
+    if (what === 'stranded') hud.toast(`<b>${f.house.family} ${isAre(f.house.family)} trapped.</b> ${f.house.note} Send ${rescuersIn(g.level)}.`, 5000);
     if (what === 'caught') hud.toast(`<b>${f.house.family} waited too long.</b> Rescue teams will reach them after the storm.`);
-    if (what === 'safe') hud.toast(`<b>${f.house.family} are safe.</b>`);
+    if (what === 'safe') hud.toast(`<b>${f.house.family} ${isAre(f.house.family)} safe.</b>`);
   },
-  over: (r) => setTimeout(() => showResult(r), 600),
+  over: (r) => {
+    const ward = g; // only if the player is still on this ward (not restarted or back at the title)
+    setTimeout(() => g === ward && mode === 'play' && showResult(r), 600);
+  },
 };
 
 const CLOUD_MAT = new THREE.MeshLambertMaterial({ color: '#3a4650', transparent: true, opacity: 0.75, flatShading: true });
@@ -424,7 +464,35 @@ function play(i) {
   begin(i);
   pad.fit();
   stopTutorial();
+  closePause();
+  countdown = 0;
   if (i < 0) startTutorial();
+  else startCountdown();
+}
+
+// 3-2-1 before the rain starts: time to read the goal and the Monsoon AI's taunt (you can already draw)
+let countdown = 0;
+function startCountdown() {
+  countdown = 3;
+  g.paused = true;
+  showCount('3');
+}
+function showCount(text) {
+  const el = $('countdown');
+  el.hidden = !text;
+  el.textContent = text;
+  el.classList.remove('tick');
+  void el.offsetWidth; // restart the pop for each number
+  el.classList.add('tick');
+}
+function tickCountdown(dt) {
+  if (!countdown || paused) return;
+  const shown = Math.ceil(countdown);
+  countdown = Math.max(0, countdown - dt);
+  if (!countdown) {
+    showCount('');
+    g.paused = false;
+  } else if (Math.ceil(countdown) !== shown) showCount(String(Math.ceil(countdown)));
 }
 
 function showResult(r) {
@@ -440,7 +508,8 @@ function showResult(r) {
   const key = `dm-stars-${r.level.id}`;
   store.set(key, Math.max(got, +store.get(key) || 0));
   const starLines = ['The hospital stayed open', 'Nobody was left behind', r.level.goal.text];
-  $('result-stars').innerHTML = `<span aria-hidden="true">${starText(got)}</span><span class="sr-only">${got} of 3 stars.</span>
+  const starSpans = [0, 1, 2].map((k) => `<span class="star${k < got ? ' got' : ''}" style="animation-delay:${200 + k * 140}ms">${k < got ? '★' : '☆'}</span>`).join('');
+  $('result-stars').innerHTML = `<span aria-hidden="true">${starSpans}</span><span class="sr-only">${got} of 3 stars.</span>
     <small>You vs the Monsoon AI: ${r.stars.map((ok, k) => `${ok ? '✓' : '✗'} ${starLines[k]}`).join(' · ')}</small>`;
   const fate = { home: 'stayed dry', safe: 'rescued', waiting: 'waiting on the roof for rescue teams', caught: 'had to be rescued after the storm' };
   $('result-families').innerHTML = r.groups
@@ -453,7 +522,11 @@ function showResult(r) {
       ? 'Patients had to be moved out in the rain. Protect the hospital first: walls and drains upstream of it work best.'
       : last
         ? `Across all three wards you kept ${totals.safe} of ${totals.total} people safe and avoided about ${hud.rupees(totals.saved)} of damage.`
-        : r.level.blurb;
+        : !r.stars[1]
+          ? `Some families waited on their roofs. When a tag turns pink, send ${rescuersIn(r.level)}.`
+          : !r.stars[2]
+            ? `One more star: ${r.level.goal.text.replace(/^./, (c) => c.toLowerCase())}.`
+            : 'Three stars: you beat the Monsoon AI in this ward.';
   const avg = totals.drawings ? totals.ms / totals.drawings : 0;
   $('result-stats').innerHTML = [
     [`${r.safe} of ${r.total}`, 'people safe'],
@@ -466,7 +539,12 @@ function showResult(r) {
   $('next').textContent = last ? 'Play again from the start' : `Next ward: ${LEVELS[levelIndex + 1].name}`;
   $('result').hidden = false;
   hud.drawChart(r.series, r.baseline, r.level.duration);
-  $('next').focus();
+  // a rough ward: offer the replay first
+  const retryFirst = got <= 1 && !last;
+  $('retry').className = retryFirst ? 'primary' : 'ghost';
+  $('next').className = retryFirst ? 'ghost' : 'primary';
+  $('result-actions').prepend(retryFirst ? $('retry') : $('next'));
+  (retryFirst ? $('retry') : $('next')).focus();
 }
 $('next').onclick = () => {
   if (levelIndex === LEVELS.length - 1) {
@@ -481,7 +559,7 @@ $('practice').onclick = () => play(-1);
 // title: the three wards with their goals and your best stars
 function renderTitle() {
   const practised = !!store.get('dm-practised');
-  if (aiReady) startBtn.textContent = practised ? 'Start the storm' : 'Start (with a 1-minute practice)';
+  if (aiReady) startBtn.textContent = practised ? 'Start the storm' : 'Start with a 1-minute practice';
   $('practice').hidden = !practised;
   $('wards').replaceChildren(
     ...LEVELS.map((lv, i) => {
@@ -502,6 +580,9 @@ renderTitle();
 function toTitle() {
   mode = 'title';
   stopTutorial();
+  closePause();
+  countdown = 0;
+  showCount('');
   Object.assign(totals, { safe: 0, total: 0, saved: 0 });
   $('hud').hidden = $('result').hidden = $('coach').hidden = true;
   $('title').hidden = false;
@@ -535,6 +616,7 @@ function frame(now) {
   }
   idle += dt;
   if (mode === 'title' && g.over) begin(0), (g.events = {});
+  tickCountdown(dt);
   update(g, dt);
   syncWater(world, g.sim, dt);
   if (mode === 'play') {

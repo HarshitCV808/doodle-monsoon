@@ -53,6 +53,8 @@ export function createWorld(canvas) {
 // ---- level geometry -------------------------------------------------------------------------
 
 export function buildLevel(world, level, sim) {
+  // free the old ward's GPU buffers (shared parts like the bus just re-upload on next use)
+  world.layer.traverse((o) => o.geometry?.dispose());
   world.layer.clear();
   world.level = level;
   world.objects = [];
