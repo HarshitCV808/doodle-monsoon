@@ -1,0 +1,68 @@
+---
+name: doodle-monsoon
+description: Project guide for Doodle Monsoon (doodle-monsoon/), the CMRIT x Intel Game for Good 2026 entry where players draw flood defences that an on-device sketch model turns into 3D objects in a Bengaluru ward. Use it for any change to this game: adding or tuning a drawable, a ward/level, the flood sim or the monsoon director, retraining the sketch model, the HUD or perf panel, deploying to GitHub Pages, testing on the Intel Windows laptop, or planning the trailer and finals demo. Read it before editing files in doodle-monsoon/ even for small fixes.
+---
+
+# Doodle Monsoon
+
+Live: https://harshitcv808.github.io/doodle-monsoon/ (repo HarshitCV808/doodle-monsoon, the game is served from the `gh-pages` branch).
+Judged out of 10: Creativity & Gameplay 3, Intel tech 3, Real-world relevance 2, Execution & measurable demo 2. Judges play from the link, so everything must work with no install. The local OpenVINO server is an upgrade, never a requirement.
+
+For the browser-AI plumbing (ONNX Runtime Web, the OpenVINO WebSocket protocol, the perf panel, offline support), use the `on-device-ai-web` skill. This skill covers what's specific to this game.
+
+## Code map
+- `src/sim.js`: 64×64 grid flood sim. Arrays: `ground`, `block` (walls), `water`, `sink`/`sinkCap`, `rainMul`. Pure JS, no three.js. Flow is 4-way, so line objects must be 8-connected to be watertight (`lineCells` in game.js).
+- `src/levels.js`: wards built with `ward({shape, roads, canals, outlets, hospital, houses, bursts})`. `paint()` colours the ground from the same road and canal segments that cut the height.
+- `src/storm.js`: scripted rain, damage in ₹, `runBaseline()` (the same storm plus the director, with no player). `src/director.js`: picks the weakest target, aims uphill of it, gives a reason, and scales intensity with how well the player is doing.
+- `src/game.js`: a level in play: the families' states (`home → stranded → safe | caught`, with `waiting` at the end), the hospital meter, ink, and `build()` with what each object does to the sim.
+- `src/world.js` (scene, water shader, rain) and `src/objects.js` (meshes): built-in shapes only.
+- `src/pad.js`, `src/raster.js` (strokes → 28×28, framed like Quick Draw), `src/ai.js` (backends and timing).
+- `src/hud.js`, `src/main.js` (flow, tutorial, ink flight, results, kiosk idle reset), `src/style.css`.
+- `server/`: optional OpenVINO backend (`start-openvino.bat`). `scripts/`: training, sim self-test, deploy.
+
+## Drawables (src/drawables.js)
+Quick Draw has no drain, pump, wall or rain-garden class, so each object accepts the classes people actually draw:
+
+| Object | Classes | Placed by | Effect |
+|---|---|---|---|
+| Sandbag wall | fence, The Great Wall of China | drag | `block` +1.1 m along the line |
+| Storm drain | river, squiggle | drag | lowers ground along the line, sink at the low end |
+| Rescue boat | canoe, sailboat, speedboat | click | sails to the nearest trapped family, then to high ground |
+| Ladder | ladder, stairs | click | family within 5 cells climbs to the roof |
+| Tree | tree, palm tree | click | small capped sink, 40% less rain around it |
+| Pump | garden hose, bucket, fire hydrant | click | strong sink for 25 s |
+| Footbridge | bridge | click | family within 10 cells walks to high ground |
+| Rain garden | garden, flower, house plant, pond | click | sink that fills up (cap) |
+
+The other 11 model classes (cat, duck, fish, umbrella, helicopter, car, house, sun, star, smiley face, cloud) are honest decoys: the player's own ink becomes a floating paper cut-out that does nothing. A top guess under 50% builds the object wobbly at half strength. The player can pick the 2nd or 3rd guess instead.
+
+To add an object: add the entry and classes in `drawables.js`, a mesh in `objects.js`, and a branch in `build()` in `game.js`. If it needs a new Quick Draw class, add it to `CLASSES` in `scripts/train_sketch.py`, which must stay in the same order as `public/models/labels.json`, then retrain.
+
+## Retraining the sketch model
+1. Download bitmaps with range requests from `https://storage.googleapis.com/quickdraw_dataset/full/numpy_bitmap/<class>.npy` (spaces as `%20`). **The npy header is 80 bytes**: train = bytes `0..80+784*7000-1`, val = bytes `80+784*20000 .. 80+784*21000-1`. The first training run assumed 128 bytes: every image was shifted and wrapped, yet validation still reported ~88% (validation was shifted the same way). Only the real-stroke test exposed it.
+2. `python -u scripts/train_sketch.py <data_dir> <out_dir>` (torch on Apple MPS takes ~5 min; it heats the Mac, which is normal). Copy `sketch.onnx` and `labels.json` into `public/models/`.
+3. On the dev server, open `/test.html`. It runs 1,200 held-out **real strokes** (`scripts/fixtures-strokes.json`) through the game's own rasterizer. The last result was 85.5% per class and 88.2% per game object, ~1 ms on CPU. River is the weakest class (that's why squiggle counts as a drain).
+
+## Tuning the flood
+- `node scripts/sim.test.mjs --tune` prints, for each ward, the idle damage, end depths and the mean water depth every 5 s.
+- In the dev server, `window.__dm` (dev only) exposes `g`, `build(key, a, b, strength, strokes)`, `play(i)` and `update(dt)` for scripted playtests. Fast-forward with `for (...) __dm.update(0.25)`. Boats only move in the render loop.
+- Targets: idle, the first family is trapped at ~15–20 s and everyone ends up trapped or the hospital floods. With sensible play, the first trap comes ~10 s later, damage falls to about a third, and rescues save the rest. Koramangala should be winnable and Bellandur hard.
+- The no-action baseline includes the director, so "damage avoided" is fair. ₹ rates are illustrative; the UI says "estimate".
+
+## Running and deploying
+- Dev: the "doodle-dev" launch config (Vite on :5195). The preview pane can't read Desktop files from `vite preview`, so for the production build run `npm run build`, copy `dist/` to `<scratchpad>/site/doodle-monsoon/`, and use the "doodle-dist" config (python http.server on :5196 → `/doodle-monsoon/`).
+- Deploy: `npm run deploy` (sim test, build, then copy `dist/` **on top of** the gh-pages branch). Never force-replace gh-pages: Pages caches HTML for ~10 min, and a cached page pointing at a deleted hashed script loads blank. Live about 1 min after the push.
+- Commit attribution follows the session's instructions. The gh token lacks the `workflow` scope, so there's no GitHub Actions.
+
+## Windows Intel laptop
+Target: Intel Core i5-12450H, Intel UHD (Xe) graphics, no NPU. The full checklist is in `docs/windows-test.md`; teammates follow it. Numbers from it (ms per backend, fps) go into the submission form and the pitch.
+
+## Trailer (≤ 1.5 min, ≤ 100 MB; made by the user and Claude)
+Record on the Intel laptop at 1080p (Xbox Game Bar: Win+Alt+R), no voice-over needed, captions on screen:
+1. 0–6 s: title over the rain. Caption: "Bengaluru floods every monsoon."
+2. 6–20 s: draw a fence, the top-3 guesses appear with %, drag it onto the map, and the ink flies in and becomes sandbags. Caption: "Draw it. An AI on this laptop recognises it."
+3. 20–35 s: water rises and stops at the wall; a family shows "Trapped"; draw a boat and it rescues them.
+4. 35–45 s: the Monsoon AI warning ("aiming a cloudburst at the hospital: nothing is protecting it yet").
+5. 45–60 s: the perf panel: switch CPU → Intel GPU → OpenVINO, then Compare backends. Caption: "1 ms per drawing. Offline. Nothing leaves the laptop."
+6. 60–80 s: draw a cat and it floats uselessly (the honest AI moment); then a river becomes a drain.
+7. 80–90 s: the result screen: people safe, ₹ avoided, the graph, a real-city fact. End card with the link.
