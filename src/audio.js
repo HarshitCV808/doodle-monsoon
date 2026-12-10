@@ -1,7 +1,11 @@
-// Every sound is made here with Web Audio (noise and oscillators): rain, thunder, the pencil, building,
-// rescues. Nothing to download, works offline. Browsers only allow sound after a click or key press,
+// Rain, thunder and splashes are CC0 recordings (public/sounds, see CREDITS.txt); the small UI sounds
+// (pencil, build, chimes, ticks) are made here with Web Audio. If a recording fails to load or decode,
+// its code-made version plays instead. Browsers only allow sound after a click or key press,
 // so nothing plays until unlock() runs from one.
-let ctx = null, out = null, rainGain = null, noise = null, rainNow = -1;
+let ctx = null, out = null, noise = null, rainNow = -1;
+const rain = {}; // light and heavy loops, cross-faded by storm strength
+const clips = {}; // decoded recordings by name
+const THUNDER_AT = 20.8, THUNDER_LEN = 12; // where the long rumble sits inside thunder.ogg (seconds)
 let muted = localStorage.getItem('dm-muted') === '1';
 const listeners = new Set();
 
@@ -14,6 +18,13 @@ export function setMuted(m) {
   listeners.forEach((fn) => fn(m));
 }
 
+const load = (name, file) =>
+  fetch(import.meta.env.BASE_URL + 'sounds/' + file)
+    .then((r) => r.arrayBuffer())
+    .then((b) => new Promise((ok, no) => ctx.decodeAudioData(b, ok, no))) // callback form: older Safari
+    .then((buf) => (clips[name] = buf))
+    .catch(() => {}); // stays code-made
+
 export function unlock() {
   if (ctx) return void (ctx.state === 'suspended' && ctx.resume());
   const AC = window.AudioContext || window.webkitAudioContext;
@@ -25,17 +36,34 @@ export function unlock() {
   noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
   const d = noise.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  // the rain: looping noise, bright hiss on top and a soft roar underneath
-  const src = ctx.createBufferSource();
-  src.buffer = noise;
-  src.loop = true;
-  const hiss = filter('highpass', 900), roar = filter('lowpass', 500);
-  rainGain = ctx.createGain();
-  rainGain.gain.value = 0;
-  src.connect(hiss).connect(rainGain);
-  src.connect(roar).connect(rainGain);
-  rainGain.connect(out);
-  src.start();
+  for (const k of ['light', 'heavy'])
+    load(k, `rain-${k}.m4a`).then((buf) => {
+      if (!buf) return;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      rain[k] = ctx.createGain();
+      rain[k].gain.value = 0;
+      src.connect(rain[k]).connect(out);
+      src.start();
+      rainNow = -1; // apply the current level to the new loop
+    });
+  load('thunder', 'thunder.ogg');
+  load('splash', 'splash.ogg');
+}
+
+// play a decoded recording (or part of it); false if it is not loaded
+function play(name, { gain = 1, rate = 1, from = 0, len, delay = 0 } = {}) {
+  const buf = clips[name];
+  if (!buf || !ctx || muted) return !!buf;
+  const t = ctx.currentTime + delay, src = ctx.createBufferSource(), g = ctx.createGain();
+  src.buffer = buf;
+  src.playbackRate.value = rate;
+  g.gain.value = gain;
+  if (len) g.gain.setTargetAtTime(0, t + len - 1.5, 0.5); // fade the cut-out part
+  src.connect(g).connect(out);
+  src.start(t, from, len);
+  return true;
 }
 
 function filter(type, freq, Q = 0.7) {
@@ -83,20 +111,23 @@ function tone({ freq, to = freq, type = 'triangle', gain = 0.15, decay = 0.25, d
 }
 
 // 0..1, called every frame; only touches the audio graph when it changes
+export const loaded = () => Object.keys(clips); // for checks
 export function setRain(amount) {
-  if (!rainGain || Math.abs(amount - rainNow) < 0.02) return;
+  if (!rain.light || Math.abs(amount - rainNow) < 0.02) return;
   rainNow = amount;
-  rainGain.gain.setTargetAtTime(0.04 + amount * 0.3, ctx.currentTime, 0.6);
+  rain.light.gain.setTargetAtTime(0.25 + 0.35 * (1 - amount), ctx.currentTime, 0.8);
+  rain.heavy?.gain.setTargetAtTime(amount * 0.9, ctx.currentTime, 0.8);
 }
 
 export const sfx = {
   thunder: (s = 1, delay = 0) => {
+    if (play('thunder', { gain: s, rate: 0.9 + Math.random() * 0.2, from: THUNDER_AT, len: THUNDER_LEN, delay })) return;
     burst({ type: 'lowpass', freq: 900, to: 90, gain: 0.55 * s, attack: 0.03, decay: 2.6, delay });
     burst({ type: 'lowpass', freq: 300, to: 60, gain: 0.4 * s, attack: 0.2, decay: 3.2, delay: delay + 0.15 });
   },
   pencil: () => burst({ freq: 3200, Q: 2, gain: 0.05, decay: 0.06 }),
   build: () => (tone({ freq: 180, to: 90, type: 'sine', gain: 0.25, decay: 0.18 }), burst({ freq: 700, to: 300, gain: 0.12, decay: 0.18 })),
-  splash: () => burst({ freq: 1400, to: 500, Q: 0.8, gain: 0.25, attack: 0.01, decay: 0.35 }),
+  splash: () => play('splash', { gain: 0.7, rate: 0.85 + Math.random() * 0.3 }) || burst({ freq: 1400, to: 500, Q: 0.8, gain: 0.25, attack: 0.01, decay: 0.35 }),
   saved: () => [523, 659, 784].forEach((f, k) => tone({ freq: f, gain: 0.12, decay: 0.35, delay: k * 0.09 })),
   combo: () => [659, 784, 988, 1319].forEach((f, k) => tone({ freq: f, gain: 0.1, decay: 0.3, delay: k * 0.07 })),
   trapped: () => [880, 698, 880, 698].forEach((f, k) => tone({ freq: f, type: 'square', gain: 0.05, decay: 0.12, delay: k * 0.15 })),
