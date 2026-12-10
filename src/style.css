@@ -197,6 +197,10 @@ button { font: inherit; cursor: pointer; }
   font: 700 clamp(3.2rem, 8vw, 6rem)/0.9 var(--hand); margin: 0 0 16px; color: var(--paper);
   text-shadow: 3px 3px 0 var(--ink);
 }
+.tagline {
+  margin: -4px 0 14px; font: 700 clamp(1.3rem, 2.4vw, 1.75rem)/1.2 var(--hand); color: var(--auto);
+  text-decoration: underline wavy rgba(242, 194, 48, 0.55); text-decoration-thickness: 2px; text-underline-offset: 8px;
+}
 .lede { font-size: 1.1rem; max-width: 46ch; margin: 0 0 12px; }
 .ai-status { font-size: 0.9rem; opacity: 0.8; margin: 10px 0 0; }
 
@@ -213,7 +217,6 @@ button { font: inherit; cursor: pointer; }
 
 .title-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 /* the Start button doubles as the AI download bar */
-.primary.loading { background: linear-gradient(90deg, var(--auto) calc(var(--p) * 100%), #6d6448 0); color: var(--slate); opacity: 1; cursor: progress; font-variant-numeric: tabular-nums; }
 
 .wards-head { font-size: 1rem; margin: 22px 0 8px; }
 .wards { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
@@ -284,6 +287,15 @@ button { font: inherit; cursor: pointer; }
 .stars .star { display: inline-block; }
 .stars .star.got { animation: star-in 300ms var(--ease-out) backwards; }
 @keyframes star-in { from { opacity: 0; transform: scale(0.6) rotate(-12deg); } }
+
+/* the page that turns between screens: same notebook paper as the loading page */
+.page-turn {
+  position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; transform-origin: left center; backface-visibility: hidden;
+  background: var(--paper) linear-gradient(rgba(31, 63, 174, 0.12) 1px, transparent 1px) 0 14px / 100% 28px;
+  box-shadow: 0 0 60px rgba(0, 0, 0, 0.45);
+}
+.page-turn::before { content: ''; position: absolute; top: 0; bottom: 0; left: max(24px, 7vw); width: 2px; background: rgba(200, 50, 59, 0.45); }
+.page-turn p { margin: 0; padding: 0 24px; text-align: center; font: 700 clamp(2.6rem, 7vw, 5rem)/1.05 var(--hand); color: var(--ink); }
 
 /* small screens: keep the pad usable, drop the perf panel to a strip */
 @media (max-width: 760px) {

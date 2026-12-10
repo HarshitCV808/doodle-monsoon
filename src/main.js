@@ -18,6 +18,10 @@ const starText = (n) => '★'.repeat(n) + '☆'.repeat(3 - n);
 // grammar for data we don't control: AI labels ('umbrella') and the bus ('Bus 500D is trapped')
 const withA = (label) => (/^the /i.test(label) ? label : `${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${label}`);
 const isAre = (name) => (/^the /i.test(name) ? 'are' : 'is');
+// UI motion through WAAPI: interruptible, and under reduced motion only the opacity part plays
+const motion = (el, frames, ms) =>
+  el.animate(reduceMotion ? frames.map(({ opacity }) => ({ opacity })) : frames, { duration: ms, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'none' });
+const orList = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} or ${xs.at(-1)}` : xs[0]);
 const toolNames = (keys) => keys.map((k) => DRAWABLES[k].name.toLowerCase());
 const rescuersIn = (lv) => toolNames(lv.tools.filter((k) => DRAWABLES[k].rescue)).map((n) => `a ${n}`).join(' or ');
 const store = {
@@ -30,21 +34,68 @@ const totals = { safe: 0, total: 0, saved: 0, drawings: 0, ms: 0 };
 
 const refreshBackends = () => hud.renderBackends((k) => { ai.active = k; refreshBackends(); });
 const startBtn = $('start');
+window.__dmStarted = true; // the loading page's 15 s "script never started" message stands down
+
+// ---- loading page: the pencil drawing follows the download --------------------------------------
+const FACTS = [
+  "Bengaluru's old storm-water canals are called <i>rajakaluves</i>. Many have been built over, so the rain has nowhere to go.",
+  "Bellandur is Bengaluru's biggest lake. Sewage in it whips up thick white foam that has blown onto nearby roads.",
+  'In September 2022, people on the Outer Ring Road were carried to safety on tractors and boats after a night of heavy rain.',
+  "Silk Board is one of the city's busiest junctions, and one of the first places to flood in a heavy downpour.",
+  'Trees and rain gardens let water soak into the soil, so less of it runs down the roads into homes.',
+];
+let factAt = 0;
+const factTimer = setInterval(() => {
+  factAt = (factAt + 1) % FACTS.length;
+  $('boot-fact').innerHTML = `<b>Did you know?</b> ${FACTS[factAt]}`;
+}, 5000);
+const bootText = (t) => ($('boot-text').textContent = t);
 initAI(refreshBackends, (p) => {
-  startBtn.style.setProperty('--p', p);
-  startBtn.textContent = `Loading the sketch AI… ${Math.round(p * 100)}%`;
+  $('boot').style.setProperty('--p', p);
+  bootText(`Downloading the sketch AI… ${Math.round(p * 100)}%`);
 })
   .then(() => {
     aiReady = true;
-    $('ai-status').textContent = 'The sketch AI is ready. It runs on this computer, no internet needed.';
-    startBtn.classList.remove('loading');
-    startBtn.disabled = false;
+    $('boot').style.setProperty('--p', 1);
+    $('boot').classList.add('ready');
+    bootText('Ready. The AI now runs on this computer, even offline.');
     renderTitle();
+    setTimeout(leaveBoot, 900); // a beat to see the finished drawing and the rain start
   })
   .catch((e) => {
-    startBtn.textContent = 'The sketch AI did not load';
-    $('ai-status').textContent = `${e.message}. Check the connection and reload the page.`;
+    bootText(`The sketch AI did not load: ${e.message}.`);
+    const b = document.createElement('button');
+    b.textContent = 'Reload and try again';
+    b.onclick = () => location.reload();
+    $('boot-text').after(b);
   });
+
+// The title's one entrance, the first time it shows: the name is written in, then each how-to doodle draws itself.
+function introTitle() {
+  const card = document.querySelector('.title-card');
+  const at = (el, frames, ms, delay) => el.animate(reduceMotion ? frames.map(({ opacity }) => ({ opacity: opacity ?? 1 })) : frames, { duration: ms, delay, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'backwards' });
+  at(card.querySelector('h1'), [{ clipPath: 'inset(0 100% 0 0)', opacity: 1 }, { clipPath: 'inset(0 0 0 0)', opacity: 1 }], 900, 250);
+  at(card.querySelector('.tagline'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 300, 900);
+  at(card.querySelector('.lede'), [{ opacity: 0 }, { opacity: 1 }], 300, 1050);
+  at(card.querySelector('.how'), [{ opacity: 0, transform: 'translateY(10px) rotate(-0.6deg)' }, { opacity: 1, transform: 'rotate(-0.6deg)' }], 300, 1150);
+  // the three doodles draw one after another, like the game itself: draw, recognise, build
+  card.querySelectorAll('.how li').forEach((li, k) =>
+    li.querySelectorAll('[pathLength]').forEach((p, j) =>
+      at(p, [{ strokeDasharray: '1 1', strokeDashoffset: 1 }, { strokeDasharray: '1 1', strokeDashoffset: 0 }], 600, 1350 + k * 550 + j * 200)));
+  at(card.querySelector('.title-actions'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 300, 1300); // the Start button never waits for the doodles
+}
+
+// the loading page turns over like a notebook page, revealing the title
+function leaveBoot() {
+  clearInterval(factTimer);
+  const boot = $('boot');
+  if (!boot) return;
+  boot.style.transformOrigin = 'left center';
+  motion(boot, reduceMotion ? [{ opacity: 1 }, { opacity: 0 }] : [{ transform: 'perspective(1600px) rotateY(0)' }, { transform: 'perspective(1600px) rotateY(-100deg)', opacity: 0.6 }], 650)
+    .finished.then(() => boot.remove());
+  boot.style.pointerEvents = 'none';
+  introTitle();
+}
 
 $('bench').onclick = async () => {
   const x = rasterize(pad.empty ? [[[0, 0], [50, 50]], [[50, 0], [0, 50]]] : pad.strokes);
@@ -77,12 +128,16 @@ function pause() {
   g.paused = true;
   focusBefore = document.activeElement;
   $('pause').hidden = false;
+  motion($('pause'), [{ opacity: 0 }, { opacity: 1 }], 180);
+  motion($('pause').firstElementChild, [{ opacity: 0, transform: 'translateY(12px) scale(0.97)' }, { opacity: 1, transform: 'none' }], 240);
   $('resume').focus();
 }
 function closePause() {
   paused = false;
   $('hud').inert = false;
-  $('pause').hidden = true;
+  if ($('pause').hidden) return;
+  // leave faster than it arrived; the click already happened, so this only fades away
+  motion($('pause'), [{ opacity: 1 }, { opacity: 0 }], 140).finished.then(() => !paused && ($('pause').hidden = true), () => {});
 }
 function resume() {
   if (!paused) return;
@@ -92,8 +147,8 @@ function resume() {
 }
 $('pause-btn').onclick = pause;
 $('resume').onclick = resume;
-$('restart').onclick = () => (closePause(), play(levelIndex));
-$('quit').onclick = () => (closePause(), toTitle());
+$('restart').onclick = () => (closePause(), go(levelIndex));
+$('quit').onclick = () => (closePause(), turnPage('Doodle Monsoon', toTitle));
 
 async function recognise(strokes) {
   choice = null;
@@ -116,7 +171,7 @@ const unlocksAt = (key) => (key !== 'decoy' && !g.level.tools.includes(key) ? LE
 
 function describe(r) {
   const key = interpret([r]).key;
-  if (!key) return { key: 'decoy', html: withA(r.label) };
+  if (!key) return { key: 'decoy', html: `${withA(r.label)} <span>(won't help)</span>` };
   const later = unlocksAt(key);
   return { key, later, html: `<b>${DRAWABLES[key].name}</b> <span>(${later ? 'locked' : r.label})</span>` };
 }
@@ -162,11 +217,12 @@ function select(top, i) {
   const hint = $('build-hint');
   const cost = inkCost(key);
   if (key === 'decoy') {
-    hint.innerHTML = `The AI sees ${withA(r.label).slice(0, -r.label.length)}<strong>${r.label}</strong>. That won't stop water, but you can drop it in anyway (${cost} ink). Or draw again.`;
+    // the AI only knows 30 things, so a scribble still gets its closest guess: say plainly that this one won't help
+    hint.innerHTML = `<strong>Not a flood tool.</strong> The AI thinks this is ${withA(r.label)}${r.p < SURE ? ` (only ${Math.round(r.p * 100)}% sure)` : ''}. It would just float on the water. Draw ${orList(toolNames(g.level.tools).map(withA))} instead, or drop it in for fun (${cost} ink).`;
   } else {
     const d = DRAWABLES[key];
     const how = d.shape === 'line' ? 'Drag on the map' : 'Click the map';
-    const unsure = choice.strength < 1 ? ` The AI is only ${Math.round(r.p * 100)}% sure, so it will be built wobbly at half strength.` : '';
+    const unsure = choice.strength < 1 ? ` <strong>Only ${Math.round(r.p * 100)}% sure:</strong> it will be built wobbly at half strength. Redraw it more clearly for a solid one.` : '';
     hint.innerHTML = `<strong>${how}</strong> to build it. ${d.does} ${cost} ink.${unsure}`;
   }
   if (g && g.ink < cost) hint.innerHTML += ' <strong>Wait for ink to refill.</strong>';
@@ -391,7 +447,7 @@ function stopTutorial() {
 
 function endTutorial() {
   store.set('dm-practised', '1');
-  play(0); // play() stops the tutorial
+  go(0); // play() stops the tutorial
 }
 $('coach-skip').onclick = endTutorial;
 
@@ -413,7 +469,7 @@ const events = {
   },
   over: (r) => {
     const ward = g; // only if the player is still on this ward (not restarted or back at the title)
-    setTimeout(() => g === ward && mode === 'play' && showResult(r), 600);
+    setTimeout(() => g === ward && mode === 'play' && turnPage(r.why === 'hospital' ? 'The hospital flooded' : 'The rain stops', () => showResult(r)), 600);
   },
 };
 
@@ -473,9 +529,9 @@ function play(i) {
 // 3-2-1 before the rain starts: time to read the goal and the Monsoon AI's taunt (you can already draw)
 let countdown = 0;
 function startCountdown() {
-  countdown = 3;
+  countdown = 5;
   g.paused = true;
-  showCount('3');
+  showCount('5');
 }
 function showCount(text) {
   const el = $('countdown');
@@ -490,7 +546,8 @@ function tickCountdown(dt) {
   const shown = Math.ceil(countdown);
   countdown = Math.max(0, countdown - dt);
   if (!countdown) {
-    showCount('');
+    showCount('Go!');
+    setTimeout(() => !countdown && $('countdown').textContent === 'Go!' && showCount(''), 700);
     g.paused = false;
   } else if (Math.ceil(countdown) !== shown) showCount(String(Math.ceil(countdown)));
 }
@@ -549,12 +606,35 @@ function showResult(r) {
 $('next').onclick = () => {
   if (levelIndex === LEVELS.length - 1) {
     Object.assign(totals, { safe: 0, total: 0, saved: 0 });
-    play(0);
-  } else play(levelIndex + 1);
+    go(0);
+  } else go(levelIndex + 1);
 };
-$('retry').onclick = () => play(levelIndex);
-$('start').onclick = () => play(store.get('dm-practised') ? 0 : -1);
-$('practice').onclick = () => play(-1);
+$('retry').onclick = () => go(levelIndex);
+$('start').onclick = () => go(store.get('dm-practised') ? 0 : -1);
+$('practice').onclick = () => go(-1);
+
+// ---- moving between screens: a notebook page falls over the screen, names the next one, and turns away ----
+let turning = false;
+function turnPage(label, swap) {
+  if (turning) return;
+  turning = true;
+  const page = $('page');
+  $('page-label').textContent = label;
+  page.hidden = false;
+  const flat = 'perspective(1600px) rotateY(0deg)', lifted = 'perspective(1600px) rotateY(-100deg)';
+  const ease = 'cubic-bezier(0.65, 0, 0.35, 1)';
+  const anim = (frames, ms, delay = 0) =>
+    page.animate(reduceMotion ? frames.map(({ opacity }) => ({ opacity })) : frames, { duration: reduceMotion ? 160 : ms, delay, easing: ease, fill: 'both' });
+  anim([{ transform: lifted, opacity: 0.4 }, { transform: flat, opacity: 1 }], 380).finished.then(() => {
+    swap();
+    return anim([{ transform: flat, opacity: 1 }, { transform: lifted, opacity: 0.4 }], 520, 260).finished;
+  }).finally(() => {
+    page.hidden = true;
+    page.getAnimations().forEach((a) => a.cancel());
+    turning = false;
+  });
+}
+const go = (i) => turnPage(levelAt(i).name, () => play(i));
 
 // title: the three wards with their goals and your best stars
 function renderTitle() {
@@ -569,7 +649,7 @@ function renderTitle() {
       b.disabled = !aiReady;
       const stars = +store.get(`dm-stars-${lv.id}`) || 0;
       b.innerHTML = `<b>${lv.name}</b><span class="ward-stars" aria-label="${stars} of 3 stars">${starText(stars)}</span><span class="ward-goal">${lv.goal.text}</span>`;
-      b.onclick = () => play(i);
+      b.onclick = () => go(i);
       li.append(b);
       return li;
     }),
@@ -599,15 +679,9 @@ for (const ev of ['pointerdown', 'keydown', 'pointermove']) addEventListener(ev,
 
 let last = performance.now(), slow = 0;
 const TAG_CLASS = { home: '', stranded: 'trapped', safe: 'safe' };
-let booted = false;
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  if (!booted) { // the first frame is drawn: lift the boot screen
-    booted = true;
-    $('boot').classList.add('done');
-    setTimeout(() => $('boot').remove(), 400);
-  }
   // integrated GPUs: if we stay under ~40 fps for 3 s, render at 1x pixel ratio
   if (mode === 'play' && !document.hidden) slow = dt > 1 / 40 ? slow + dt : Math.max(0, slow - dt);
   if (slow > 3 && world.renderer.getPixelRatio() > 1) {
