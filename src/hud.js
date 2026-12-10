@@ -1,5 +1,6 @@
 // DOM HUD: status bar, perf panel, messages, floating tags, end-of-ward chart.
 import { ai, LOCAL } from './ai.js';
+import { SAFE } from './game.js';
 
 export const $ = (id) => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
@@ -111,7 +112,7 @@ export function showStatus(g) {
   $('clock-bar').style.transform = `scaleX(${Math.max(0, 1 - g.sim.time / g.level.duration)})`;
   $('hospital-bar').style.transform = `scaleX(${g.hospital / 100})`;
   $('hospital-meter').classList.toggle('danger', g.hospital > 50);
-  const safe = g.groups.filter((f) => f.state === 'home' || f.state === 'safe').reduce((s, f) => s + f.n, 0);
+  const safe = g.groups.filter((f) => SAFE.includes(f.state)).reduce((s, f) => s + f.n, 0);
   const total = g.groups.reduce((s, f) => s + f.n, 0);
   $('people-count').textContent = `${safe} of ${total}`;
   $('ink-bar').style.transform = `scaleX(${g.ink / 100})`;

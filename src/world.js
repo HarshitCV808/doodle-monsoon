@@ -28,7 +28,7 @@ export function createWorld(canvas) {
   sun.position.set(-30, 60, 20);
   scene.add(hemi, sun);
 
-  const world = { renderer, scene, camera, target, hemi, level: null, layer: new THREE.Group(), time: 0, flash: 0 };
+  const world = { renderer, scene, camera, target, hemi, sun, level: null, layer: new THREE.Group(), time: 0, flash: 0 };
   scene.add(world.layer);
   world.rain = makeRain();
   scene.add(world.rain);
@@ -102,6 +102,11 @@ export function buildLevel(world, level, sim) {
     return { group: g, people };
   });
 
+  // what each ward's job is about
+  world.dark = 0;
+  if (level.substation) world.layer.add(at(makeSubstation(), level.substation, sim));
+  for (const t of level.towers || []) world.layer.add(at(makeTower(), t, sim));
+
   // filler city on dry, unused ground
   if (!level.practice) scatterCity(world, level, sim); // the practice valley stays bare so the lesson reads clearly
 }
@@ -122,6 +127,7 @@ function scatterCity(world, level, sim) {
     level.paint(x, z) !== 'ground' ||
     Math.hypot(x - level.hospital.x, z - level.hospital.z) < 7 ||
     level.houses.some((h) => Math.hypot(x - h.x, z - h.z) < 6.5) ||
+    [level.substation, ...(level.towers || [])].some((s) => s && Math.hypot(x - s.x, z - s.z) < 5) ||
     x < 2 || z < 2 || x > N - 3 || z > N - 3;
   let seed = level.id.length * 977;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -147,6 +153,36 @@ function scatterCity(world, level, sim) {
       world.layer.add(b);
     }
   }
+}
+
+const at = (m, p, sim) => (m.position.set(p.x, groundAt(sim, p.x, p.z), p.z), m);
+
+// a BESCOM substation: a fenced yellow yard with two grey transformers
+const SUB = {
+  yard: new THREE.BoxGeometry(5, 0.15, 4), fence: new THREE.BoxGeometry(5.2, 1, 4.2), tx: new THREE.BoxGeometry(1.3, 1.6, 1.1),
+  yellow: new THREE.MeshLambertMaterial({ color: '#f2c230' }), grey: new THREE.MeshLambertMaterial({ color: '#8a9298' }),
+  wire: new THREE.MeshBasicMaterial({ color: '#2b2f33', wireframe: true }),
+};
+function makeSubstation() {
+  const g = new THREE.Group();
+  const yard = new THREE.Mesh(SUB.yard, SUB.yellow);
+  yard.position.y = 0.08;
+  const fence = new THREE.Mesh(SUB.fence, SUB.wire);
+  fence.position.y = 0.5;
+  g.add(yard, fence);
+  for (const x of [-1.1, 1.1]) {
+    const t = new THREE.Mesh(SUB.tx, SUB.grey);
+    t.position.set(x, 0.95, 0);
+    g.add(t);
+  }
+  return g;
+}
+
+// a lakeside apartment tower; the red cross on the roof marks it as waiting for medicine
+const TOWER = [new THREE.BoxGeometry(3.2, 8, 3.2), new THREE.MeshLambertMaterial({ color: '#d9d2c3' })];
+TOWER[0].translate(0, 4, 0);
+function makeTower() {
+  return new THREE.Mesh(...TOWER);
 }
 
 function makeHouse(paint, height) {
@@ -324,7 +360,8 @@ export function render(world, dt, rainAmount) {
   world.time += dt;
   world.rain.material.uniforms.uTime.value = world.time;
   world.rain.material.uniforms.uAmount.value = rainAmount;
-  world.hemi.intensity = 1.6 + world.flash;
+  world.hemi.intensity = (world.dark ? 0.6 : 1.6) + world.flash; // a power cut darkens the ward
+  world.sun.intensity = world.dark ? 0.35 : 1.3;
   world.flash = Math.max(0, world.flash - dt * 2);
   for (const o of world.objects || []) o.update?.(dt, world.time);
   world.renderer.render(world.scene, world.camera);

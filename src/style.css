@@ -166,7 +166,8 @@ button { font: inherit; cursor: pointer; }
   background: var(--paper); color: var(--ink-text); border-radius: var(--radius-paper); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
 }
 .coach p { margin: 0 0 10px; font: 400 1.15rem/1.3 var(--hand); }
-.coach p b { color: var(--ink); }
+.coach p b, .coach li b { color: var(--ink); }
+.coach-tools { margin: -4px 0 10px; padding-left: 1.1em; font: 400 1.05rem/1.3 var(--hand); }
 .coach .ghost { color: var(--ink); }
 .coach-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .primary.small { font-size: 0.95rem; padding: 0.45em 1em; }

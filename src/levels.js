@@ -36,8 +36,10 @@ const WARDS = [
     duration: 60,
     rain: 0.004,
     unlocks: ['wall', 'drain', 'tree', 'ladder'],
-    goal: { text: 'Cut the flood damage to half of doing nothing', check: (r) => r.damage <= r.baselineDamage * 0.5 },
-    taunt: 'Your park is a bowl. I will fill it.',
+    goal: { text: 'Keep the power substation dry', hint: 'Walls trap rain inside. Dig a storm drain whose end sits right beside the yellow substation.', check: (r) => !r.powerCut },
+    taunt: 'Your park is a bowl, and your power station sits right at its edge.',
+    substation: { x: 36, z: 32 },
+    twists: [{ at: 28, who: 'Monsoon AI', text: '“Let’s see your city in the dark.” A cloudburst is heading for the substation.', bursts: [{ x: 40, z: 27, r: 6, rate: 0.03, len: 8 }] }],
     shape: (x, z) => 3.2 - 0.025 * z - 2.0 * gauss(x, z, 24, 38, 13) + 0.6 * gauss(x, z, 48, 14, 10),
     roads: [{ seg: [4, 28, 52, 28], w: 1.2, depth: 0.15 }],
     canals: [{ seg: [57, 0, 57, 63], w: 1.5, depth: 1.6 }],
@@ -59,15 +61,18 @@ const WARDS = [
     duration: 80,
     rain: 0.005,
     unlocks: ['boat', 'bridge'],
-    goal: { text: 'Get the 12 bus passengers out of the underpass', check: (r) => r.groups.some((f) => f.house.kind === 'bus' && (f.state === 'home' || f.state === 'safe')) }, // dry or rescued both count
-    taunt: 'Four roads drain into one underpass. A bus just drove in.',
+    goal: { text: 'Keep the ambulance road to the hospital open', hint: 'Lay a footbridge over any red part of the road, or wall the water off.', check: (r) => r.routeOpen },
+    taunt: 'Four roads drain into one underpass. A bus just drove in. Good luck getting an ambulance through.',
+    route: [[10, 32], [22, 32], [22, 37]], // from the west edge along the main road to the hospital gate
+    roofRisk: 0.5, // m at the door: deeper than this and a family on the roof needs a boat
+    twists: [{ at: 40, who: 'Flash flood', text: 'The main roads have turned into rivers.', bursts: [{ x: 32, z: 8, r: 6, rate: 0.04, len: 10 }, { x: 56, z: 32, r: 6, rate: 0.04, len: 10 }] }],
     shape: (x, z) => 2.8 + 0.5 * gauss(x, z, 8, 8, 14) + 0.4 * gauss(x, z, 56, 56, 14) - 1.6 * gauss(x, z, 32, 32, 6),
     roads: [{ seg: [0, 32, 63, 32], w: 2, depth: 0.35 }, { seg: [32, 0, 32, 63], w: 2, depth: 0.35 }],
     canals: [{ seg: [40, 40, 63, 52], w: 1, depth: 1.2 }],
     outlets: [{ x: 63, z: 52, r: 2.5, rate: 0.7 }],
     hospital: { x: 22, z: 42, w: 7, d: 6 },
     houses: [
-      { x: 33, z: 30, people: 12, kind: 'bus', wait: 40, family: 'Bus 500D', note: 'Office-goers stuck in the underpass.' },
+      { x: 33, z: 30, people: 12, kind: 'bus', wait: 40, family: 'Bus 500D', note: 'Office-goers stuck in the underpass. Only a boat can reach them.' },
       { x: 38, z: 25, people: 4, family: 'The Naidus', note: 'Their grandfather is on oxygen.' },
       { x: 26, z: 25, people: 3, family: 'The Hegdes', note: 'Exam week for both kids.' },
       { x: 40, z: 38, people: 4, family: 'The Sharmas', note: 'They just moved in.' },
@@ -84,8 +89,15 @@ const WARDS = [
     duration: 100,
     rain: 0.0055,
     unlocks: ['pump', 'garden'],
-    goal: { text: "Keep the hospital's water under half", check: (r) => r.why === 'time' && r.hospital < 50 },
+    goal: { text: 'Boat medicine to all 3 apartment towers', hint: 'Draw a boat: when no family needs it, it carries medicine to the towers.', check: (r) => r.delivered >= 3 },
     taunt: 'The lake never stops rising. You built on my bed.',
+    towers: [{ x: 19, z: 26, name: 'Lakeview Tower' }, { x: 26, z: 18, name: 'Sunrise Apartments' }, { x: 12, z: 30, name: 'Green Glen' }],
+    roofRisk: 0.7,
+    twists: [
+      { at: 25, who: 'Lake foam', text: 'Foam has clogged the storm drain. Click the foam to clear it.', clog: true },
+      { at: 55, who: 'Second wave', text: 'The lakes upstream are overflowing. More water is on its way.', surge: 0.07 },
+      { at: 72, who: 'Lake foam', text: 'The drain is clogged again. Click the foam.', clog: true },
+    ],
     shape: (x, z) => 2.6 + 0.012 * x - 2.2 * gauss(x, z, 10, 14, 14) - 0.9 * gauss(x, z, 26, 34, 9),
     lake: { x: 10, z: 14, r: 14 },
     roads: [{ seg: [0, 46, 63, 46], w: 1.5, depth: 0.15 }],
@@ -118,7 +130,7 @@ export const PRACTICE = ward({
   blurb: '',
   duration: 600,
   rain: 0.0002,
-  tools: ['wall', 'ladder'],
+  tools: ['wall', 'drain', 'ladder', 'boat'],
   shape: (x, z) => 3.6 - 0.035 * z + Math.min(2.2, 0.045 * (x - 24) ** 2) - 1.4 * gauss(x, z, 46, 40, 5) - 0.5 * gauss(x, z, 24, 41, 3),
   roads: [],
   canals: [],
@@ -130,6 +142,7 @@ export const PRACTICE = ward({
   ],
   bursts: [],
   guide: { from: { x: 18, z: 30 }, to: { x: 30, z: 30 } },
+  drainGuide: { from: { x: 24, z: 25 }, to: { x: 36, z: 25 } }, // from the pool behind the wall out through the valley side
   flood: { x: 24, z: 20, r: 5, rate: 0.08, len: 10 }, // sent when the wall is placed
   hollow: { x: 46, z: 40, r: 4, rate: 0.05, len: 6 }, // then this strands the Patils
 });

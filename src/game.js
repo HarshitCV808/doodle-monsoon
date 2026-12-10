@@ -1,6 +1,6 @@
 // One level of play: storm, director, families, hospital, ink, and what each drawing does to the water.
 import { createSim, addBlock, addSink, forDisc, depthAt, idx, inside, N } from './sim.js';
-import { stormStep, freshLevel, damageTick, runBaseline, meanAssetDepth, targetsOf, TICK, PLINTH, STRANDED } from './storm.js';
+import { stormStep, freshLevel, damageTick, runBaseline, meanAssetDepth, targetsOf, unclog, TICK, PLINTH, STRANDED } from './storm.js';
 import { createDirector, directorStep } from './director.js';
 import { buildLevel, groundAt, syncTerrain, THREE } from './world.js';
 import * as O from './objects.js';
@@ -10,7 +10,11 @@ const reduceMotion = typeof matchMedia !== 'undefined' && matchMedia('(prefers-r
 
 export const INK = { start: 60, max: 100, regen: 3.5 };
 const RESCUE_WAIT = 22; // seconds a trapped family can wait before the flood catches them
+const ROOF_WAIT = 25; // seconds on a roof once the water reaches the ward's roofRisk depth
 const LINE_MAX = 14; // cells
+const SUBSTATION_DEEP = 0.35; // m: the transformers short out
+const ROAD_DEEP = 0.45; // m: deeper than an ambulance can drive through
+export { unclog };
 
 export function startLevel(world, level, events) {
   const lv = freshLevel(level);
@@ -22,6 +26,11 @@ export function startLevel(world, level, events) {
     dir: lv.practice ? null : createDirector(lv),
     acc: 0, damage: 0, series: [], ink: INK.start, hospital: 0, over: false, paused: false,
     built: [], pumps: [], boats: [],
+    powerCut: false,
+    route: lv.route ? lv.route.slice(1).flatMap((p, k) => lineCells({ x: lv.route[k][0], z: lv.route[k][1] }, { x: p[0], z: p[1] }, 99)) : [],
+    covered: new Set(), // route cells a footbridge carries over the water
+    flooded: [], // route cells too deep for an ambulance right now
+    towers: (lv.towers || []).map((t) => ({ ...t, done: false })),
     groups: lv.houses.map((h, k) => ({ house: h, n: h.people, state: 'home', wait: 0, mesh: world.houses[k].people, roof: world.houses[k].group.userData.roof })),
   };
   g.highGround = highestCell(sim);
@@ -47,7 +56,7 @@ export function update(g, dt) {
 
 function tick(g) {
   const { sim, level } = g;
-  stormStep(sim, level);
+  for (const tw of stormStep(sim, level)) g.events.twist?.(tw);
   const ev = g.dir && directorStep(g.dir, sim, targetsOf(level, g.groups, defendedBy(g)));
   if (ev) g.events.director?.(ev);
 
@@ -68,8 +77,24 @@ function tick(g) {
       fam.wait -= TICK;
       if (d < STRANDED * 0.6) { fam.state = 'home'; g.events.family?.(fam, 'dry'); }
       else if (fam.wait <= 0) { fam.state = 'caught'; g.events.family?.(fam, 'caught'); }
+    } else if (fam.state === 'roof' && d > (level.roofRisk ?? Infinity)) {
+      // a ladder only buys time: if the water keeps climbing, the family needs a boat
+      fam.state = 'rising';
+      fam.wait = ROOF_WAIT;
+      g.events.family?.(fam, 'rising');
+    } else if (fam.state === 'rising') {
+      fam.wait -= TICK;
+      if (d < level.roofRisk * 0.85) fam.state = 'roof';
+      else if (fam.wait <= 0) { fam.state = 'caught'; g.events.family?.(fam, 'caught'); }
     }
   }
+
+  const s = level.substation;
+  if (s && !g.powerCut && depthAt(sim, s.x, s.z) > SUBSTATION_DEEP) {
+    g.powerCut = true;
+    g.events.site?.('powercut', s);
+  }
+  if (g.route.length && Math.round(sim.time / TICK) % 10 === 0) g.flooded = floodedRoad(g);
 
   const hd = depthAt(sim, level.hospital.x, level.hospital.z, 3.5);
   g.hospital = Math.min(100, g.hospital + Math.max(0, hd - PLINTH) * 55 * TICK);
@@ -84,8 +109,8 @@ function tick(g) {
 
 function finish(g, why) {
   g.over = true;
-  for (const f of g.groups) if (f.state === 'stranded') f.state = 'waiting';
-  const safe = g.groups.filter((f) => f.state === 'home' || f.state === 'safe').reduce((s, f) => s + f.n, 0);
+  for (const f of g.groups) if (f.state === 'stranded' || f.state === 'rising') f.state = 'waiting';
+  const safe = g.groups.filter((f) => SAFE.includes(f.state)).reduce((s, f) => s + f.n, 0);
   const total = g.groups.reduce((s, f) => s + f.n, 0);
   // a flooded hospital ends the level early: charge the rest of the storm as the no-action run had it
   const sec = Math.min(g.baseline.cum.length - 1, Math.floor(g.sim.time));
@@ -96,17 +121,44 @@ function finish(g, why) {
     series: g.series, baseline: g.baseline.series,
     used: [...new Set(g.built.map((b) => b.key).filter((k) => k !== 'decoy'))],
     level: g.level,
+    powerCut: g.powerCut,
+    routeOpen: !floodedRoad(g).length,
+    delivered: g.towers.filter((t) => t.done).length,
   };
   // You vs the Monsoon AI: one star each for the hospital, for losing nobody, and for the ward's own goal
   r.stars = [why === 'time', !g.groups.some((f) => f.state === 'caught'), !!g.level.goal?.check(r)];
   g.events.over?.(r);
 }
 
+export const SAFE = ['home', 'safe', 'roof']; // a family riding out the storm on its roof counts as safe
+
+function floodedRoad(g) {
+  return g.route.filter((c, k) => !g.covered.has(k) && depthAt(g.sim, c.x, c.z, 0.5) >= ROAD_DEEP);
+}
+
+// one line of the ward's job, for the HUD
+export function jobStatus(g) {
+  const { level } = g;
+  if (level.substation) return g.powerCut ? 'power cut: the substation flooded' : 'substation dry';
+  if (level.route) return g.flooded.length ? 'road flooded: lay a footbridge over the red part' : 'road open';
+  if (level.towers) return `${g.towers.filter((t) => t.done).length} of ${g.towers.length} towers have medicine`;
+  return '';
+}
+
+// the player clicks the foam blocking the drain
+export function clearFoam(g, p) {
+  const c = g.sim.clog;
+  if (!c || Math.hypot(p.x - c.x, p.z - c.z) > 6) return false;
+  unclog(g.sim);
+  g.events.site?.('unclog', c);
+  return true;
+}
+
 // ---- building things ------------------------------------------------------------------------
 
 export const inkCost = (key) => (key === 'decoy' ? DECOY_INK : DRAWABLES[key].ink);
 
-export function lineCells(a, b) {
+export function lineCells(a, b, max = LINE_MAX) {
   // 8-connected Bresenham: watertight against the sim's 4-way flow
   let x0 = Math.round(a.x), z0 = Math.round(a.z);
   const x1 = Math.round(b.x), z1 = Math.round(b.z);
@@ -115,7 +167,7 @@ export function lineCells(a, b) {
   const out = [];
   for (;;) {
     if (inside(x0, z0)) out.push({ x: x0, z: z0 });
-    if ((x0 === x1 && z0 === z1) || out.length >= LINE_MAX) break;
+    if ((x0 === x1 && z0 === z1) || out.length >= max) break;
     const e2 = 2 * err;
     if (e2 >= dz) { err += dz; x0 += sx; }
     if (e2 <= dx) { err += dx; z0 += sz; }
@@ -167,25 +219,36 @@ export function build(g, key, a, b, strength, strokes) {
     mesh = O.pumpMesh();
     mesh.userData.update = (m, t) => { m.userData.spray.visible = p.left > 0 && Math.sin(t * 20) > -0.6; };
     note = 'pumps for 25 seconds';
-  } else if (key === 'ladder' || key === 'bridge') {
-    const fam = nearestFamily(g, a, key === 'ladder' ? 5 : 10);
-    if (key === 'ladder') {
-      mesh = O.ladderMesh(fam ? fam.roof : 2);
-      if (fam) rescue(g, fam, 'roof');
-    } else {
-      mesh = O.bridgeMesh(6);
-      if (fam) {
-        mesh.rotation.y = Math.atan2(-(g.highGround.z - fam.house.z), g.highGround.x - fam.house.x);
-        rescue(g, fam, 'walk');
-      }
-    }
-    note = !fam ? 'no family is close enough to use it' : key === 'ladder' ? `${fam.n} people climb to the roof` : `${fam.n} people cross to dry ground`;
+  } else if (key === 'ladder') {
+    const near = nearestFamily(g, a, 5);
+    const fam = near?.house.kind === 'bus' ? null : near;
+    mesh = O.ladderMesh(fam ? fam.roof : 2);
+    if (fam) rescue(g, fam, 'roof');
+    note = near && !fam ? 'a ladder cannot reach a bus in the underpass: only a boat can'
+      : !fam ? 'no family is close enough to use it'
+      : `${fam.n} people climb to the roof${(g.level.roofRisk ?? Infinity) < Infinity ? '. If the water keeps rising they will need a boat' : ''}`;
+  } else if (key === 'bridge') {
+    // on the ambulance road: carry the road over the water. Elsewhere: walk a family to dry ground.
+    const onRoad = g.route.map((c, k) => ({ k, d: Math.hypot(c.x - a.x, c.z - a.z) })).filter((r) => r.d < 4.5);
+    const fam = onRoad.length ? null : nearestFamily(g, a, 10, ['home', 'stranded', 'roof', 'rising']);
+    mesh = O.bridgeMesh(onRoad.length ? 9 : 6);
+    if (onRoad.length) {
+      onRoad.forEach((r) => g.covered.add(r.k));
+      const ends = [g.route[onRoad[0].k], g.route[onRoad.at(-1).k]];
+      mesh.rotation.y = Math.atan2(-(ends[1].z - ends[0].z), ends[1].x - ends[0].x);
+      g.flooded = floodedRoad(g);
+      note = 'ambulances can drive over the water here';
+    } else if (fam && fam.house.kind !== 'bus') {
+      mesh.rotation.y = Math.atan2(-(g.highGround.z - fam.house.z), g.highGround.x - fam.house.x);
+      rescue(g, fam, 'walk');
+      note = `${fam.n} people cross to dry ground`;
+    } else note = fam ? 'only a boat can reach the bus' : 'no family or road is close enough to use it';
   } else if (key === 'boat') {
     mesh = O.boatMesh();
-    const boat = { mesh, x: a.x, z: a.z, fam: null, state: 'search', life: 30, strength };
+    const boat = { mesh, x: a.x, z: a.z, job: null, state: 'search', life: 40, strength };
     g.boats.push(boat);
     mesh.userData.update = (m, t, dt) => sail(g, boat, dt);
-    note = 'goes to the nearest trapped family';
+    note = g.towers.length ? 'picks up trapped families first, then carries medicine to the towers' : 'goes to the nearest trapped family';
   } else {
     mesh = O.doodleMesh(strokes);
     mesh.userData.update = (m, t) => {
@@ -228,10 +291,15 @@ function nearestFamily(g, p, reach, states = ['home', 'stranded']) {
 }
 
 function rescue(g, fam, how) {
+  const m = fam.mesh;
+  if (how === 'roof') {
+    fam.state = 'roof';
+    m.position.y += fam.roof;
+    return g.events.family?.(fam, 'roof');
+  }
+  if (fam.state === 'roof' || fam.state === 'rising') m.position.y -= fam.roof;
   fam.state = 'safe';
   g.events.family?.(fam, 'safe');
-  const m = fam.mesh;
-  if (how === 'roof') m.position.y += fam.roof;
   if (how === 'boat') m.visible = false;
   if (how === 'walk') {
     const from = m.position.clone();
@@ -241,25 +309,41 @@ function rescue(g, fam, how) {
   }
 }
 
+// what a boat does next: people in danger, then families waiting on roofs, then medicine for the towers
+const needsBoat = (f) => f.state === 'stranded' || f.state === 'rising' || f.state === 'roof';
+function boatJob(g, at) {
+  const tower = g.towers.filter((t) => !t.done).sort((p, q) => Math.hypot(p.x - at.x, p.z - at.z) - Math.hypot(q.x - at.x, q.z - at.z))[0];
+  return nearestFamily(g, at, 80, ['stranded', 'rising']) || nearestFamily(g, at, 80, ['roof']) || tower || null;
+}
+
 function sail(g, boat, dt) {
   const m = boat.mesh;
-  if (boat.state === 'done') return;
+  if (boat.state === 'done' || g.paused || g.over) return; // boats wait out the pause menu and the countdown
   boat.life -= dt;
+  if (boat.state === 'go' && !(boat.job.house ? needsBoat(boat.job) : !boat.job.done)) boat.state = 'search'; // someone else got there
   if (boat.state === 'search') {
-    const fam = nearestFamily(g, boat, 60, ['stranded']);
-    if (fam) { boat.fam = fam; boat.state = 'go'; }
-    else if (boat.life <= 0) { boat.state = 'done'; m.visible = false; return; }
+    boat.job = boatJob(g, boat);
+    if (boat.job) boat.state = 'go';
+    else if (boat.life <= 0) return void ((boat.state = 'done'), (m.visible = false));
   }
-  if (boat.state === 'go' && boat.fam.state !== 'stranded') boat.state = 'search'; // someone else got them
-  const goal = boat.state === 'go' ? boat.fam.house : boat.state === 'back' ? g.highGround : null;
+  const goal = boat.state === 'go' ? boat.job.house || boat.job : boat.state === 'back' ? g.highGround : null;
   if (goal) {
     const dx = goal.x - boat.x, dz = goal.z - boat.z, d = Math.hypot(dx, dz);
     const s = Math.min(d, 9 * boat.strength * dt);
     boat.x += (dx / (d || 1)) * s;
     boat.z += (dz / (d || 1)) * s;
     if (d > 0.1) m.rotation.y = Math.atan2(-dz, dx);
-    if (d < 1.5 && boat.state === 'go') { rescue(g, boat.fam, 'boat'); boat.state = 'back'; }
-    else if (d < 1.5) { boat.state = 'done'; m.visible = false; }
+    if (boat.state === 'back' && d < 1.5) {
+      boat.state = boat.life > 0 ? 'search' : 'done';
+      m.visible = boat.state !== 'done';
+    } else if (boat.state === 'go' && boat.job.house && d < 1.5) {
+      rescue(g, boat.job, 'boat');
+      boat.state = 'back';
+    } else if (boat.state === 'go' && !boat.job.house && d < 3) {
+      boat.job.done = true;
+      g.events.site?.('delivered', boat.job);
+      boat.state = 'search';
+    }
   }
   m.position.set(boat.x, surfaceY(g, boat.x, boat.z) + 0.05, boat.z);
 }

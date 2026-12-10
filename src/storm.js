@@ -1,5 +1,5 @@
 // Scripted part of each level's storm, shared by the live game and the "no action" baseline run.
-import { createSim, step, depthAt, addSink } from './sim.js';
+import { createSim, step, depthAt, addSink, forDisc } from './sim.js';
 import { createDirector, directorStep } from './director.js';
 
 export const TICK = 1 / 20;
@@ -21,11 +21,37 @@ export function stormStep(sim, level) {
     sim.inflow = { ...level.lakeInflow, t: 1e9 };
     sim.bursts.push(sim.inflow);
   }
+  // mid-storm twists: extra cloudbursts, a lake surge, foam clogging the drain. Returned so the game can announce them.
+  const fired = [];
+  for (const tw of level.twists || []) {
+    if (tw.fired || t < tw.at) continue;
+    tw.fired = true;
+    for (const b of tw.bursts || []) sim.bursts.push({ ...b, t: b.len });
+    if (tw.surge && sim.inflow) sim.inflow.rate = tw.surge;
+    if (tw.clog) clog(sim, level.outlets[0]);
+    fired.push(tw);
+  }
   step(sim, TICK);
+  return fired;
+}
+
+// foam blocks the ward's outlet: it drains at 5% until the player clears it
+export function clog(sim, o) {
+  if (sim.clog) return;
+  const cells = [];
+  forDisc(o.x, o.z, o.r, (i) => {
+    cells.push([i, sim.sink[i]]);
+    sim.sink[i] *= 0.05;
+  });
+  sim.clog = { x: o.x, z: o.z, cells };
+}
+export function unclog(sim) {
+  for (const [i, s] of sim.clog?.cells || []) sim.sink[i] = s;
+  sim.clog = null;
 }
 
 export function freshLevel(level) {
-  return { ...level, bursts: level.bursts.map((b) => ({ ...b })) };
+  return { ...level, bursts: level.bursts.map((b) => ({ ...b })), twists: (level.twists || []).map((t) => ({ ...t })) };
 }
 
 // Damage (₹) accrued this tick, given asset depths.
@@ -73,6 +99,8 @@ export function meanAssetDepth(sim, level) {
 export function targetsOf(level, groups, defended = () => false) {
   const h = level.hospital;
   const t = [{ name: 'the hospital', x: h.x, z: h.z, weight: 0.1, defended: defended(h.x, h.z) }];
+  const s = level.substation;
+  if (s) t.push({ name: 'the power substation', x: s.x, z: s.z, weight: 0.12, defended: defended(s.x, s.z) });
   level.houses.forEach((o, k) => {
     if (!groups || groups[k].state === 'home' || groups[k].state === 'stranded')
       t.push({ name: o.family?.replace(/^The /, 'the ') || `the family at house ${k + 1}`, x: o.x, z: o.z, weight: 0, defended: defended(o.x, o.z) });

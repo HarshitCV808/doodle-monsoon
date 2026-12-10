@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createSim, step, totalWater, addBlock, idx, N, depthAt } from '../src/sim.js';
 import { LEVELS, PRACTICE } from '../src/levels.js';
-import { runBaseline, freshLevel, stormStep } from '../src/storm.js';
+import { runBaseline, freshLevel, stormStep, unclog, addSink, TICK } from '../src/storm.js';
 import { lineCells } from '../src/game.js';
 
 // 1. Flow conserves water (no rain, no sinks).
@@ -71,13 +71,42 @@ for (const lv of LEVELS) {
 // each ward's star goal
 {
   const [kor, silk, bel] = LEVELS;
-  assert.ok(kor.goal.check({ damage: 40, baselineDamage: 100 }) && !kor.goal.check({ damage: 60, baselineDamage: 100 }));
-  const bus = (state) => ({ groups: [{ house: { kind: 'bus' }, state }] });
-  assert.ok(silk.goal.check(bus('home')) && silk.goal.check(bus('safe')), 'a dry or rescued bus earns the star');
-  assert.ok(!silk.goal.check(bus('caught')) && !silk.goal.check(bus('waiting')));
-  assert.ok(bel.goal.check({ why: 'time', hospital: 40 }) && !bel.goal.check({ why: 'time', hospital: 60 }) && !bel.goal.check({ why: 'hospital', hospital: 100 }));
+  assert.ok(kor.goal.check({ powerCut: false }) && !kor.goal.check({ powerCut: true }));
+  assert.ok(silk.goal.check({ routeOpen: true }) && !silk.goal.check({ routeOpen: false }));
+  assert.ok(bel.goal.check({ delivered: 3 }) && !bel.goal.check({ delivered: 2 }));
   assert.deepEqual(silk.newTools, ['boat', 'bridge']);
   assert.ok(bel.tools.includes('wall') && bel.tools.includes('garden'), 'later wards keep earlier tools');
+}
+
+// each ward's job really fails if nobody acts (so the star means something), and the twists fire
+{
+  const run = (L, probe) => {
+    const lv = freshLevel(L), sim = createSim(lv);
+    let worst = 0, twists = 0;
+    for (let k = 0; k < L.duration / TICK; k++) {
+      twists += stormStep(sim, lv).length;
+      worst = Math.max(worst, probe(sim));
+    }
+    return { worst, twists, sim };
+  };
+  const [kor, silk, bel] = LEVELS;
+  const k = run(kor, (sim) => depthAt(sim, kor.substation.x, kor.substation.z));
+  assert.ok(k.worst > 0.35 && k.twists === 1, `the substation floods when idle (${k.worst.toFixed(2)} m)`);
+  // ...and a storm drain ending beside the substation saves it (the hint the job card gives)
+  {
+    const lv = freshLevel(kor), sim = createSim(lv), s = kor.substation;
+    addSink(sim, s.x, s.z + 3, 1.5, 0.35, Infinity);
+    let worst = 0;
+    for (let t = 0; t < kor.duration / TICK; t++) { stormStep(sim, lv); worst = Math.max(worst, depthAt(sim, s.x, s.z)); }
+    assert.ok(worst < 0.35, `a drain keeps the substation dry (${worst.toFixed(2)} m)`);
+  }
+  const road = (sim) => Math.max(...[10, 14, 18, 22].map((x) => depthAt(sim, x, 32, 0.5)));
+  const s = run(silk, road);
+  assert.ok(s.worst > 0.45, `the ambulance road floods when idle (${s.worst.toFixed(2)} m)`);
+  const b = run(bel, () => 0);
+  assert.ok(b.twists === 3 && b.sim.clog, 'Bellandur clogs its drain and surges');
+  unclog(b.sim);
+  assert.ok(!b.sim.clog && b.sim.sink[idx(bel.outlets[0].x, bel.outlets[0].z)] > 0.5, 'clearing the foam restores the outlet');
 }
 
 console.log('sim ok');
