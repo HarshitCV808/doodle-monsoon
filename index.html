@@ -8,8 +8,8 @@
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 3C11 11 7 16 7 21a9 9 0 0 0 18 0c0-5-4-10-9-18z' fill='%233557c8'/></svg>" />
     <link rel="preload" href="/doodle-monsoon/fonts/kalam-700.woff2" as="font" type="font/woff2" crossorigin />
     <style>@font-face{font-family:Kalam;font-weight:700;font-display:swap;src:url(/doodle-monsoon/fonts/kalam-700.woff2)format("woff2")}#boot{z-index:50;color:#eef3ec;background:#1b2a33;place-items:center;font:16px/1.4 system-ui,sans-serif;transition:opacity .3s cubic-bezier(.23,1,.32,1);display:grid;position:fixed;inset:0}#boot.done{opacity:0;pointer-events:none}#boot .card{text-align:center}#boot h1{color:#eef3ec;margin:0 0 18px;font:700 clamp(2.2rem,6vw,3.6rem)/1 Kalam,Segoe Print,cursive}#boot svg{width:64px;height:64px;margin:0 auto 14px;display:block}#boot .drop{fill:#4a9fd6;transform-origin:32px 8px;animation:1.4s cubic-bezier(.77,0,.175,1) infinite drip}@keyframes drip{0%{opacity:0;transform:translateY(-6px)scale(.9)}30%{opacity:1}80%{opacity:1;transform:translateY(18px)scale(1)}to{opacity:0;transform:translateY(22px)scale(1.15,.6)}}@media (prefers-reduced-motion:reduce){#boot .drop{animation:none}}</style>
-    <script type="module" crossorigin src="/doodle-monsoon/assets/index-BKg7x0cj.js"></script>
-    <link rel="stylesheet" crossorigin href="/doodle-monsoon/assets/index-CM3fIXYI.css">
+    <script type="module" crossorigin src="/doodle-monsoon/assets/index-BnOSZLVC.js"></script>
+    <link rel="stylesheet" crossorigin href="/doodle-monsoon/assets/index-BzXC4wcR.css">
   </head>
   <body>
     <div id="boot" role="status" aria-live="polite">
@@ -32,6 +32,7 @@
           <p id="goal" class="goal"></p>
           <div class="clock" role="timer" aria-label="Storm time left"><span id="clock-bar"></span></div>
         </div>
+        <button id="pause-btn" class="pause-btn" type="button" aria-label="Pause (Esc)" title="Pause (Esc)"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="4" width="3.5" height="12" rx="1"/><rect x="11.5" y="4" width="3.5" height="12" rx="1"/></svg></button>
         <div class="meters">
           <div class="meter" id="hospital-meter">
             <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="2" width="6" height="16" rx="1"/><rect x="2" y="7" width="16" height="6" rx="1"/></svg>
@@ -66,10 +67,13 @@
       </aside>
 
       <section id="perf" aria-label="Where the AI runs">
-        <div class="perf-head">
-          <span>Sketch AI runs on</span>
-          <span id="offline" class="offline" hidden>Works offline</span>
-        </div>
+        <button id="perf-toggle" class="perf-head" type="button" aria-expanded="false" aria-controls="perf-body">
+          <span>Sketch AI</span>
+          <span id="perf-sum" class="perf-sum">loading</span>
+          <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 7.5 6 4.5l3 3" /></svg>
+        </button>
+        <div id="perf-body">
+        <span id="offline" class="offline" hidden>Works offline</span>
         <div class="seg" id="backend-seg" role="radiogroup" aria-label="AI backend"></div>
         <dl class="perf-stats">
           <div><dt>Last drawing</dt><dd id="perf-ms">–</dd></div>
@@ -79,7 +83,9 @@
         <p class="perf-note" id="perf-note">Your drawings never leave this computer.</p>
         <button id="bench" class="ghost small" type="button">Compare backends</button>
         <div id="bench-out"></div>
+        </div>
       </section>
+      <div id="countdown" class="countdown" aria-live="assertive" hidden></div>
 
       <div id="director" class="director" role="status" aria-live="polite" hidden></div>
       <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -135,12 +141,25 @@
           <table class="sr-only" id="chart-table"></table>
         </figure>
         <div id="learned" class="learned"></div>
-        <div class="result-actions">
+        <div class="result-actions" id="result-actions">
           <button id="next" class="primary" type="button"></button>
           <button id="retry" class="ghost" type="button">Replay this ward</button>
         </div>
       </div>
     </main>
+
+    <div id="pause" class="screen" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
+      <div class="pause-card">
+        <h1 id="pause-title">Paused</h1>
+        <p>Draw on the notebook. Pick the AI's guess. Click the map to build it, or use the arrow keys and Enter.</p>
+        <p class="keys">Ctrl+Z undoes a stroke. Delete clears the page. Esc resumes.</p>
+        <div class="result-actions">
+          <button id="resume" class="primary" type="button">Resume</button>
+          <button id="restart" class="ghost" type="button">Restart this ward</button>
+          <button id="quit" class="ghost" type="button">Back to the title</button>
+        </div>
+      </div>
+    </div>
 
   </body>
 </html>
