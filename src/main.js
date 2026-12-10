@@ -81,7 +81,7 @@ function introTitle() {
   at(card.querySelector('.title-actions'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 300, 1150);
   // the pages rise onto the shelf, the middle one first
   [...card.querySelectorAll('.wards li')]
-    .map((li) => [li, Math.abs(li.offsetLeft + li.offsetWidth / 2 - shelf.scrollLeft - shelf.clientWidth / 2)])
+    .map((li, k) => [li, Math.abs(k - heading)])
     .sort((a, b) => a[1] - b[1])
     .forEach(([li], k) => at(li, [{ opacity: 0, transform: 'translateY(40px)' }, { opacity: 1, transform: 'none' }], 450, 700 + k * 70));
 }
@@ -226,6 +226,14 @@ function select(top, i) {
   if (later) {
     choice = null;
     $('build-hint').innerHTML = `<strong>${DRAWABLES[key].name}s unlock at ${later.name}.</strong> Here you have: ${toolNames(g.level.tools).join(', ')}. Draw one of those.`;
+    $('scene').classList.remove('placing');
+    return tutorialStep('recognised', { key, label: r.label, p: r.p });
+  }
+  const want = tutorialWants();
+  if (want && key !== want) {
+    // the tutorial teaches one tool per step; anything else waits for free play after it
+    choice = null;
+    $('build-hint').innerHTML = want === 'none' ? '<strong>Watch the water for a moment.</strong> The next step tells you what to draw.' : `<strong>This step needs ${withA(DRAWABLES[want].name.toLowerCase())}.</strong> Every other tool opens after the practice.`;
     $('scene').classList.remove('placing');
     return tutorialStep('recognised', { key, label: r.label, p: r.p });
   }
@@ -379,13 +387,15 @@ function flyInk(tx, ty, mesh) {
 // ---- practice ward: a tutorial that waits for you to do each thing -----------------------------
 
 let posts = null;
-function coach(html, spot, go) {
+function coach(html, spot, go, alt) {
   $('coach').hidden = false;
   $('coach-text').innerHTML = html;
   clearSpot();
   if (spot) $(spot).classList.add('spotlight');
   $('coach-go').hidden = !go;
-  $('coach-skip').hidden = !!go; // the last card has its own button
+  $('coach-skip').hidden = !!go && !alt; // the last card has its own buttons
+  $('coach-skip').textContent = alt?.label || 'Skip practice';
+  $('coach-skip').onclick = alt?.run || endTutorial;
   if (go) { $('coach-go').textContent = go.label; $('coach-go').onclick = go.run; $('coach-go').focus(); }
 }
 
@@ -396,7 +406,7 @@ function startTutorial() {
   tutorial = { step: 'draw' };
   g.paused = true;
   // the practice ward reports to the tutorial instead of the usual toasts and result screen
-  g.events = { ...events, family: (f, what) => (familySound(what), tutorialStep(what, f)), over: () => {} };
+  g.events = { ...events, family: (f, what) => (familySound(what), tutorialStep(what, f)), over: practiceOver };
   // two yellow posts show where the wall should go
   posts = new THREE.Group();
   for (const p of [g.level.guide.from, g.level.guide.to]) {
@@ -408,6 +418,10 @@ function startTutorial() {
   coach('Rain is about to pour down this valley onto <b>the Lees</b>. Draw a <b>fence</b> on the notebook: two long lines across and a few posts. (About 2 minutes: wall, drain, ladder, boat.)', 'pad');
 }
 
+// which tool the current tutorial step allows ('none' while you watch); null outside the tutorial and in free play
+const STEP_TOOL = { draw: 'wall', place: 'wall', drain: 'drain', ladder: 'ladder', boat: 'boat' };
+const tutorialWants = () => (tutorial && tutorial.step !== 'free' ? STEP_TOOL[tutorial.step] || 'none' : null);
+
 function tutorialStep(what, c) {
   const t = tutorial;
   if (!t) return;
@@ -416,7 +430,7 @@ function tutorialStep(what, c) {
     t.timer = setTimeout(run, ms);
   };
   if (what === 'recognised') {
-    const want = { draw: 'wall', place: 'wall', drain: 'drain', ladder: 'ladder', boat: 'boat' }[t.step];
+    const want = STEP_TOOL[t.step];
     if (!want) return;
     if (c.key !== want) {
       const tip = { wall: 'two long lines across and a few short posts', drain: 'one long wavy line, like a river', ladder: 'two tall lines with rungs between them', boat: 'a curved hull with a sail on top' }[want];
@@ -459,9 +473,10 @@ function tutorialStep(what, c) {
     t.step = 'done';
     g.paused = true;
     coach(
-      "You've got it. <b>Ink</b> (bottom of the notebook) refills every second. In the real wards the <b>Monsoon AI</b> aims cloudbursts at your weakest spot, and every ward has its own job to do.",
+      `You've got it. <b>Ink</b> (bottom of the notebook) refills every second. In the real wards the <b>Monsoon AI</b> aims cloudbursts at your weakest spot, and every ward has its own job to do. There are 4 more tools: ${orList(toolNames(EXTRA_TOOLS)).replace(/ or (?=[^,]*$)/, ' and ')}. Try them here first if you like.`,
       null,
       { label: 'Start the first ward', run: endTutorial },
+      { label: 'Try the other tools', run: freePlay },
     );
   }
 }
@@ -485,6 +500,24 @@ function stopTutorial() {
   tutorial = null;
   $('coach').hidden = true;
   clearSpot();
+}
+
+// after the tutorial: the practice ward stays open with every tool and some rain to test them on
+const EXTRA_TOOLS = ['tree', 'pump', 'bridge', 'garden'];
+function freePlay() {
+  store.set('dm-practised', '1');
+  tutorial.step = 'free';
+  $('coach').hidden = true;
+  clearSpot();
+  g.events = { ...events, over: practiceOver }; // families report as in a real ward
+  g.paused = false;
+  burst(g.level.flood);
+  hud.toast(`Free practice: every tool works here. ${EXTRA_TOOLS.map((k) => `<b>${DRAWABLES[k].name}</b>: ${DRAWABLES[k].hint.toLowerCase()}`).join('. ')}. Press Esc when you're done.`, 9000);
+}
+
+// the practice ward has no result screen; when its clock runs out, say so and offer the way on
+function practiceOver() {
+  coach('Practice time is up. Ready for a real storm?', null, { label: 'Start the first ward', run: endTutorial }, { label: 'Back to the title', run: () => (store.set('dm-practised', '1'), turnPage('Doodle Monsoon', toTitle)) });
 }
 
 function endTutorial() {
@@ -848,6 +881,7 @@ function renderTitle() {
   );
   // open on the page a player most likely wants: practice first time, then the first ward without 3 stars
   const first = !store.get('dm-practised') ? 0 : 1 + Math.max(0, LEVELS.findIndex((lv) => (+store.get(`dm-stars-${lv.id}`) || 0) < 3));
+  heading = first; // the intro stagger starts from this page
   requestAnimationFrame(() => shelfTo(first, true));
 }
 
@@ -860,10 +894,13 @@ function warpShelf() {
   const items = [...shelf.children], mid = shelf.scrollLeft + shelf.clientWidth / 2;
   if (!items.length || !shelf.clientWidth) return;
   let best = Infinity;
+  // read every position first, then write: a read after a write would force a layout per page
+  const ds = items.map((li) => Math.max(-2.5, Math.min(2.5, (li.offsetLeft + li.offsetWidth / 2 - mid) / li.offsetWidth)));
   items.forEach((li, k) => {
-    const d = Math.max(-2.5, Math.min(2.5, (li.offsetLeft + li.offsetWidth / 2 - mid) / li.offsetWidth)), a = Math.abs(d);
+    const d = ds[k], a = Math.abs(d);
     const page = li.firstElementChild;
-    page.style.transform = `perspective(1100px) translateX(${-d * 18}%) rotateY(${-d * 34}deg) scale(${1 - Math.min(a, 2) * 0.13})`;
+    // pages wrap round a drum: turned by distance, pushed back into the screen, pulled in to close the gap
+    page.style.transform = `perspective(900px) translateX(${-d * 26}%) translateZ(${-Math.min(a, 2.5) * 150}px) rotateY(${Math.max(-72, Math.min(72, -d * 52))}deg)`;
     page.style.opacity = String(1 - Math.max(0, a - 1.4) * 0.7);
     page.classList.toggle('center', a < 0.5);
     li.style.zIndex = String(10 - Math.round(a * 3));
@@ -900,12 +937,14 @@ function askPractice(i) {
   askFor = i;
   $('ask-skip').textContent = `Skip to ${i === LEVELS.length ? 'the endless storm' : `Ward ${i + 1}`}`;
   focusBefore = document.activeElement;
+  $('title').inert = true; // Tab stays in the dialog
   $('ask').hidden = false;
   motion($('ask'), [{ opacity: 0 }, { opacity: 1 }], 180);
   motion($('ask').firstElementChild, [{ opacity: 0, transform: 'translateY(12px) scale(0.97)' }, { opacity: 1, transform: 'none' }], 240);
   $('ask-practice').focus();
 }
 function closeAsk(then) {
+  $('title').inert = false;
   motion($('ask'), [{ opacity: 1 }, { opacity: 0 }], 140).finished.then(() => ($('ask').hidden = true), () => {});
   then ? then() : focusBefore?.focus();
 }
@@ -962,7 +1001,7 @@ function frame(now) {
       const name = f.house.family;
       const text =
         f.state === 'home' ? `${name} (${f.n})`
-        : f.state === 'stranded' ? `${name}: help!${tutorial ? '' : ` ${Math.ceil(f.wait)}s`}`
+        : f.state === 'stranded' ? `${name}: help!${tutorial && tutorial.step !== 'free' ? '' : ` ${Math.ceil(f.wait)}s`}`
         : f.state === 'rising' ? `${name}: boat! ${Math.ceil(f.wait)}s`
         : f.state === 'roof' ? `${name}: on the roof`
         : f.state === 'safe' ? `${name}: safe`
@@ -1020,4 +1059,4 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 }
 
 // dev-only handle for playtests and trailer capture (stripped from production builds)
-if (import.meta.env.DEV) window.__dm = { world, get g() { return g; }, build: (...a) => build(g, ...a), play, update: (dt) => update(g, dt), step: (...a) => tutorialStep(...a) };
+if (import.meta.env.DEV) window.__dm = { world, get g() { return g; }, get tutorial() { return tutorial; }, build: (...a) => build(g, ...a), play, update: (dt) => update(g, dt), step: (...a) => tutorialStep(...a), pick: (label, p = 0.9) => select([{ label, p }], 0), get choice() { return choice; } };

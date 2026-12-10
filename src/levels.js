@@ -148,7 +148,7 @@ export const PRACTICE = ward({
   blurb: '',
   duration: 600,
   rain: 0.0002,
-  tools: ['wall', 'drain', 'ladder', 'boat'],
+  tools: ['wall', 'drain', 'ladder', 'boat', 'tree', 'pump', 'bridge', 'garden'], // the tutorial teaches the first four; free play after it opens all
   shape: (x, z) => 3.6 - 0.035 * z + Math.min(2.2, 0.045 * (x - 24) ** 2) - 1.4 * gauss(x, z, 46, 40, 5) - 0.5 * gauss(x, z, 24, 41, 3),
   roads: [],
   canals: [],

@@ -244,7 +244,7 @@ button { font: inherit; cursor: pointer; }
 .page .ward-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
 .page .ward-stars { color: var(--ink); font-size: 1.35rem; letter-spacing: 2px; }
 .page .ward-note { font: 400 1.15rem/1 var(--hand); color: var(--ink); }
-.page .play { font: 700 1.35rem/1 var(--hand); color: var(--ink); background: var(--auto); padding: 8px 16px; border-radius: 6px; transition: transform 160ms var(--ease-out); }
+.page .play { font: 700 1.35rem/1 var(--hand); color: var(--ink); background: var(--auto); padding: 8px 16px; border-radius: 6px; transition: transform 160ms var(--ease-out), opacity 160ms ease; }
 .page:not(.center) .play { opacity: 0.45; }
 @media (hover: hover) and (pointer: fine) { .page.center:hover .play { transform: scale(1.06); } }
 .page.center:active .play { transform: scale(0.96); }
@@ -256,6 +256,8 @@ button { font: inherit; cursor: pointer; }
 }
 #shelf-prev { left: max(12px, 3vw); }
 #shelf-next { right: max(12px, 3vw); }
+.shelf-arrow { transition: transform 160ms var(--ease-out), background-color 160ms; }
+.shelf-arrow:not(:disabled):active { transform: scale(0.97); }
 .shelf-arrow:focus-visible { outline: 3px solid var(--auto); outline-offset: 2px; }
 .shelf-arrow:disabled { opacity: 0.2; cursor: default; }
 @media (hover: hover) and (pointer: fine) { .shelf-arrow:not(:disabled):hover { background: rgba(27, 42, 51, 0.95); } }
