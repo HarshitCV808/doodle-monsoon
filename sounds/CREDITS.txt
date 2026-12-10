@@ -1,0 +1,4 @@
+All recordings here are CC0 (public domain) from OpenGameArt.org. Other sounds are made in code (src/audio.js).
+rain-heavy.m4a, rain-light.m4a: "Rain (loopable)" by Ylmir, https://opengameart.org/content/rain-loopable (loops 2 and 3, re-encoded mono AAC)
+thunder.ogg: "Rain + long thunder" by WuxiaScrub, https://opengameart.org/content/rain-long-thunder
+splash.ogg: "Ocean splash" (cannon_miss.ogg), https://opengameart.org/content/ocean-splash
