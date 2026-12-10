@@ -4,6 +4,7 @@ import { createSim, step, totalWater, addBlock, idx, N, depthAt } from '../src/s
 import { LEVELS, PRACTICE } from '../src/levels.js';
 import { runBaseline, freshLevel, stormStep, unclog, addSink, TICK } from '../src/storm.js';
 import { lineCells } from '../src/game.js';
+import { createDirector, directorStep } from '../src/director.js';
 
 // 1. Flow conserves water (no rain, no sinks).
 const flat = createSim({ height: (x) => x * 0.01 });
@@ -107,6 +108,19 @@ for (const lv of LEVELS) {
   assert.ok(b.twists === 3 && b.sim.clog, 'Bellandur clogs its drain and surges');
   unclog(b.sim);
   assert.ok(!b.sim.clog && b.sim.sink[idx(bel.outlets[0].x, bel.outlets[0].z)] > 0.5, 'clearing the foam restores the outlet');
+}
+
+// the Monsoon AI goes around a wall instead of through it
+{
+  const L = LEVELS[0], sim = createSim(L);
+  const target = [{ name: 'the Reddys', x: 16, z: 36, weight: 0, defended: false }];
+  const first = directorStep(createDirector(L, 0), sim, target).warn;
+  const wall = [];
+  for (let k = -4; k <= 4; k++) wall.push(idx(Math.round((first.x + 16) / 2) + (first.z === 36 ? 0 : k), Math.round((first.z + 36) / 2) + (first.z === 36 ? k : 0)));
+  addBlock(sim, wall, 1.1);
+  const second = directorStep(createDirector(L, 0), sim, target).warn;
+  assert.ok(second.x !== first.x || second.z !== first.z, 'it picks another side');
+  assert.equal(second.reason, 'it found a way around your wall');
 }
 
 console.log('sim ok');

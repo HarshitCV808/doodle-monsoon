@@ -1,7 +1,7 @@
 import { createWorld, render, syncWater, pick, toScreen, groundAt, THREE } from './world.js';
-import { LEVELS, PRACTICE } from './levels.js';
+import { LEVELS, PRACTICE, ENDLESS } from './levels.js';
 import { idx } from './sim.js';
-import { startLevel, update, build, inkCost, lineCells, jobStatus, clearFoam } from './game.js';
+import { startLevel, update, build, inkCost, lineCells, jobStatus, clearFoam, COMBOS } from './game.js';
 import { createPad } from './pad.js';
 import { rasterize } from './raster.js';
 import { ai, initAI, classify, benchmark } from './ai.js';
@@ -14,7 +14,7 @@ const IDLE_PLAY = 90, IDLE_RESULT = 45; // kiosk: back to the title when nobody 
 
 const world = createWorld($('scene'));
 let g = null, levelIndex = 0, mode = 'title', choice = null, tutorial = null, idle = 0, aiReady = false;
-const levelAt = (i) => (i < 0 ? PRACTICE : LEVELS[i]); // -1 is the practice ward
+const levelAt = (i) => (i < 0 ? PRACTICE : LEVELS[i] || ENDLESS); // -1 is the practice ward, 3 the endless storm
 const starText = (n) => '★'.repeat(n) + '☆'.repeat(3 - n);
 // grammar for data we don't control: AI labels ('umbrella') and the bus ('Bus 500D is trapped')
 const withA = (label) => (/^the /i.test(label) ? label : `${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${label}`);
@@ -495,6 +495,9 @@ const events = {
     if (what === 'roof') hud.toast(`<b>${f.house.family} climbed onto their roof.</b>${g.level.roofRisk ? ' If the water keeps rising, send a boat.' : ''}`);
     if (what === 'rising') hud.toast(`<b>The water is reaching ${f.house.family}'s roof.</b> Send a rescue boat.`, 5000);
   },
+  broke() {
+    hud.toast('<b>The Monsoon AI knocked down your wobbly wall.</b> Walls the AI is sure about stand firm: draw them clearly.', 5000);
+  },
   twist(tw) {
     hud.directorMsg(`<strong>${tw.who}:</strong> ${tw.text}`, 6000);
     if (!reduceMotion) world.flash = 0.8;
@@ -578,8 +581,10 @@ function jobCard(lv) {
   if (store.get(`dm-seen-${lv.id}`)) return;
   store.set(`dm-seen-${lv.id}`, '1');
   const tools = (lv.newTools || []).map((k) => `<li><b>${DRAWABLES[k].name}</b> (${DRAWABLES[k].hint.toLowerCase()}): ${DRAWABLES[k].does}</li>`).join('');
+  const combo = COMBOS.find((c) => (lv.newTools || []).some((k) => k === c.a || k === c.b) && lv.tools.includes(c.a) && lv.tools.includes(c.b));
+  const name = (k) => DRAWABLES[k].name.toLowerCase();
   coach(
-    `<b>Your job here:</b> ${lv.goal.text.replace(/^./, (c) => c.toLowerCase())}. ${lv.goal.hint}${tools ? `</p><p><b>New here:</b></p><ul class="coach-tools">${tools}</ul><p>` : ''}`,
+    `<b>Your job here:</b> ${lv.goal.text.replace(/^./, (c) => c.toLowerCase())}. ${lv.goal.hint}${tools ? `</p><p><b>New here:</b></p><ul class="coach-tools">${tools}</ul><p>` : ''}${combo ? ` <b>Combo to try:</b> a ${name(combo.a)} next to a ${name(combo.b)}.` : ''}`,
     null,
     { label: 'Got it', run: () => ($('coach').hidden = true, clearSpot()) },
   );
@@ -657,12 +662,15 @@ function tickCountdown(dt) {
 
 function showResult(r) {
   mode = 'result';
+  countdown = 0;
+  showCount('');
   hud.hideMessages();
   hud.clearTags();
   idle = 0;
   totals.safe += r.safe;
   totals.total += r.total;
   totals.saved += r.saved;
+  if (r.level.endless) return showEndless(r);
   const last = levelIndex === LEVELS.length - 1;
   const got = r.stars.filter(Boolean).length;
   const key = `dm-stars-${r.level.id}`;
@@ -696,7 +704,7 @@ function showResult(r) {
   $('learned').innerHTML = r.used.length
     ? `<p><b>In the real city</b></p>${r.used.map((k) => `<p><b>${DRAWABLES[k].name}.</b> ${DRAWABLES[k].fact}</p>`).join('')}`
     : '<p>Next time, try drawing a fence in front of the houses, or a river to dig a drain.</p>';
-  $('next').textContent = last ? 'Play again from the start' : `Next ward: ${LEVELS[levelIndex + 1].name}`;
+  $('next').textContent = last ? 'Try the endless storm' : `Next ward: ${LEVELS[levelIndex + 1].name}`;
   $('result').hidden = false;
   hud.drawChart(r.series, r.baseline, r.level.duration);
   // a rough ward: offer the replay first
@@ -707,11 +715,34 @@ function showResult(r) {
   (retryFirst ? $('retry') : $('next')).focus();
 }
 $('next').onclick = () => {
-  if (levelIndex === LEVELS.length - 1) {
+  if (levelIndex === LEVELS.length) {
     Object.assign(totals, { safe: 0, total: 0, saved: 0 });
     go(0);
   } else go(levelIndex + 1);
 };
+
+// the endless storm has no stars: just how long the hospital held, against your best
+function showEndless(r) {
+  const secs = Math.floor(r.time), best = +store.get('dm-best-endless') || 0;
+  store.set('dm-best-endless', Math.max(secs, best));
+  const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  $('result-title').textContent = `The hospital held for ${clock(secs)}`;
+  $('result-stars').innerHTML = `<small>${secs > best ? (best ? `A new best: ${clock(best)} before.` : 'Your first endless storm.') : `Your best is ${clock(best)}.`}</small>`;
+  $('result-sub').textContent = r.combos.length
+    ? `You found ${r.combos.length} combo${r.combos.length > 1 ? 's' : ''}. Tools placed side by side work harder against heavier rain.`
+    : 'Try combos: a wall next to a drain, a tree beside a drain, a pump beside a rain garden.';
+  $('result-families').innerHTML = r.groups.map((f) => `<li class="${f.state === 'caught' ? 'lost' : ''}"><b>${f.house.family}</b>: ${f.state === 'caught' ? 'had to be rescued after the storm' : 'safe'}</li>`).join('');
+  $('result-stats').innerHTML = [[clock(secs), 'the hospital stayed open'], [`${r.safe} of ${r.total}`, 'people safe']]
+    .map(([a, b]) => `<div class="stat"><strong>${a}</strong><span>${b}</span></div>`).join('');
+  $('learned').innerHTML = '';
+  $('next').textContent = 'Play again from the start';
+  $('result').hidden = false;
+  hud.drawChart(r.series, [], Math.max(1, secs));
+  $('result-actions').prepend($('retry'));
+  $('retry').className = 'primary';
+  $('next').className = 'ghost';
+  $('retry').focus();
+}
 $('retry').onclick = () => go(levelIndex);
 $('start').onclick = () => go(store.get('dm-practised') ? 0 : -1);
 $('practice').onclick = () => go(-1);
@@ -744,14 +775,18 @@ function renderTitle() {
   const practised = !!store.get('dm-practised');
   if (aiReady) startBtn.textContent = practised ? 'Start the storm' : 'Start with a 2-minute practice';
   $('practice').hidden = !practised;
+  const endless = store.get(`dm-stars-${LEVELS.at(-1).id}`) != null;
   $('wards').replaceChildren(
-    ...LEVELS.map((lv, i) => {
+    ...[...LEVELS, ...(endless ? [ENDLESS] : [])].map((lv, i) => {
       const li = document.createElement('li');
       const b = document.createElement('button');
       b.type = 'button';
       b.disabled = !aiReady;
-      const stars = +store.get(`dm-stars-${lv.id}`) || 0;
-      b.innerHTML = `<b>${lv.name}</b><span class="ward-stars" aria-label="${stars} of 3 stars">${starText(stars)}</span><span class="ward-goal">${lv.goal.text}</span>`;
+      const stars = +store.get(`dm-stars-${lv.id}`) || 0, best = +store.get('dm-best-endless') || 0;
+      const right = lv.endless
+        ? `<span class="ward-stars">${best ? `best ${Math.floor(best / 60)}:${String(best % 60).padStart(2, '0')}` : 'new'}</span>`
+        : `<span class="ward-stars" aria-label="${stars} of 3 stars">${starText(stars)}</span>`;
+      b.innerHTML = `<b>${lv.name}</b>${right}<span class="ward-goal">${lv.goal.text}</span>`;
       b.onclick = () => go(i);
       li.append(b);
       return li;

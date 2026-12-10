@@ -202,6 +202,7 @@ export function drawChart(you, none, seconds) {
     hi.ly -= 7; lo.ly += 7;
   }
   for (const e of ends) {
+    if (e.i < 0) continue; // the endless storm has no "nobody acted" run
     kids.push(svgEl('circle', { cx: x(e.i), cy: y(e.v), r: 4, fill: e.color, stroke: '#eef3ec', 'stroke-width': 2 }));
     const t = svgEl('text', { x: x(e.i) + 9, y: e.ly + 4, 'font-size': 12, fill: '#24324a', 'font-weight': 700 });
     t.textContent = e.text;
@@ -210,6 +211,7 @@ export function drawChart(you, none, seconds) {
   const cross = svgEl('line', { y1: T, y2: H - B, stroke: '#24324a', 'stroke-width': 1, visibility: 'hidden' });
   kids.push(cross);
   svg.replaceChildren(...kids);
+  document.querySelector('.legend .none').hidden = !none.length;
   svg.setAttribute('aria-label', `Average water depth over ${seconds} seconds. With your fixes it ended at ${ends[1].v.toFixed(2)} m; if nobody acted, ${ends[0].v.toFixed(2)} m.`);
 
   // crosshair + tooltip
@@ -223,7 +225,7 @@ export function drawChart(you, none, seconds) {
     cross.setAttribute('visibility', 'visible');
     tip.hidden = false;
     tip.style.left = `${(x(i) / W) * 100}%`;
-    tip.textContent = `${Math.round((i / Math.max(1, n - 1)) * seconds)}s: you ${(you[i] ?? 0).toFixed(2)} m, nobody ${(none[i] ?? 0).toFixed(2)} m`;
+    tip.textContent = `${Math.round((i / Math.max(1, n - 1)) * seconds)}s: you ${(you[i] ?? 0).toFixed(2)} m${none.length ? `, nobody ${(none[i] ?? 0).toFixed(2)} m` : ''}`;
   };
   svg.onpointerleave = () => { cross.setAttribute('visibility', 'hidden'); tip.hidden = true; };
 

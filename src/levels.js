@@ -121,6 +121,23 @@ const WARDS = [
 let owned = [];
 export const LEVELS = WARDS.map((w) => ({ ...w, newTools: owned.length ? w.unlocks : [], tools: (owned = [...owned, ...w.unlocks]) }));
 
+// After the three wards: Koramangala again with every tool, and rain that keeps getting heavier.
+export const ENDLESS = {
+  ...LEVELS[0],
+  id: 'endless',
+  name: 'Endless storm',
+  endless: true,
+  blurb: 'Every tool you have unlocked, and rain that gets heavier every minute.',
+  duration: 600,
+  rainGrowth: 1 / 45, // the rain gets one base-rate heavier every 45 s
+  twists: [],
+  substation: undefined,
+  tools: LEVELS.at(-1).tools,
+  newTools: [],
+  goal: { text: 'Keep the hospital open for as long as you can', hint: 'The rain only gets heavier. Combos make your tools stronger.', check: () => false },
+  taunt: 'No more wards. Just me, getting stronger.',
+};
+
 // The practice ward: one valley, two families, no Monsoon AI and no clock. The tutorial in main.js drives it.
 // The valley funnels a burst towards the Lees; a wall across it (between the yellow posts) holds the water.
 export const PRACTICE = ward({

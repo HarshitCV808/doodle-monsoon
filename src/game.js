@@ -22,11 +22,12 @@ export function startLevel(world, level, events) {
   buildLevel(world, lv, sim);
   const g = {
     level: lv, sim, world, events,
-    baseline: lv.practice ? { damage: 0, series: [], cum: [0] } : runBaseline(level),
+    baseline: lv.practice || lv.endless ? { damage: 0, series: [], cum: [0] } : runBaseline(level),
     dir: lv.practice ? null : createDirector(lv),
     acc: 0, damage: 0, series: [], ink: INK.start, hospital: 0, over: false, paused: false,
     built: [], pumps: [], boats: [],
     powerCut: false,
+    combos: [],
     route: lv.route ? lv.route.slice(1).flatMap((p, k) => lineCells({ x: lv.route[k][0], z: lv.route[k][1] }, { x: p[0], z: p[1] }, 99)) : [],
     covered: new Set(), // route cells a footbridge carries over the water
     flooded: [], // route cells too deep for an ambulance right now
@@ -59,6 +60,15 @@ function tick(g) {
   for (const tw of stormStep(sim, level)) g.events.twist?.(tw);
   const ev = g.dir && directorStep(g.dir, sim, targetsOf(level, g.groups, defendedBy(g)));
   if (ev) g.events.director?.(ev);
+  // a cloudburst landing on a wobbly (unsure) wall knocks it down
+  if (ev?.land)
+    for (const b of g.built) {
+      if (b.key !== 'wall' || b.strength >= 1 || b.broken || Math.hypot(b.x - ev.land.x, b.z - ev.land.z) > ev.land.r + 3) continue;
+      b.broken = true;
+      for (const i of b.cells) sim.block[i] = 0;
+      b.mesh.scale.y = 0.25;
+      g.events.broke?.(b);
+    }
 
   for (const p of g.pumps) {
     if (p.left <= 0) continue;
@@ -121,6 +131,8 @@ function finish(g, why) {
     series: g.series, baseline: g.baseline.series,
     used: [...new Set(g.built.map((b) => b.key).filter((k) => k !== 'decoy'))],
     level: g.level,
+    time: g.sim.time,
+    combos: g.combos,
     powerCut: g.powerCut,
     routeOpen: !floodedRoad(g).length,
     delivered: g.towers.filter((t) => t.done).length,
@@ -129,6 +141,16 @@ function finish(g, why) {
   r.stars = [why === 'time', !g.groups.some((f) => f.state === 'caught'), !!g.level.goal?.check(r)];
   g.events.over?.(r);
 }
+
+// Two tools that work better side by side. Placing the second within reach of the first triggers it.
+export const COMBOS = [
+  { a: 'wall', b: 'drain', r: 9, name: 'Hold and drain', text: 'the wall holds the water and the drain carries it off, 50% faster',
+    apply: (g, w, d) => addSink(g.sim, d.end.x, d.end.z, 1.5, 0.35 * d.strength * 1.5, Infinity) },
+  { a: 'tree', b: 'drain', r: 6, name: 'Green channel', text: 'tree roots along the drain soak up twice as much',
+    apply: (g, t) => addSink(g.sim, t.x, t.z, 2, 0.03 * t.strength, 0.6 * t.strength) },
+  { a: 'pump', b: 'garden', r: 7, name: 'Pump and store', text: 'the rain garden holds what the pump lifts, so it runs 15 s longer',
+    apply: (g, p) => (p.pump.left += 15) },
+];
 
 export const SAFE = ['home', 'safe', 'roof']; // a family riding out the storm on its roof counts as safe
 
@@ -139,6 +161,7 @@ function floodedRoad(g) {
 // one line of the ward's job, for the HUD
 export function jobStatus(g) {
   const { level } = g;
+  if (level.endless) return `held for ${Math.floor(g.sim.time)} s`;
   if (level.substation) return g.powerCut ? 'power cut: the substation flooded' : 'substation dry';
   if (level.route) return g.flooded.length ? 'road flooded: lay a footbridge over the red part' : 'road open';
   if (level.towers) return `${g.towers.filter((t) => t.done).length} of ${g.towers.length} towers have medicine`;
@@ -182,11 +205,13 @@ export function build(g, key, a, b, strength, strokes) {
   g.ink -= inkCost(key);
   const y = (x, z) => groundAt(sim, x, z);
   let mesh, note;
+  const extra = {}; // per-tool details that combos need later
 
   if (key === 'wall') {
     const cells = lineCells(a, b);
     const h = 1.1 * strength;
-    addBlock(sim, cells.map((c) => idx(c.x, c.z)), h);
+    extra.cells = cells.map((c) => idx(c.x, c.z));
+    addBlock(sim, extra.cells, h);
     const ang = Math.atan2(-(b.z - a.z), b.x - a.x);
     mesh = O.wallMesh(cells.map((c) => ({ ...c, y: y(c.x, c.z), angle: ang })), h);
     note = `${cells.length} m of sandbags, ${h.toFixed(1)} m high`;
@@ -199,7 +224,7 @@ export function build(g, key, a, b, strength, strokes) {
       const i = idx(c.x, c.z);
       sim.ground[i] = Math.min(sim.ground[i], bed - k * 0.05);
     });
-    const end = cells[cells.length - 1];
+    const end = (extra.end = cells[cells.length - 1]);
     addSink(sim, end.x, end.z, 1.5, 0.35 * strength, Infinity);
     syncTerrain(world, sim);
     mesh = O.drainMesh(cells.map((c) => ({ ...c, y: sim.ground[idx(c.x, c.z)] })));
@@ -214,7 +239,7 @@ export function build(g, key, a, b, strength, strokes) {
     mesh = O.gardenMesh(3);
     note = 'soaks up water until it is full';
   } else if (key === 'pump') {
-    const p = { x: a.x, z: a.z, rate: 0.16 * strength, left: 25 };
+    const p = (extra.pump = { x: a.x, z: a.z, rate: 0.16 * strength, left: 25 });
     g.pumps.push(p);
     mesh = O.pumpMesh();
     mesh.userData.update = (m, t) => { m.userData.spray.visible = p.left > 0 && Math.sin(t * 20) > -0.6; };
@@ -269,7 +294,16 @@ export function build(g, key, a, b, strength, strokes) {
     mesh.position.copy(c);
   }
   world.layer.add(mesh);
-  g.built.push({ key, x: line ? (a.x + b.x) / 2 : a.x, z: line ? (a.z + b.z) / 2 : a.z, mesh, strength });
+  const self = { key, x: line ? (a.x + b.x) / 2 : a.x, z: line ? (a.z + b.z) / 2 : a.z, mesh, strength, ...extra };
+  for (const c of COMBOS) {
+    const other = c.a === key ? c.b : c.b === key ? c.a : null;
+    const mate = other && g.built.find((o) => o.key === other && !o.broken && Math.hypot(o.x - self.x, o.z - self.z) < c.r);
+    if (!mate) continue;
+    c.apply(g, ...(key === c.a ? [self, mate] : [mate, self]));
+    g.combos.push(c.name);
+    note += `. <b>Combo! ${c.name}:</b> ${c.text}`;
+  }
+  g.built.push(self);
   world.objects.push({ update: (dt, t) => mesh.userData.update?.(mesh, t, dt) });
   if (strength < 1) wobble(world, mesh);
   return { mesh, note };

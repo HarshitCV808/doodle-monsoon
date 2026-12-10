@@ -10,7 +10,7 @@ export const STRANDED = 0.35; // m at a house door that traps people
 
 export function stormStep(sim, level) {
   const t = sim.time;
-  sim.rain = level.rain * (t < 4 ? t / 4 : 1);
+  sim.rain = level.rain * (t < 4 ? t / 4 : 1) * (1 + t * (level.rainGrowth || 0));
   for (const b of level.bursts) {
     if (!b.fired && t >= b.at) {
       b.fired = true;
