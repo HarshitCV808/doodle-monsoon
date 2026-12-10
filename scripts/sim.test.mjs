@@ -68,4 +68,16 @@ for (const lv of LEVELS) {
   assert.ok(lees(true) < 0.35, 'practice: the guided wall should keep the Lees dry');
 }
 
+// each ward's star goal
+{
+  const [kor, silk, bel] = LEVELS;
+  assert.ok(kor.goal.check({ damage: 40, baselineDamage: 100 }) && !kor.goal.check({ damage: 60, baselineDamage: 100 }));
+  const bus = (state) => ({ groups: [{ house: { kind: 'bus' }, state }] });
+  assert.ok(silk.goal.check(bus('home')) && silk.goal.check(bus('safe')), 'a dry or rescued bus earns the star');
+  assert.ok(!silk.goal.check(bus('caught')) && !silk.goal.check(bus('waiting')));
+  assert.ok(bel.goal.check({ why: 'time', hospital: 40 }) && !bel.goal.check({ why: 'time', hospital: 60 }) && !bel.goal.check({ why: 'hospital', hospital: 100 }));
+  assert.deepEqual(silk.newTools, ['boat', 'bridge']);
+  assert.ok(bel.tools.includes('wall') && bel.tools.includes('garden'), 'later wards keep earlier tools');
+}
+
 console.log('sim ok');

@@ -23,27 +23,34 @@ export const ai = {
 async function fetchWithProgress(url, onProgress) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url} answered ${res.status}`);
-  // shortcut: with gzip, Content-Length is the compressed size; fall back to the known raw size (ORT 1.31) then
-  const total = (!res.headers.get('content-encoding') && +res.headers.get('content-length')) || 14_850_000;
+  // with gzip, Content-Length is the compressed size, so use the raw size Vite measured at build time
+  const total = __ORT_WASM_SIZE__;
+  const buf = new Uint8Array(total);
   const reader = res.body.getReader();
-  const parts = [];
-  let got = 0;
+  let got = 0, shown = -1;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    parts.push(value);
+    buf.set(value, got); // one buffer, no copy at the end
     got += value.length;
-    onProgress?.(Math.min(0.99, got / total));
+    const pct = Math.floor((got / total) * 100);
+    if (pct !== shown) onProgress?.(Math.min(0.99, (shown = pct) / 100)); // touch the DOM 100 times, not per chunk
   }
-  return new Blob(parts).arrayBuffer();
+  return buf.subarray(0, got);
 }
 
 export async function initAI(onChange, onProgress) {
-  ai.labels = await (await fetch(`${BASE}models/labels.json`)).json();
-  const [ort, wasm] = await Promise.all([import('onnxruntime-web/wasm'), fetchWithProgress(wasmUrl, onProgress)]);
+  // everything the CPU backend needs, downloaded side by side
+  const [labels, model, ort, wasm] = await Promise.all([
+    fetch(`${BASE}models/labels.json`).then((r) => r.json()),
+    fetch(MODEL).then((r) => r.arrayBuffer()),
+    import('onnxruntime-web/wasm'),
+    fetchWithProgress(wasmUrl, onProgress),
+  ]);
+  ai.labels = labels;
   ort.env.wasm.numThreads = 1; // GitHub Pages can't send the COOP/COEP headers threads need
   ort.env.wasm.wasmBinary = wasm;
-  const s = await ort.InferenceSession.create(MODEL, { executionProviders: ['wasm'] });
+  const s = await ort.InferenceSession.create(new Uint8Array(model), { executionProviders: ['wasm'] });
   ai.backends.cpu = { device: 'CPU (WebAssembly)', run: runner(ort, s) };
   onChange?.();
   // GPU and OpenVINO are extras: never block the game on them.

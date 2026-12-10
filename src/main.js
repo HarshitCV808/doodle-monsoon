@@ -14,6 +14,8 @@ const IDLE_PLAY = 90, IDLE_RESULT = 45; // kiosk: back to the title when nobody 
 const world = createWorld($('scene'));
 let g = null, levelIndex = 0, mode = 'title', choice = null, tutorial = null, idle = 0, aiReady = false;
 const levelAt = (i) => (i < 0 ? PRACTICE : LEVELS[i]); // -1 is the practice ward
+const starText = (n) => '★'.repeat(n) + '☆'.repeat(3 - n);
+const toolNames = (keys) => keys.map((k) => DRAWABLES[k].name.toLowerCase());
 const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode: nothing is remembered */ } },
@@ -108,16 +110,16 @@ function showGuesses(top) {
       return li;
     }),
   );
-  select(top, 0);
+  select(top, Math.max(0, top.findIndex((r) => !describe(r).later))); // a tool from a later ward is never auto-picked
 }
 
 function select(top, i) {
   const r = top[i];
   const { key, later } = describe(r);
+  [...$('guesses').children].forEach((li, k) => li.classList.toggle('picked', k === i));
   if (later) {
     choice = null;
-    [...$('guesses').children].forEach((li, k) => li.classList.toggle('picked', k === i));
-    $('build-hint').innerHTML = `<strong>${DRAWABLES[key].name}s unlock at ${later.name}.</strong> Here you have: ${g.level.tools.map((k) => DRAWABLES[k].name.toLowerCase()).join(', ')}. Draw one of those.`;
+    $('build-hint').innerHTML = `<strong>${DRAWABLES[key].name}s unlock at ${later.name}.</strong> Here you have: ${toolNames(g.level.tools).join(', ')}. Draw one of those.`;
     $('scene').classList.remove('placing');
     return tutorialStep('recognised', { key, label: r.label, p: r.p });
   }
@@ -271,22 +273,25 @@ let posts = null;
 function coach(html, spot, go) {
   $('coach').hidden = false;
   $('coach-text').innerHTML = html;
-  document.querySelectorAll('.spotlight').forEach((e) => e.classList.remove('spotlight'));
+  clearSpot();
   if (spot) $(spot).classList.add('spotlight');
   $('coach-go').hidden = !go;
   $('coach-skip').hidden = !!go; // the last card has its own button
   if (go) { $('coach-go').textContent = go.label; $('coach-go').onclick = go.run; $('coach-go').focus(); }
 }
 
+const clearSpot = () => document.querySelectorAll('.spotlight').forEach((e) => e.classList.remove('spotlight'));
+const POST = [new THREE.CylinderGeometry(0.25, 0.25, 2.4, 8), new THREE.MeshBasicMaterial({ color: '#f2c230' })];
+
 function startTutorial() {
   tutorial = { step: 'draw' };
   g.paused = true;
-  $('coach-skip').hidden = false;
+  // the practice ward reports to the tutorial instead of the usual toasts and result screen
+  g.events = { ...events, family: (f, what) => tutorialStep(what, f), over: () => {} };
   // two yellow posts show where the wall should go
-  const { from, to } = g.level.guide;
   posts = new THREE.Group();
-  for (const p of [from, to]) {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 2.4, 8), new THREE.MeshBasicMaterial({ color: '#f2c230' }));
+  for (const p of [g.level.guide.from, g.level.guide.to]) {
+    const m = new THREE.Mesh(...POST);
     m.position.set(p.x, groundAt(g.sim, p.x, p.z) + 1.2, p.z);
     posts.add(m);
   }
@@ -318,7 +323,7 @@ function tutorialStep(what, c) {
       coach('Your wall held: the water piles up behind it and the Lees stay dry. But rain is filling the hollow where <b>the Patils</b> live…');
       burst(g.level.hollow);
     }, 8000);
-  } else if (what === 'stranded' && (t.step === 'watch' || t.step === 'place')) {
+  } else if (what === 'stranded' && t.step === 'watch') {
     t.step = 'ladder';
     g.paused = true; // no countdown while you learn
     coach(`<b>${c.house.family} are trapped</b> by water at their door. Draw a <b>ladder</b>, then click next to their house: they'll climb to the roof.`, 'pad');
@@ -339,13 +344,16 @@ function burst(b) {
   clouds.push(makeCloud(b));
 }
 
-function endTutorial() {
+function stopTutorial() {
   clearTimeout(tutorial?.timer);
   tutorial = null;
-  store.set('dm-practised', '1');
   $('coach').hidden = true;
-  document.querySelectorAll('.spotlight').forEach((e) => e.classList.remove('spotlight'));
-  play(0);
+  clearSpot();
+}
+
+function endTutorial() {
+  store.set('dm-practised', '1');
+  play(0); // play() stops the tutorial
 }
 $('coach-skip').onclick = endTutorial;
 
@@ -361,25 +369,27 @@ const events = {
     } else if (ev.land && !reduceMotion) world.flash = 0.6;
   },
   family(f, what) {
-    if (tutorial) return tutorialStep(what, f);
-    const rescuers = ['ladder', 'boat', 'bridge'].filter((k) => g.level.tools.includes(k)).map((k) => `a ${DRAWABLES[k].name.toLowerCase()}`);
+    const rescuers = toolNames(g.level.tools.filter((k) => DRAWABLES[k].rescue)).map((n) => `a ${n}`);
     if (what === 'stranded') hud.toast(`<b>${f.house.family} are trapped.</b> ${f.house.note} Send ${rescuers.join(' or ')}.`, 5000);
     if (what === 'caught') hud.toast(`<b>${f.house.family} waited too long.</b> Rescue teams will reach them after the storm.`);
     if (what === 'safe') hud.toast(`<b>${f.house.family} are safe.</b>`);
   },
-  over: (r) => !r.level.practice && setTimeout(() => showResult(r), 600),
+  over: (r) => setTimeout(() => showResult(r), 600),
 };
+
+const CLOUD_MAT = new THREE.MeshLambertMaterial({ color: '#3a4650', transparent: true, opacity: 0.75, flatShading: true });
+const PUFFS = [0, 1, 2].map((k) => new THREE.IcosahedronGeometry(1.2 + k * 0.5, 0));
+const RING_MAT = new THREE.MeshBasicMaterial({ color: '#f2c230', transparent: true, opacity: 0.7, depthTest: false });
 
 function makeCloud(w) {
   const grp = new THREE.Group();
-  const mat = new THREE.MeshLambertMaterial({ color: '#3a4650', transparent: true, opacity: 0.75, flatShading: true });
   for (let i = 0; i < 6; i++) {
-    const s = new THREE.Mesh(new THREE.IcosahedronGeometry(1.2 + (i % 3) * 0.5, 0), mat);
+    const s = new THREE.Mesh(PUFFS[i % 3], CLOUD_MAT);
     s.position.set(Math.cos(i * 2.1) * 2.2, (i % 2) * 0.8, Math.sin(i * 2.1) * 1.6);
     grp.add(s);
   }
   // a ring on the ground marks where the burst will land; the cloud sits high so it doesn't hide the houses
-  const ring = new THREE.Mesh(new THREE.RingGeometry(w.r - 0.4, w.r, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#f2c230', transparent: true, opacity: 0.7, depthTest: false }));
+  const ring = new THREE.Mesh(new THREE.RingGeometry(w.r - 0.4, w.r, 40).rotateX(-Math.PI / 2), RING_MAT);
   ring.position.set(0, groundAt(g.sim, w.x, w.z) + 0.3 - 22, 0);
   ring.renderOrder = 4;
   grp.add(ring);
@@ -390,7 +400,10 @@ function makeCloud(w) {
 
 function begin(i) {
   levelIndex = i;
-  clouds.splice(0).forEach((c) => world.scene.remove(c.grp));
+  for (const c of clouds.splice(0)) {
+    world.scene.remove(c.grp);
+    c.grp.children.at(-1).geometry.dispose(); // the ring is the only per-cloud geometry
+  }
   hud.clearTags();
   const lv = levelAt(i);
   g = startLevel(world, lv, events);
@@ -398,7 +411,7 @@ function begin(i) {
   $('goal').textContent = lv.goal ? `Ward goal: ${lv.goal.text}` : '';
   $('goal').hidden = !lv.goal;
   pad.clear();
-  if (lv.blurb) hud.toast(`${lv.blurb}${lv.newTools ? ` <b>New here: ${lv.newTools}.</b>` : ''}`, 7000);
+  if (lv.blurb) hud.toast(`${lv.blurb}${lv.newTools?.length ? ` <b>New here: ${toolNames(lv.newTools).join(' and ')}.</b>` : ''}`, 7000);
   if (lv.taunt) hud.directorMsg(`<strong>Monsoon AI:</strong> “${lv.taunt}”`, 5000);
 }
 
@@ -410,13 +423,13 @@ function play(i) {
   world.resize();
   begin(i);
   pad.fit();
-  $('coach').hidden = true;
+  stopTutorial();
   if (i < 0) startTutorial();
 }
 
 function showResult(r) {
   mode = 'result';
-  $('toast').hidden = $('director').hidden = true;
+  hud.hideMessages();
   hud.clearTags();
   idle = 0;
   totals.safe += r.safe;
@@ -427,7 +440,7 @@ function showResult(r) {
   const key = `dm-stars-${r.level.id}`;
   store.set(key, Math.max(got, +store.get(key) || 0));
   const starLines = ['The hospital stayed open', 'Nobody was left behind', r.level.goal.text];
-  $('result-stars').innerHTML = `<span aria-hidden="true">${'★'.repeat(got)}${'☆'.repeat(3 - got)}</span><span class="sr-only">${got} of 3 stars.</span>
+  $('result-stars').innerHTML = `<span aria-hidden="true">${starText(got)}</span><span class="sr-only">${got} of 3 stars.</span>
     <small>You vs the Monsoon AI: ${r.stars.map((ok, k) => `${ok ? '✓' : '✗'} ${starLines[k]}`).join(' · ')}</small>`;
   const fate = { home: 'stayed dry', safe: 'rescued', waiting: 'waiting on the roof for rescue teams', caught: 'had to be rescued after the storm' };
   $('result-families').innerHTML = r.groups
@@ -477,7 +490,7 @@ function renderTitle() {
       b.type = 'button';
       b.disabled = !aiReady;
       const stars = +store.get(`dm-stars-${lv.id}`) || 0;
-      b.innerHTML = `<b>${lv.name}</b><span class="ward-stars" aria-label="${stars} of 3 stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</span><span class="ward-goal">${lv.goal.text}</span>`;
+      b.innerHTML = `<b>${lv.name}</b><span class="ward-stars" aria-label="${stars} of 3 stars">${starText(stars)}</span><span class="ward-goal">${lv.goal.text}</span>`;
       b.onclick = () => play(i);
       li.append(b);
       return li;
@@ -488,17 +501,15 @@ renderTitle();
 
 function toTitle() {
   mode = 'title';
-  clearTimeout(tutorial?.timer);
-  tutorial = null;
-  document.querySelectorAll('.spotlight').forEach((e) => e.classList.remove('spotlight'));
+  stopTutorial();
   Object.assign(totals, { safe: 0, total: 0, saved: 0 });
   $('hud').hidden = $('result').hidden = $('coach').hidden = true;
   $('title').hidden = false;
   world.resize();
   begin(0);
   g.events = {}; // attract mode: the storm plays out silently behind the title
-  $('director').hidden = $('toast').hidden = true;
-  if (aiReady) renderTitle();
+  hud.hideMessages();
+  renderTitle();
 }
 
 for (const ev of ['pointerdown', 'keydown', 'pointermove']) addEventListener(ev, () => (idle = 0), { passive: true });
@@ -506,6 +517,7 @@ for (const ev of ['pointerdown', 'keydown', 'pointermove']) addEventListener(ev,
 // ---- loop -----------------------------------------------------------------------------------
 
 let last = performance.now(), slow = 0;
+const TAG_CLASS = { home: '', stranded: 'trapped', safe: 'safe' };
 let booted = false;
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
@@ -529,14 +541,13 @@ function frame(now) {
     hud.showStatus(g);
     for (const f of g.groups) {
       // every family carries a tag, so players always know who they are protecting
-      const k = `fam${f.house.x},${f.house.z}`;
-      const [text, cls] = {
-        home: [`${f.house.family} (${f.n})`, ''],
-        stranded: [`${f.house.family}: help! ${tutorial ? '' : `${Math.ceil(f.wait)}s`}`, 'trapped'],
-        safe: [`${f.house.family}: safe`, 'safe'],
-        caught: [`${f.house.family}: waiting`, 'caught'],
-      }[f.state] || ['', ''];
-      const el = hud.tag(k, text, cls);
+      const name = f.house.family;
+      const text =
+        f.state === 'home' ? `${name} (${f.n})`
+        : f.state === 'stranded' ? `${name}: help!${tutorial ? '' : ` ${Math.ceil(f.wait)}s`}`
+        : f.state === 'safe' ? `${name}: safe`
+        : `${name}: waiting`;
+      const el = hud.tag(name, text, TAG_CLASS[f.state] || 'caught');
       const p = toScreen(world, f.house.x + 1.5, groundAt(g.sim, f.house.x, f.house.z) + 4.2, f.house.z + 1.5);
       el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`;
     }

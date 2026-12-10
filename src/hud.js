@@ -118,6 +118,11 @@ export function toast(html, ms = 3600) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (t.hidden = true), ms);
 }
+export function hideMessages() {
+  clearTimeout(toastTimer);
+  clearTimeout(dirTimer);
+  $('toast').hidden = $('director').hidden = true;
+}
 export function directorMsg(html, ms = 4200) {
   const t = $('director');
   t.innerHTML = html;

@@ -28,14 +28,14 @@ function ward(def) {
   };
 }
 
-export const LEVELS = [
+const WARDS = [
   ward({
     id: 'koramangala',
     name: 'Koramangala 6th Block',
     blurb: 'Houses ring a low park that fills first. The old rajakaluve (storm-water canal) on the east is the way out.',
     duration: 60,
     rain: 0.004,
-    tools: ['wall', 'drain', 'tree', 'ladder'],
+    unlocks: ['wall', 'drain', 'tree', 'ladder'],
     goal: { text: 'Cut the flood damage to half of doing nothing', check: (r) => r.damage <= r.baselineDamage * 0.5 },
     taunt: 'Your park is a bowl. I will fill it.',
     shape: (x, z) => 3.2 - 0.025 * z - 2.0 * gauss(x, z, 24, 38, 13) + 0.6 * gauss(x, z, 48, 14, 10),
@@ -58,9 +58,8 @@ export const LEVELS = [
     blurb: 'Four roads tip their rain into the junction underpass. The hospital is right beside it.',
     duration: 80,
     rain: 0.005,
-    tools: ['wall', 'drain', 'tree', 'ladder', 'boat', 'bridge'],
-    newTools: 'Rescue boats and footbridges',
-    goal: { text: 'Get the 12 bus passengers out of the underpass', check: (r) => r.groups.some((f) => f.house.kind === 'bus' && f.state === 'safe') },
+    unlocks: ['boat', 'bridge'],
+    goal: { text: 'Get the 12 bus passengers out of the underpass', check: (r) => r.groups.some((f) => f.house.kind === 'bus' && (f.state === 'home' || f.state === 'safe')) }, // dry or rescued both count
     taunt: 'Four roads drain into one underpass. A bus just drove in.',
     shape: (x, z) => 2.8 + 0.5 * gauss(x, z, 8, 8, 14) + 0.4 * gauss(x, z, 56, 56, 14) - 1.6 * gauss(x, z, 32, 32, 6),
     roads: [{ seg: [0, 32, 63, 32], w: 2, depth: 0.35 }, { seg: [32, 0, 32, 63], w: 2, depth: 0.35 }],
@@ -84,8 +83,7 @@ export const LEVELS = [
     blurb: 'Apartments were built on the old lake bed. When the lake overflows, the water comes back.',
     duration: 100,
     rain: 0.0055,
-    tools: ['wall', 'drain', 'tree', 'ladder', 'boat', 'bridge', 'pump', 'garden'],
-    newTools: 'Pumps and rain gardens',
+    unlocks: ['pump', 'garden'],
     goal: { text: "Keep the hospital's water under half", check: (r) => r.why === 'time' && r.hospital < 50 },
     taunt: 'The lake never stops rising. You built on my bed.',
     shape: (x, z) => 2.6 + 0.012 * x - 2.2 * gauss(x, z, 10, 14, 14) - 0.9 * gauss(x, z, 26, 34, 9),
@@ -106,6 +104,10 @@ export const LEVELS = [
     bursts: [{ at: 15, x: 28, z: 20, r: 10, rate: 0.03, len: 12 }, { at: 45, x: 40, z: 36, r: 9, rate: 0.035, len: 12 }],
   }),
 ];
+
+// each ward keeps the tools of the wards before it and adds its own
+let owned = [];
+export const LEVELS = WARDS.map((w) => ({ ...w, newTools: owned.length ? w.unlocks : [], tools: (owned = [...owned, ...w.unlocks]) }));
 
 // The practice ward: one valley, two families, no Monsoon AI and no clock. The tutorial in main.js drives it.
 // The valley funnels a burst towards the Lees; a wall across it (between the yellow posts) holds the water.

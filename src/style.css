@@ -161,7 +161,6 @@ button { font: inherit; cursor: pointer; }
 .coach .ghost { color: var(--ink); }
 .coach-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .primary.small { font-size: 0.95rem; padding: 0.45em 1em; }
-.coach.point-pad { right: calc(min(330px, 34vw) + 50px); }
 .goal { margin: 4px 0 0; font-size: 0.9rem; opacity: 0.9; }
 .goal::before { content: '\2605  '; color: var(--auto); }
 /* the tutorial highlights the thing it is talking about */

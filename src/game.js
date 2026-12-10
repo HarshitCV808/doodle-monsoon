@@ -18,7 +18,7 @@ export function startLevel(world, level, events) {
   buildLevel(world, lv, sim);
   const g = {
     level: lv, sim, world, events,
-    baseline: lv.practice ? { damage: 0, series: [] } : runBaseline(level),
+    baseline: lv.practice ? { damage: 0, series: [], cum: [0] } : runBaseline(level),
     dir: lv.practice ? null : createDirector(lv),
     acc: 0, damage: 0, series: [], ink: INK.start, hospital: 0, over: false, paused: false,
     built: [], pumps: [], boats: [],
@@ -88,8 +88,8 @@ function finish(g, why) {
   const safe = g.groups.filter((f) => f.state === 'home' || f.state === 'safe').reduce((s, f) => s + f.n, 0);
   const total = g.groups.reduce((s, f) => s + f.n, 0);
   // a flooded hospital ends the level early: charge the rest of the storm as the no-action run had it
-  const sec = Math.min(g.baseline.cum?.length - 1, Math.floor(g.sim.time));
-  const damage = g.damage + (sec >= 0 ? g.baseline.damage - g.baseline.cum[sec] : 0);
+  const sec = Math.min(g.baseline.cum.length - 1, Math.floor(g.sim.time));
+  const damage = g.damage + g.baseline.damage - g.baseline.cum[sec];
   const r = {
     why, safe, total, damage, baselineDamage: g.baseline.damage, hospital: g.hospital, groups: g.groups,
     saved: Math.max(0, g.baseline.damage - damage),

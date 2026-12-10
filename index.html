@@ -29,6 +29,10 @@
         <p id="boot-text">Opening the notebook…</p>
       </div>
     </div>
+    <script>
+      // if the game script never starts (old browser, dropped connection), say what to do instead of spinning forever
+      setTimeout(() => { const t = document.getElementById('boot-text'); if (t) t.textContent = 'This is taking a while. Reload the page, or open it in a recent Chrome or Edge.'; }, 15000);
+    </script>
     <canvas id="scene" tabindex="0" aria-label="3D map of the ward. Click or drag here to place what you drew, or use the arrow keys and Enter."></canvas>
 
     <div id="hud" hidden>

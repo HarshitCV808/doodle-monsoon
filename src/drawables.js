@@ -15,11 +15,13 @@ export const DRAWABLES = {
     fact: "Bengaluru's rajakaluves (storm-water canals) once linked its lakes. Blocked and built-over drains are a main cause of its floods.",
   },
   boat: {
+    rescue: true,
     name: 'Rescue boat', classes: ['canoe', 'sailboat', 'speedboat'], ink: 35,
     hint: 'Draw a boat', does: 'Picks up the nearest trapped family.',
     fact: 'In the September 2022 floods, boats and tractors carried people out of flooded layouts near Sarjapur Road and Bellandur.',
   },
   ladder: {
+    rescue: true,
     name: 'Ladder', classes: ['ladder', 'stairs'], ink: 15,
     hint: 'Draw a ladder', does: 'Lets a family next to it climb to the roof.',
     fact: 'Moving up to a higher floor or the roof keeps people safe until rescuers reach them.',
@@ -35,6 +37,7 @@ export const DRAWABLES = {
     fact: 'Dewatering pumps clear underpasses and basements after a cloudburst, but they need fuel and power.',
   },
   bridge: {
+    rescue: true,
     name: 'Footbridge', classes: ['bridge'], ink: 30,
     hint: 'Draw a bridge', does: 'Walks a trapped family nearby out to dry ground.',
     fact: 'Raised walkways keep people moving when the road under them is flooded.',

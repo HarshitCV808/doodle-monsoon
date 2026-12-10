@@ -161,16 +161,19 @@ function makeHouse(paint, height) {
   return g;
 }
 
-// a Bengaluru city bus (BMTC red over cream), stalled in the underpass
+// a Bengaluru city bus (BMTC red over cream), stalled in the underpass; parts are shared across rebuilds
+const BUS = [
+  [new THREE.BoxGeometry(5, 1.5, 1.8), new THREE.MeshLambertMaterial({ color: '#c8382f' }), 1.0],
+  [new THREE.BoxGeometry(5.02, 0.45, 1.82), new THREE.MeshLambertMaterial({ color: '#efe6cf' }), 1.35],
+  [new THREE.BoxGeometry(4.2, 0.5, 1.9), new THREE.MeshLambertMaterial({ color: '#25282a' }), 0.25],
+];
 function makeBus() {
   const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(5, 1.5, 1.8), new THREE.MeshLambertMaterial({ color: '#c8382f' }));
-  body.position.y = 1.0;
-  const band = new THREE.Mesh(new THREE.BoxGeometry(5.02, 0.45, 1.82), new THREE.MeshLambertMaterial({ color: '#efe6cf' }));
-  band.position.y = 1.35;
-  const wheels = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.5, 1.9), new THREE.MeshLambertMaterial({ color: '#25282a' }));
-  wheels.position.y = 0.25;
-  g.add(body, band, wheels);
+  for (const [geo, mat, y] of BUS) {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.y = y;
+    g.add(m);
+  }
   g.userData.roof = 1.8;
   return g;
 }

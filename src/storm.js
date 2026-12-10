@@ -38,7 +38,14 @@ export function damageTick(sim, level) {
 }
 
 // What happens if the player does nothing: damage and the hospital-depth curve (sampled every second).
+// Deterministic, so each ward is simulated once per page (it costs 100-160 ms).
+const baselines = new Map();
 export function runBaseline(level) {
+  if (!baselines.has(level.id)) baselines.set(level.id, simulateBaseline(level));
+  return baselines.get(level.id);
+}
+
+function simulateBaseline(level) {
   const lv = freshLevel(level);
   const sim = createSim(lv);
   const dir = createDirector(lv);
