@@ -9,6 +9,7 @@ import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
 const BASE = import.meta.env.BASE_URL;
 const MODEL = `${BASE}models/sketch.onnx`;
 const OV_URL = 'ws://127.0.0.1:8765/ws';
+export const LOCAL = ['127.0.0.1', 'localhost'].includes(location.hostname);
 
 export const ai = {
   labels: [],
@@ -58,7 +59,8 @@ export async function initAI(onChange, onProgress) {
   onChange?.();
   // GPU and OpenVINO are extras: never block the game on them.
   loadGPU(onChange);
-  probeOpenVINO(onChange);
+  // the OpenVINO server serves the game itself; an https page can't reach 127.0.0.1, so don't try (it only logs an error)
+  if (LOCAL) probeOpenVINO(onChange);
 }
 
 function runner(ort, session) {

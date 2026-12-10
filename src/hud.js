@@ -1,5 +1,5 @@
 // DOM HUD: status bar, perf panel, messages, floating tags, end-of-ward chart.
-import { ai } from './ai.js';
+import { ai, LOCAL } from './ai.js';
 
 export const $ = (id) => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
@@ -20,7 +20,7 @@ export const rupees = (v) => {
 const BACKENDS = [
   { key: 'cpu', label: 'CPU', why: 'Loading…' },
   { key: 'gpu', label: 'Intel GPU', why: 'WebGPU is not available in this browser' },
-  { key: 'openvino', label: 'OpenVINO', why: 'Start the local OpenVINO server to enable this' },
+  { key: 'openvino', label: 'OpenVINO', why: LOCAL ? 'Start the local OpenVINO server to enable this' : 'Run the OpenVINO server from the Windows ZIP and play from the page it opens' },
 ];
 
 export function renderBackends(onPick) {
