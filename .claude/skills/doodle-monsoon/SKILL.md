@@ -54,7 +54,15 @@ To add an object: add the entry and classes in `drawables.js`, a mesh in `object
 - Wards list only `unlocks`; `LEVELS` adds up `tools` and `newTools`. Rescue tools carry `rescue: true` in drawables.js. Each ward has `goal {text, check(r)}` and a Monsoon AI `taunt`; stars = [hospital open, nobody left behind, goal], best kept in `dm-stars-<id>`.
 - Real wards open with a 3-2-1 countdown (`g.paused` until it ends; drawing still works). Esc opens the pause menu (it saves and restores `g.paused`, sets `#hud` inert); Delete clears the pad.
 - `runBaseline` is cached per ward id; `buildLevel` disposes the old ward's geometry (check `renderer.info.memory.geometries` stays flat when touching world building).
-- Dev hook: `window.__dm` = { world, g, build, play, update }.
+- Ward jobs (levels.js): Koramangala `substation` (powerCut if > 0.35 m; a drain ending beside it saves it, walls trap rain), Silk Board `route` (footbridge within 4.5 of the red road cells covers them), Bellandur `towers` (boats deliver medicine once no family needs them). `jobStatus(g)` feeds the goal line. sim.test.mjs checks each job fails when idle and Koramangala's is winnable.
+- `twists` fire from `stormStep` (bursts, `surge` raises lake inflow, `clog` cuts the outlet to 5% until `clearFoam`). The director skips uphill spots behind a wall (`walled`), and a burst landing on a wobbly wall (strength < 1) knocks it down.
+- Family states: home → stranded → (ladder) roof → rising if depth > `roofRisk` → boat → safe. `SAFE` = home/safe/roof. The bus is boat-only.
+- `COMBOS` in game.js: wall+drain, tree+drain, pump+garden, fired in `build` when the pair is within `r`.
+- `ENDLESS` (levelAt(3)): Koramangala with all tools, `rainGrowth`, no baseline; result shows time held, best in `dm-best-endless`. Unlocked on the title after Bellandur is played.
+- First visit per ward shows a job card (`dm-seen-<id>`) that holds the countdown.
+- scenery.js: landmarks, autos, street lights (dark in a power cut), palms and tanks as InstancedMeshes. `keepClear` boxes in levels.js keep scatter out from under them.
+- Screens change through `turnPage(label, swap)` (one at a time); `introTitle` runs once after the loading page.
+- Dev hook: `window.__dm` = { world, g (getter), build(key, a, b, strength, strokes), play(i), update(dt), step(what, c) }. Note update takes dt only.
 
 ## Running and deploying
 - Dev: the "doodle-dev" launch config (Vite on :5195). The preview pane can't read Desktop files from `vite preview`, so for the production build run `npm run build`, copy `dist/` to `<scratchpad>/site/doodle-monsoon/`, and use the "doodle-dist" config (python http.server on :5196 → `/doodle-monsoon/`).
