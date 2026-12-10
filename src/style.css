@@ -191,11 +191,12 @@ button { font: inherit; cursor: pointer; }
 /* ---- screens ---- */
 .screen { position: fixed; inset: 0; display: flex; padding: 24px; overflow: auto; }
 .screen > * { margin: auto; } /* centred, but scrolls from the top when taller than the window */
-#title { background: linear-gradient(90deg, rgba(27, 42, 51, 0.88) 0%, rgba(27, 42, 51, 0.55) 55%, rgba(27, 42, 51, 0.1) 100%); padding-left: max(24px, 8vw); }
-#title > .title-card { margin-left: 0; }
-.title-card { max-width: 560px; }
+#title { background: linear-gradient(180deg, rgba(27, 42, 51, 0.9) 0%, rgba(27, 42, 51, 0.55) 45%, rgba(27, 42, 51, 0.85) 100%); padding-inline: max(24px, 6vw); }
+.title-card { width: min(1180px, 100%); }
+.title-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 400px); gap: 12px 40px; align-items: center; }
+@media (max-width: 860px) { .title-top { grid-template-columns: 1fr; } }
 .title-card h1 {
-  font: 700 clamp(3.2rem, 8vw, 6rem)/0.9 var(--hand); margin: 0 0 16px; color: var(--paper);
+  font: 700 clamp(3rem, 7vw, 5.4rem)/0.9 var(--hand); margin: 0 0 14px; color: var(--paper);
   text-shadow: 3px 3px 0 var(--ink);
 }
 .tagline {
@@ -203,7 +204,10 @@ button { font: inherit; cursor: pointer; }
   text-decoration: underline wavy rgba(242, 194, 48, 0.55); text-decoration-thickness: 2px; text-underline-offset: 8px;
 }
 .lede { font-size: 1.1rem; max-width: 46ch; margin: 0 0 12px; }
-.ai-status { font-size: 0.9rem; opacity: 0.8; margin: 10px 0 0; }
+.offline-badge {
+  font: 700 1.05rem/1 var(--hand); color: var(--paper); padding: 7px 12px; border: 2px dashed rgba(243, 246, 242, 0.55); border-radius: 999px;
+}
+.mute { color: var(--paper); }
 
 /* how to play: three doodles on a strip of notebook paper */
 .how {
@@ -219,20 +223,48 @@ button { font: inherit; cursor: pointer; }
 .title-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 /* the Start button doubles as the AI download bar */
 
-.wards-head { font-size: 1rem; margin: 22px 0 8px; }
-.wards { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.wards button {
-  all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; width: 100%;
-  padding: 8px 12px; border-radius: 6px; background: rgba(27, 42, 51, 0.6); border: 1.5px solid rgba(243, 246, 242, 0.25);
-  transition: background-color 160ms, transform 160ms var(--ease-out);
+/* the wards: notebook pages on a shelf you scroll sideways */
+.wards-head { font: 700 1.5rem/1 var(--hand); margin: 22px 0 6px; color: var(--paper); }
+.shelf { position: relative; display: flex; align-items: center; gap: 8px; }
+.wards {
+  list-style: none; margin: 0; padding: 10px 4px 16px; display: flex; gap: 18px; flex: 1; min-width: 0;
+  overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; scrollbar-width: thin; scrollbar-color: rgba(243, 246, 242, 0.4) transparent;
 }
-.wards button:active { transform: scale(0.98); }
-.wards button:focus-visible { outline: 3px solid var(--auto); outline-offset: 2px; }
-@media (hover: hover) and (pointer: fine) { .wards button:hover { background: rgba(27, 42, 51, 0.85); } }
-.wards b { font-weight: 700; }
-.wards .ward-goal { grid-column: 1; font-size: 0.92rem; }
-.wards .ward-stars { grid-row: 1 / span 2; grid-column: 2; align-self: center; color: var(--auto); font-size: 1.2rem; letter-spacing: 2px; }
-.wards button:disabled { cursor: progress; opacity: 0.6; }
+@media (prefers-reduced-motion: reduce) { .wards { scroll-behavior: auto; } }
+.wards li { flex: none; scroll-snap-align: start; }
+.wards li:nth-child(odd) .page { transform: rotate(-0.8deg); }
+.wards li:nth-child(even) .page { transform: rotate(0.7deg); }
+.page {
+  all: unset; box-sizing: border-box; cursor: pointer; width: 232px; min-height: 250px; display: flex; flex-direction: column; gap: 4px;
+  padding: 14px 16px 14px 30px; border-radius: var(--radius-paper); color: var(--ink-text); position: relative;
+  background: var(--paper) linear-gradient(var(--grid) 1px, transparent 1px) 0 10px / 100% 22px; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+  transition: transform 180ms var(--ease-out), box-shadow 180ms;
+}
+.page::before { content: ''; position: absolute; top: 0; bottom: 0; left: 18px; width: 2px; background: rgba(200, 50, 59, 0.45); } /* margin line */
+.page:focus-visible { outline: 3px solid var(--auto); outline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) { .wards li .page:not(:disabled):hover { transform: translateY(-4px) rotate(0deg); box-shadow: 0 16px 30px rgba(0, 0, 0, 0.4); } }
+.wards li .page:active:not(:disabled) { transform: scale(0.98); }
+.page:disabled { cursor: default; }
+.page .kicker { font: 700 1.5rem/1 var(--hand); color: var(--ink); }
+.page svg { width: 100%; height: 72px; fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; margin: 4px 0; }
+.page svg .water { stroke: #4a9fd6; }
+.page svg .warm { stroke: #c0661a; }
+.page b { font-size: 1rem; }
+.page .ward-goal { font-size: 0.9rem; flex: 1; }
+.page .ward-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+.page .ward-stars { color: var(--ink); font-size: 1.15rem; letter-spacing: 2px; }
+.page .ward-note { font: 400 1.05rem/1 var(--hand); color: var(--ink); }
+.page .play { font: 700 1.15rem/1 var(--hand); color: var(--ink); background: var(--auto); padding: 6px 12px; border-radius: 6px; }
+.page.locked { opacity: 0.75; }
+.page.locked .play { background: transparent; border: 2px dashed var(--muted); color: var(--muted); }
+.shelf-arrow {
+  all: unset; cursor: pointer; flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%;
+  font: 700 1.8rem/1 var(--hand); color: var(--paper); border: 1.5px solid rgba(243, 246, 242, 0.4);
+}
+.shelf-arrow:focus-visible { outline: 3px solid var(--auto); outline-offset: 2px; }
+.shelf-arrow:disabled { opacity: 0.25; cursor: default; }
+@media (hover: hover) and (pointer: fine) { .shelf-arrow:not(:disabled):hover { background: rgba(243, 246, 242, 0.12); } }
+#ask { background: rgba(27, 42, 51, 0.7); z-index: 10; }
 
 .stars { font-size: 2rem; letter-spacing: 4px; margin: 0 0 4px; color: var(--ink); } /* ink, not yellow: yellow on paper is 1.5:1 */
 .stars small { display: block; font-size: 0.9rem; letter-spacing: 0; color: var(--ink-text); }
@@ -270,7 +302,10 @@ button { font: inherit; cursor: pointer; }
 
 /* pause and the start-of-ward countdown */
 .pause-btn { all: unset; pointer-events: auto; cursor: pointer; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 8px; border: 1.5px solid rgba(243, 246, 242, 0.35); flex: none; margin-left: auto; }
-.pause-btn svg { width: 18px; height: 18px; fill: var(--hud-text); }
+.pause-btn svg { width: 18px; height: 18px; fill: var(--hud-text); color: var(--hud-text); }
+.mute-btn + .pause-btn { margin-left: 8px; } /* the sound button takes the auto margin that pushes both right */
+.mute-btn .cross, .mute-btn[aria-pressed='true'] .waves { display: none; }
+.mute-btn[aria-pressed='true'] .cross { display: inline; }
 .pause-btn:focus-visible { outline: 3px solid var(--auto); outline-offset: 2px; }
 @media (hover: hover) and (pointer: fine) { .pause-btn:hover { background: rgba(243, 246, 242, 0.12); } }
 #pause { background: rgba(27, 42, 51, 0.7); z-index: 10; }

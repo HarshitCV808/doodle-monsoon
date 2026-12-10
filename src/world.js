@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { N, idx } from './sim.js';
 import { decorate, cityExtras } from './scenery.js';
+import { makePeople, busGeo, MODEL_MAT } from './models.js';
 
 export const WATER_RAMP = ['#86cbe8', '#4a9fd6', '#2467b0', '#0d2f63']; // one hue, falling lightness: readable for every colour-vision type
 
@@ -208,20 +209,11 @@ function makeHouse(paint, height) {
   return g;
 }
 
-// a Bengaluru city bus (BMTC red over cream), stalled in the underpass; parts are shared across rebuilds
-const BUS = [
-  [new THREE.BoxGeometry(5, 1.5, 1.8), new THREE.MeshLambertMaterial({ color: '#c8382f' }), 1.0],
-  [new THREE.BoxGeometry(5.02, 0.45, 1.82), new THREE.MeshLambertMaterial({ color: '#efe6cf' }), 1.35],
-  [new THREE.BoxGeometry(4.2, 0.5, 1.9), new THREE.MeshLambertMaterial({ color: '#25282a' }), 0.25],
-];
+// a BMTC bus stalled in the underpass (models.js)
 function makeBus() {
   const g = new THREE.Group();
-  for (const [geo, mat, y] of BUS) {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.y = y;
-    g.add(m);
-  }
-  g.userData.roof = 1.8;
+  g.add(new THREE.Mesh(busGeo(), MODEL_MAT));
+  g.userData.roof = 1.95;
   return g;
 }
 
@@ -247,19 +239,6 @@ function makeHospital(h, y) {
   return g;
 }
 
-const personGeo = new THREE.CapsuleGeometry(0.22, 0.45, 2, 6);
-personGeo.translate(0, 0.45, 0);
-const raincoats = ['#f2c230', '#f2c230', '#e86f3c', '#2f9e8f'].map((c) => new THREE.MeshLambertMaterial({ color: c }));
-function makePeople(n) {
-  const g = new THREE.Group();
-  for (let i = 0; i < n; i++) {
-    const p = new THREE.Mesh(personGeo, raincoats[i % raincoats.length]);
-    p.position.set((i % 3) * 0.8 - 0.8, 0, Math.floor(i / 3) * 0.8);
-    p.scale.setScalar(i === n - 1 && n > 3 ? 1.1 : 1.6); // the last one is a child
-    g.add(p);
-  }
-  return g;
-}
 
 // ---- water ----------------------------------------------------------------------------------
 

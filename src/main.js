@@ -7,6 +7,7 @@ import { rasterize } from './raster.js';
 import { ai, initAI, classify, benchmark } from './ai.js';
 import { DRAWABLES, interpret, SURE } from './drawables.js';
 import * as hud from './hud.js';
+import { unlock, setRain, sfx, setMuted, isMuted, onMuteChange } from './audio.js';
 
 const { $ } = hud;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -34,7 +35,6 @@ const totals = { safe: 0, total: 0, saved: 0, drawings: 0, ms: 0 };
 // ---- AI -------------------------------------------------------------------------------------
 
 const refreshBackends = () => hud.renderBackends((k) => { ai.active = k; refreshBackends(); });
-const startBtn = $('start');
 window.__dmStarted = true; // the loading page's 15 s "script never started" message stands down
 
 // ---- loading page: the pencil drawing follows the download --------------------------------------
@@ -84,6 +84,7 @@ function introTitle() {
     li.querySelectorAll('[pathLength]').forEach((p, j) =>
       at(p, [{ strokeDasharray: '1 1', strokeDashoffset: 1 }, { strokeDasharray: '1 1', strokeDashoffset: 0 }], 600, 1350 + k * 550 + j * 200)));
   at(card.querySelector('.title-actions'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 300, 1300); // the Start button never waits for the doodles
+  card.querySelectorAll('.wards li').forEach((li, k) => at(li, [{ opacity: 0, transform: 'translateX(24px)' }, { opacity: 1, transform: 'none' }], 320, 1400 + k * 60));
 }
 
 // the loading page turns over like a notebook page, revealing the title
@@ -111,7 +112,22 @@ $('bench').onclick = async () => {
 
 const pad = createPad($('pad'), { onStrokesChanged: recognise });
 $('clear').onclick = () => pad.clear();
+// sound: starts on the first click or key press (browser rule), muted state remembered
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, unlock, { capture: true });
+onMuteChange((m) => {
+  $('mute').setAttribute('aria-pressed', String(m));
+  $('mute-title').setAttribute('aria-pressed', String(m));
+  $('mute-title').textContent = m ? 'Sound off' : 'Sound on';
+});
+$('mute').onclick = $('mute-title').onclick = () => setMuted(!isMuted());
+let lastScratch = 0;
+$('pad').addEventListener('pointermove', (e) => {
+  if (e.buttons && performance.now() - lastScratch > 70) (lastScratch = performance.now()), sfx.pencil();
+});
+
 addEventListener('keydown', (e) => {
+  if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.target.closest?.('input, textarea')) setMuted(!isMuted());
+  if (e.key === 'Escape' && !$('ask').hidden) return closeAsk();
   if (e.key === 'Escape' && (mode === 'play' || paused)) return paused ? resume() : pause();
   if (mode !== 'play' || paused) return;
   if (e.key === 'Delete' || e.key === 'Backspace') pad.clear();
@@ -313,6 +329,7 @@ function drawGhostLine(a, b) {
 function place(a, b, e) {
   const c = choice;
   const { mesh, note } = build(g, c.key, a, b, c.strength, c.strokes);
+  note.includes('Combo!') ? sfx.combo() : c.key === 'boat' || c.key === 'drain' ? sfx.splash() : sfx.build();
   const name = c.key === 'decoy' ? `Your ${c.label}` : DRAWABLES[c.key].name;
   hud.toast(`<b>${name}</b>: ${note}.`);
   flyInk(e.clientX, e.clientY, mesh);
@@ -380,7 +397,7 @@ function startTutorial() {
   tutorial = { step: 'draw' };
   g.paused = true;
   // the practice ward reports to the tutorial instead of the usual toasts and result screen
-  g.events = { ...events, family: (f, what) => tutorialStep(what, f), over: () => {} };
+  g.events = { ...events, family: (f, what) => (familySound(what), tutorialStep(what, f)), over: () => {} };
   // two yellow posts show where the wall should go
   posts = new THREE.Group();
   for (const p of [g.level.guide.from, g.level.guide.to]) {
@@ -480,15 +497,25 @@ $('coach-skip').onclick = endTutorial;
 // ---- game flow ------------------------------------------------------------------------------
 
 const clouds = [];
+function familySound(what) {
+  if (what === 'stranded' || what === 'rising') sfx.trapped();
+  if (what === 'safe' || what === 'roof') sfx.saved();
+  if (what === 'caught') sfx.lost();
+}
 const events = {
   director(ev) {
     if (ev.warn) {
       const w = ev.warn;
       hud.directorMsg(`<strong>Monsoon AI</strong> is aiming a cloudburst at ${w.target}: ${w.reason}.`);
       clouds.push(makeCloud(w));
-    } else if (ev.land && !reduceMotion) world.flash = 0.6;
+      sfx.warn();
+    } else if (ev.land) {
+      if (!reduceMotion) world.flash = 0.6;
+      sfx.thunder(1);
+    }
   },
   family(f, what) {
+    familySound(what);
     if (what === 'stranded') hud.toast(`<b>${f.house.family} ${isAre(f.house.family)} trapped.</b> ${f.house.note}${f.house.kind === 'bus' ? '' : ` Send ${rescuersIn(g.level)}.`}`, 5000);
     if (what === 'caught') hud.toast(`<b>${f.house.family} waited too long.</b> Rescue teams will reach them after the storm.`);
     if (what === 'safe') hud.toast(`<b>${f.house.family} ${isAre(f.house.family)} safe.</b>`);
@@ -501,16 +528,18 @@ const events = {
   twist(tw) {
     hud.directorMsg(`<strong>${tw.who}:</strong> ${tw.text}`, 6000);
     if (!reduceMotion) world.flash = 0.8;
+    sfx.thunder(1.2);
     for (const b of tw.bursts || []) clouds.push(makeCloud(b));
     if (tw.clog) showFoam(true);
   },
   site(what, s) {
     if (what === 'powercut') {
       world.dark = 1;
+      sfx.powerDown();
       hud.toast('<b>Power cut.</b> The substation flooded and the ward has gone dark. Hospitals run on backup diesel; homes do not.', 6000);
     }
     if (what === 'unclog') { showFoam(false); hud.toast('<b>Drain cleared.</b> The water can flow out again.'); }
-    if (what === 'delivered') hud.toast(`<b>Medicine delivered to ${s.name}.</b>`);
+    if (what === 'delivered') sfx.saved(), hud.toast(`<b>Medicine delivered to ${s.name}.</b>`);
   },
   over: (r) => {
     const ward = g; // only if the player is still on this ward (not restarted or back at the title)
@@ -586,7 +615,7 @@ function jobCard(lv) {
   coach(
     `<b>Your job here:</b> ${lv.goal.text.replace(/^./, (c) => c.toLowerCase())}. ${lv.goal.hint}${tools ? `</p><p><b>New here:</b></p><ul class="coach-tools">${tools}</ul><p>` : ''}${combo ? ` <b>Combo to try:</b> a ${name(combo.a)} next to a ${name(combo.b)}.` : ''}`,
     null,
-    { label: 'Got it', run: () => ($('coach').hidden = true, clearSpot()) },
+    { label: 'Got it', run: () => ($('coach').hidden = true, clearSpot(), countdown && showCount(String(Math.ceil(countdown)))) },
   );
 }
 
@@ -650,14 +679,16 @@ function showCount(text) {
   el.classList.add('tick');
 }
 function tickCountdown(dt) {
-  if (!countdown || paused || !$('coach').hidden) return; // the first-visit job card holds the countdown
+  if (!countdown || paused) return;
+  if (!$('coach').hidden) return void ($('countdown').hidden = true); // the first-visit job card holds the countdown, out of sight
   const shown = Math.ceil(countdown);
   countdown = Math.max(0, countdown - dt);
   if (!countdown) {
     showCount('Go!');
+    sfx.tick(true);
     setTimeout(() => !countdown && $('countdown').textContent === 'Go!' && showCount(''), 700);
     g.paused = false;
-  } else if (Math.ceil(countdown) !== shown) showCount(String(Math.ceil(countdown)));
+  } else if (Math.ceil(countdown) !== shown) showCount(String(Math.ceil(countdown))), sfx.tick();
 }
 
 function showResult(r) {
@@ -744,14 +775,14 @@ function showEndless(r) {
   $('retry').focus();
 }
 $('retry').onclick = () => go(levelIndex);
-$('start').onclick = () => go(store.get('dm-practised') ? 0 : -1);
-$('practice').onclick = () => go(-1);
+$('start').onclick = () => (store.get('dm-practised') ? go(0) : askPractice(0));
 
 // ---- moving between screens: a notebook page falls over the screen, names the next one, and turns away ----
 let turning = false;
 function turnPage(label, swap) {
   if (turning) return;
   turning = true;
+  sfx.page();
   const page = $('page');
   $('page-label').textContent = label;
   page.hidden = false;
@@ -771,28 +802,71 @@ function turnPage(label, swap) {
 const go = (i) => turnPage(levelAt(i).name, () => play(i));
 
 // title: the three wards with their goals and your best stars
+// one notebook page per ward, on a shelf that scrolls sideways
+const DOODLES = {
+  practice: '<path d="M30 30h140M30 50h140M50 18v46M80 18v46M110 18v46M140 18v46"/><path class="water" d="M20 66c12-5 20 5 32 0s20 5 32 0"/>',
+  koramangala: '<rect x="62" y="22" width="76" height="40" rx="3"/><path class="warm" d="M104 14l-14 24h14l-10 22"/><path class="water" d="M30 66c14-5 24 5 38 0s24 5 38 0 24 5 38 0"/>',
+  silkboard: '<rect x="40" y="20" width="110" height="34" rx="6"/><path d="M50 30h20M80 30h20M110 30h20"/><circle cx="62" cy="58" r="6"/><circle cx="128" cy="58" r="6"/><path class="water" d="M20 66c14-5 24 5 38 0s24 5 38 0 24 5 38 0 24 5 30 0"/>',
+  bellandur: '<path d="M40 64V14h26v50M78 64V24h24v40M114 64V30h22v34"/><path d="M48 24h10M48 36h10M86 34h8M120 40h10"/><path class="water" d="M20 68c14-5 24 5 38 0s24 5 38 0 24 5 38 0 24 5 30 0"/><circle class="water" cx="160" cy="58" r="5"/>',
+  endless: '<path d="M54 40c-14 0-14-20 2-18 4-14 26-14 30 0 14-6 26 6 18 18z"/><path class="water" d="M62 50l-6 14M80 50l-6 14M98 50l-6 14M116 50l-6 14M134 44l-6 14"/>',
+};
 function renderTitle() {
-  const practised = !!store.get('dm-practised');
-  if (aiReady) startBtn.textContent = practised ? 'Start the storm' : 'Start with a 2-minute practice';
-  $('practice').hidden = !practised;
-  const endless = store.get(`dm-stars-${LEVELS.at(-1).id}`) != null;
+  const endlessOpen = store.get(`dm-stars-${LEVELS.at(-1).id}`) != null;
+  const best = +store.get('dm-best-endless') || 0;
+  const pages = [[-1, PRACTICE], ...LEVELS.map((lv, i) => [i, lv]), [LEVELS.length, ENDLESS]];
   $('wards').replaceChildren(
-    ...[...LEVELS, ...(endless ? [ENDLESS] : [])].map((lv, i) => {
+    ...pages.map(([i, lv]) => {
       const li = document.createElement('li');
       const b = document.createElement('button');
+      const locked = lv.endless && !endlessOpen;
       b.type = 'button';
-      b.disabled = !aiReady;
-      const stars = +store.get(`dm-stars-${lv.id}`) || 0, best = +store.get('dm-best-endless') || 0;
-      const right = lv.endless
-        ? `<span class="ward-stars">${best ? `best ${Math.floor(best / 60)}:${String(best % 60).padStart(2, '0')}` : 'new'}</span>`
-        : `<span class="ward-stars" aria-label="${stars} of 3 stars">${starText(stars)}</span>`;
-      b.innerHTML = `<b>${lv.name}</b>${right}<span class="ward-goal">${lv.goal.text}</span>`;
-      b.onclick = () => go(i);
+      b.className = `page${locked ? ' locked' : ''}`;
+      b.disabled = !aiReady || locked;
+      const stars = +store.get(`dm-stars-${lv.id}`) || 0;
+      const kicker = i < 0 ? 'Practice' : lv.endless ? 'Endless' : `Ward ${i + 1}`;
+      const goal = i < 0 ? 'Learn the wall, drain, ladder and boat. About 2 minutes.' : lv.goal.text;
+      const foot = i < 0 ? (store.get('dm-practised') ? 'done before' : 'start here')
+        : lv.endless ? (best ? `best ${Math.floor(best / 60)}:${String(best % 60).padStart(2, '0')}` : '')
+        : `<span aria-label="${stars} of 3 stars">${starText(stars)}</span>`;
+      b.innerHTML = `<span class="kicker">${kicker}</span><svg viewBox="0 0 190 76" aria-hidden="true">${DOODLES[lv.id]}</svg>
+        <b>${i < 0 ? 'Practice ward' : lv.name}</b><span class="ward-goal">${locked ? 'Finish Ward 3 to unlock the storm that never stops.' : goal}</span>
+        <span class="ward-foot"><span class="${i >= 0 && !lv.endless ? 'ward-stars' : 'ward-note'}">${foot}</span><span class="play">${locked ? 'Locked' : 'Play'}</span></span>`;
+      b.onclick = () => (i >= 0 && !store.get('dm-practised') ? askPractice(i) : go(i));
       li.append(b);
       return li;
     }),
   );
+  syncShelf();
 }
+
+// the shelf's arrow buttons scroll one page at a time and grey out at the ends
+const shelf = $('wards');
+const syncShelf = () => {
+  $('shelf-prev').disabled = shelf.scrollLeft < 4;
+  $('shelf-next').disabled = shelf.scrollLeft + shelf.clientWidth > shelf.scrollWidth - 4;
+};
+shelf.addEventListener('scroll', syncShelf, { passive: true });
+addEventListener('resize', syncShelf);
+$('shelf-prev').onclick = () => shelf.scrollBy({ left: -250 });
+$('shelf-next').onclick = () => shelf.scrollBy({ left: 250 });
+
+// first time someone starts a ward without the practice: ask, once
+let askFor = 0;
+function askPractice(i) {
+  askFor = i;
+  $('ask-skip').textContent = `Skip to ${i === LEVELS.length ? 'the endless storm' : `Ward ${i + 1}`}`;
+  focusBefore = document.activeElement;
+  $('ask').hidden = false;
+  motion($('ask'), [{ opacity: 0 }, { opacity: 1 }], 180);
+  motion($('ask').firstElementChild, [{ opacity: 0, transform: 'translateY(12px) scale(0.97)' }, { opacity: 1, transform: 'none' }], 240);
+  $('ask-practice').focus();
+}
+function closeAsk(then) {
+  motion($('ask'), [{ opacity: 1 }, { opacity: 0 }], 140).finished.then(() => ($('ask').hidden = true), () => {});
+  then ? then() : focusBefore?.focus();
+}
+$('ask-practice').onclick = () => closeAsk(() => go(-1));
+$('ask-skip').onclick = () => closeAsk(() => (store.set('dm-practised', '1'), go(askFor)));
 renderTitle();
 
 function toTitle() {
@@ -849,6 +923,9 @@ function frame(now) {
         : f.state === 'roof' ? `${name}: on the roof`
         : f.state === 'safe' ? `${name}: safe`
         : `${name}: waiting`;
+      // trapped people jump and wave so the eye finds them; everyone else stands still
+      const help = !reduceMotion && (f.state === 'stranded' || f.state === 'rising');
+      f.mesh.children.forEach((p, k) => (p.position.y = help ? Math.abs(Math.sin(world.time * 6 + k * 1.3)) * 0.3 : 0));
       const el = hud.tag(name, text, TAG_CLASS[f.state] || 'caught');
       place3(el, f.house.x + 1.5, groundAt(g.sim, f.house.x, f.house.z) + 4.2, f.house.z + 1.5);
     }
@@ -871,7 +948,11 @@ function frame(now) {
     c.grp.position.x += (c.w.x - c.grp.position.x) * (1 - Math.exp(-dt * 4)); // eases in to a stop
     c.grp.visible = c.life > 0;
   }
-  if (mode === 'play' && !g.paused && !reduceMotion && Math.random() < dt / 14) world.flash = 0.5; // distant lightning, about every 14 s
+  if (mode === 'play' && !g.paused && Math.random() < dt / 14) {
+    if (!reduceMotion) world.flash = 0.5; // distant lightning, about every 14 s
+    sfx.thunder(0.45, 0.5 + Math.random()); // its thunder arrives a moment later
+  }
+  setRain(mode === 'title' ? 0.5 : g.paused || paused ? 0.2 : Math.min(1, g.sim.rain / 0.006));
   render(world, dt, mode === 'title' ? 0.7 : g.paused ? 0.25 : Math.min(1, g.sim.rain / 0.004));
   hud.tickPerf(dt);
   requestAnimationFrame(frame);

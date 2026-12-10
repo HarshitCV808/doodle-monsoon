@@ -71,6 +71,7 @@
           <p id="goal" class="goal"></p>
           <div class="clock" role="timer" aria-label="Storm time left"><span id="clock-bar"></span></div>
         </div>
+        <button id="mute" class="pause-btn mute-btn" type="button" aria-label="Sound (M)" title="Sound (M)" aria-pressed="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8h3l4-4v12l-4-4H3z"/><path class="waves" d="M13 7c1.3 1.6 1.3 4.4 0 6M15.5 5c2.6 3 2.6 7 0 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path class="cross" d="M13 7l5 6M18 7l-5 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
         <button id="pause-btn" class="pause-btn" type="button" aria-label="Pause (Esc)" title="Pause (Esc)"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="4" width="3.5" height="12" rx="1"/><rect x="11.5" y="4" width="3.5" height="12" rx="1"/></svg></button>
         <div class="meters">
           <div class="meter" id="hospital-meter">
@@ -140,9 +141,12 @@
 
     <main id="title" class="screen">
       <div class="title-card">
-        <h1>Doodle Monsoon</h1>
-        <p class="tagline">Draw it. The AI builds it. The rain tests it.</p>
-        <p class="lede">Bengaluru floods every monsoon. Draw what the city needs, and an AI running on this laptop turns your drawing into the real thing.</p>
+        <div class="title-top">
+          <div class="title-words">
+            <h1>Doodle Monsoon</h1>
+            <p class="tagline">Draw it. The AI builds it. The rain tests it.</p>
+            <p class="lede">Bengaluru floods every monsoon. Draw what the city needs, and an AI running on this laptop turns your drawing into the real thing.</p>
+          </div>
         <ol class="how" aria-label="How to play">
           <li>
             <svg viewBox="0 0 80 48" aria-hidden="true"><path pathLength="1" d="M8 18h64M8 32h64M16 8v34M32 8v34M48 8v34M64 8v34" /></svg>
@@ -157,15 +161,31 @@
             <span>Sandbags hold the water back</span>
           </li>
         </ol>
+        </div>
         <div class="title-actions">
           <button id="start" class="primary" type="button">Start the storm</button>
-          <button id="practice" class="ghost" type="button">Practice first (2 min)</button>
+          <span class="offline-badge">Runs offline</span>
+          <button id="mute-title" class="ghost small mute" type="button" aria-pressed="false">Sound on</button>
         </div>
-        <p id="ai-status" class="ai-status">The sketch AI runs on this computer. No internet needed once it has loaded.</p>
-        <h2 class="wards-head">Three wards, three storms</h2>
-        <ul id="wards" class="wards"></ul>
+        <h2 class="wards-head" id="wards-head">Pick a page</h2>
+        <div class="shelf">
+          <button id="shelf-prev" class="shelf-arrow" type="button" aria-label="Scroll the wards left">‹</button>
+          <ul id="wards" class="wards" aria-labelledby="wards-head"></ul>
+          <button id="shelf-next" class="shelf-arrow" type="button" aria-label="Scroll the wards right">›</button>
+        </div>
       </div>
     </main>
+
+    <div id="ask" class="screen" role="dialog" aria-modal="true" aria-labelledby="ask-title" hidden>
+      <div class="pause-card">
+        <h1 id="ask-title">First time here?</h1>
+        <p>The 2-minute practice shows you the four tools that save people: a wall, a drain, a ladder and a boat.</p>
+        <div class="result-actions">
+          <button id="ask-practice" class="primary" type="button">Play the practice</button>
+          <button id="ask-skip" class="ghost" type="button">Skip to Ward 1</button>
+        </div>
+      </div>
+    </div>
 
     <main id="result" class="screen" hidden>
       <div class="result-card">
@@ -194,7 +214,7 @@
       <div class="pause-card">
         <h1 id="pause-title">Paused</h1>
         <p>Draw on the notebook. Pick the AI's guess. Click the map to build it, or use the arrow keys and Enter.</p>
-        <p class="keys">Ctrl+Z undoes a stroke. Delete clears the page. Esc resumes.</p>
+        <p class="keys">Ctrl+Z undoes a stroke. Delete clears the page. M turns sound on or off. Esc resumes.</p>
         <div class="result-actions">
           <button id="resume" class="primary" type="button">Resume</button>
           <button id="restart" class="ghost" type="button">Restart this ward</button>

@@ -3,12 +3,13 @@
 // Repeated parts are InstancedMeshes so the whole lot costs a handful of draw calls on integrated GPUs.
 import * as THREE from 'three';
 import { N, idx } from './sim.js';
+import { autoGeo, carGeo, MODEL_MAT } from './models.js';
 
 const lambert = (color, extra) => new THREE.MeshLambertMaterial({ color, flatShading: true, ...extra });
 const M = {
   pole: lambert('#3b4247'), concrete: lambert('#b9b4aa'), metro: lambert('#7b4fa0'), yellow: lambert('#f2c230'),
   trunk: lambert('#8a6a45'), palm: lambert('#4f8a3c'), tank: lambert('#25282a'), foam: lambert('#f4f6f2'),
-  auto: lambert('#2f9e5a'), autoTop: lambert('#f2c230'), temple: lambert('#e9c46a'), school: lambert('#e8a24a'),
+  temple: lambert('#e9c46a'), school: lambert('#e8a24a'),
   bulbOn: new THREE.MeshBasicMaterial({ color: '#ffd27a' }), bulbOff: lambert('#5a5f63'),
 };
 const G = {
@@ -63,16 +64,15 @@ export function decorate(world, level, sim) {
   const bulbs = instanced(G.bulb, M.bulbOn, lights);
   layer.add(bulbs);
 
-  // autos drive up and down the roads, and stall where the water gets deep
-  for (const r of level.roads) {
-    for (let k = 0; k < 2; k++) {
-      const a = new THREE.Group();
-      a.add(box(M.auto, 0, 0.15, 0, 1.2, 0.55, 0.8), box(M.autoTop, 0, 0.7, 0, 1.0, 0.25, 0.85));
+  // autos and cars drive up and down the roads, and stall where the water gets deep
+  for (const [ri, r] of level.roads.entries()) {
+    for (let k = 0; k < 3; k++) {
+      const a = new THREE.Mesh(k === 2 ? carGeo(ri + level.id.length) : autoGeo(), MODEL_MAT);
       const [x0, z0, x1, z1] = r.seg;
-      const lane = (k ? 1 : -1) * r.w * 0.45;
+      const lane = (k % 2 ? 1 : -1) * r.w * 0.45;
       const len = Math.hypot(x1 - x0, z1 - z0), nx = -(z1 - z0) / len, nz = (x1 - x0) / len;
-      let t = (k * 0.5 + level.id.length * 0.13) % 1, dir = k ? 1 : -1;
-      a.rotation.y = Math.atan2(-(z1 - z0), x1 - x0);
+      let t = (k * 0.33 + level.id.length * 0.13) % 1, dir = k % 2 ? 1 : -1;
+      const heading = Math.atan2(-(z1 - z0), x1 - x0);
       layer.add(a);
       world.objects.push({
         update(dt) {
@@ -80,6 +80,7 @@ export function decorate(world, level, sim) {
           if (water(sim, x, z) < 0.25) t += (dir * 4 * dt) / len; // stalled in deep water, like the real thing
           if (t > 0.98 || t < 0.02) (dir = -dir), (t = Math.min(0.98, Math.max(0.02, t)));
           a.position.set(x, ground(sim, x, z) + water(sim, x, z) * 0.3, z);
+          a.rotation.y = heading + (dir > 0 ? 0 : Math.PI); // face the way it drives
         },
       });
     }

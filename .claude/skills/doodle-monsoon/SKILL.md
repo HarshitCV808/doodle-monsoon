@@ -50,6 +50,9 @@ To add an object: add the entry and classes in `drawables.js`, a mesh in `object
 - The no-action baseline includes the director, so "damage avoided" is fair. ₹ rates are illustrative; the UI says "estimate".
 
 ## Game flow (main.js)
+- Title: a sideways shelf of notebook pages (`renderTitle`, `DOODLES` SVGs): Practice, Ward 1-3, Endless (locked until Ward 3 has stars). All wards open. First start without `dm-practised` opens `#ask` (play practice / skip); skipping sets `dm-practised`.
+- Sound (`audio.js`): all Web Audio, made in code; unlocked on the first pointer/key press. `setRain(0..1)` every frame, `sfx.*` one-shots (thunder, pencil, build, splash, saved, combo, trapped, lost, warn, powerDown, tick, page). Mute: HUD button, title button, M key; saved in `dm-muted`.
+- Models (`models.js`): people, autos, cars and the BMTC bus are merged geometries with vertex colours on one `MODEL_MAT`. Trapped people bob (main.js tag loop). The job card hides the countdown digit until "Got it".
 - `levelAt(-1)` is the practice ward (`PRACTICE` in levels.js); `startTutorial` swaps `g.events` so families report to `tutorialStep`. `dm-practised` in localStorage skips it next time.
 - Wards list only `unlocks`; `LEVELS` adds up `tools` and `newTools`. Rescue tools carry `rescue: true` in drawables.js. Each ward has `goal {text, check(r)}` and a Monsoon AI `taunt`; stars = [hospital open, nobody left behind, goal], best kept in `dm-stars-<id>`.
 - Real wards open with a 3-2-1 countdown (`g.paused` until it ends; drawing still works). Esc opens the pause menu (it saves and restores `g.paused`, sets `#hud` inert); Delete clears the pad.
