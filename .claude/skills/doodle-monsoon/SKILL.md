@@ -49,6 +49,13 @@ To add an object: add the entry and classes in `drawables.js`, a mesh in `object
 - Targets: idle, the first family is trapped at ~15–20 s and everyone ends up trapped or the hospital floods. With sensible play, the first trap comes ~10 s later, damage falls to about a third, and rescues save the rest. Koramangala should be winnable and Bellandur hard.
 - The no-action baseline includes the director, so "damage avoided" is fair. ₹ rates are illustrative; the UI says "estimate".
 
+## Game flow (main.js)
+- `levelAt(-1)` is the practice ward (`PRACTICE` in levels.js); `startTutorial` swaps `g.events` so families report to `tutorialStep`. `dm-practised` in localStorage skips it next time.
+- Wards list only `unlocks`; `LEVELS` adds up `tools` and `newTools`. Rescue tools carry `rescue: true` in drawables.js. Each ward has `goal {text, check(r)}` and a Monsoon AI `taunt`; stars = [hospital open, nobody left behind, goal], best kept in `dm-stars-<id>`.
+- Real wards open with a 3-2-1 countdown (`g.paused` until it ends; drawing still works). Esc opens the pause menu (it saves and restores `g.paused`, sets `#hud` inert); Delete clears the pad.
+- `runBaseline` is cached per ward id; `buildLevel` disposes the old ward's geometry (check `renderer.info.memory.geometries` stays flat when touching world building).
+- Dev hook: `window.__dm` = { world, g, build, play, update }.
+
 ## Running and deploying
 - Dev: the "doodle-dev" launch config (Vite on :5195). The preview pane can't read Desktop files from `vite preview`, so for the production build run `npm run build`, copy `dist/` to `<scratchpad>/site/doodle-monsoon/`, and use the "doodle-dist" config (python http.server on :5196 → `/doodle-monsoon/`).
 - Deploy: `npm run deploy` (sim test, build, then copy `dist/` **on top of** the gh-pages branch). Never force-replace gh-pages: Pages caches HTML for ~10 min, and a cached page pointing at a deleted hashed script loads blank. Live about 1 min after the push.
