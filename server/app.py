@@ -13,6 +13,7 @@ import threading
 import time
 import webbrowser
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import numpy as np
 import openvino as ov
@@ -25,7 +26,20 @@ ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"  # the built game (in the Windows download, or after `npm run build`)
 MODEL = next((p for p in (DIST / "models" / "sketch.onnx", ROOT / "public" / "models" / "sketch.onnx") if p.exists()), None)
 GAME_URL = "http://127.0.0.1:{port}/doodle-monsoon/"
-ALLOWED = ("https://harshitcv808.github.io", "http://localhost", "http://127.0.0.1")
+ALLOWED_SITES = {"https://harshitcv808.github.io"}
+LOCAL_HOSTS = {"localhost", "127.0.0.1"}
+
+
+def allowed(origin: str) -> bool:
+    """Exact origin match (a prefix check would let http://localhost.evil.com in)."""
+    if origin in ALLOWED_SITES:
+        return True
+    u = urlsplit(origin)
+    return u.scheme == "http" and u.hostname in LOCAL_HOSTS and not u.path
+
+
+assert allowed("http://localhost:5195") and allowed("http://127.0.0.1") and allowed("https://harshitcv808.github.io")
+assert not allowed("http://localhost.evil.com") and not allowed("https://harshitcv808.github.io.evil.com") and not allowed("")
 
 core = ov.Core()
 app = FastAPI()
@@ -46,7 +60,7 @@ def load(device):
 @app.websocket("/ws")
 async def ws(sock: WebSocket):
     origin = sock.headers.get("origin", "")
-    if not origin.startswith(ALLOWED):  # only the game itself may use this laptop's AI
+    if not allowed(origin):  # only the game itself may use this laptop's AI
         await sock.close(code=1008)
         return
     await sock.accept()
@@ -58,7 +72,8 @@ async def ws(sock: WebSocket):
             data = await sock.receive_bytes()
             x = np.frombuffer(data, dtype=np.float32)
             if x.size != 784:
-                continue  # ignore anything that isn't one 28x28 drawing
+                await sock.close(code=1003)  # wrong input: the page falls back to CPU
+                return
             t0 = time.perf_counter()
             probs = req.infer({0: x.reshape(1, 1, 28, 28)})[0]
             state["last_ms"] = (time.perf_counter() - t0) * 1000

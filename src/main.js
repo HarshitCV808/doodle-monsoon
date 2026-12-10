@@ -50,6 +50,8 @@ addEventListener('keydown', (e) => {
 
 async function recognise(strokes) {
   choice = null;
+  kbFrom = null;
+  ghostLine.visible = false;
   if (!strokes.length) return showGuesses(null);
   if (!aiReady) return;
   const x = rasterize(strokes);
@@ -163,20 +165,25 @@ scene.addEventListener('keydown', (e) => {
     kbAt = { x: Math.min(62, Math.max(1, kbAt.x + d[0])), z: Math.min(62, Math.max(1, kbAt.z + d[1])) };
   } else {
     if (g.ink < inkCost(choice.key)) return hud.toast('Not enough ink yet. It refills every second.');
-    const p = { ...kbAt, y: groundAt(g.sim, kbAt.x, kbAt.z) };
+    if (!ghost.visible) return showKbCursor(); // first show where it will go
+    let p = { ...kbAt, y: groundAt(g.sim, kbAt.x, kbAt.z) };
     const isLine = choice.key !== 'decoy' && DRAWABLES[choice.key].shape === 'line';
     if (isLine && !kbFrom) return (kbFrom = p, hud.toast('Now move to where the line ends and press Enter.'));
+    if (isLine && p.x === kbFrom.x && p.z === kbFrom.z) p = { ...p, x: Math.min(62, p.x + 6) }; // like a click: a short east-west line
     const at = toScreen(world, p.x, p.y, p.z);
     place(isLine ? kbFrom : p, isLine ? p : null, { clientX: at.x, clientY: at.y });
     kbFrom = null;
     ghostLine.visible = false;
     return;
   }
+  showKbCursor();
+});
+function showKbCursor() {
   const y = groundAt(g.sim, kbAt.x, kbAt.z);
   ghost.visible = true;
   ghost.position.set(kbAt.x, y + 0.15, kbAt.z);
   if (kbFrom) drawGhostLine(kbFrom, { ...kbAt, y });
-});
+}
 
 function drawGhostLine(a, b) {
   if (!choice || choice.key === 'decoy' || DRAWABLES[choice.key].shape !== 'line') return;
@@ -381,7 +388,7 @@ function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   // integrated GPUs: if we stay under ~40 fps for 3 s, render at 1x pixel ratio
-  slow = dt > 1 / 40 ? slow + dt : Math.max(0, slow - dt);
+  if (mode === 'play' && !document.hidden) slow = dt > 1 / 40 ? slow + dt : Math.max(0, slow - dt);
   if (slow > 3 && world.renderer.getPixelRatio() > 1) {
     world.renderer.setPixelRatio(1);
     world.resize();
