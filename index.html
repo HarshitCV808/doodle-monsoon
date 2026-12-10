@@ -42,7 +42,7 @@
         <svg class="ink" viewBox="0 0 600 170" aria-hidden="true" style="--n: 9">
           <path pathLength="1" style="--i: 0" d="M8 150 C120 148 300 152 592 149" />
           <path pathLength="1" style="--i: 1" d="M28 150 V108 L52 88 L76 108 V150 M44 150 V126 H60 V150 M84 150 V116 L104 100 L124 116 V150" />
-          <path pathLength="1" style="--i: 2" d="M134 150 V128 Q138 112 156 112 H176 V150 M134 132 H176 M140 150 A6 6 0 1 0 152 150 M164 150 A6 6 0 1 0 176 150" />
+          <path pathLength="1" style="--i: 2" d="M140 144 H134 V130 Q138 114 156 114 H176 V144 H170 M152 144 H158 M134 132 H176 M140 144 a6 6 0 1 0 12 0 a6 6 0 1 0 -12 0 M158 144 a6 6 0 1 0 12 0 a6 6 0 1 0 -12 0" />
           <path pathLength="1" style="--i: 3" d="M196 150 V108 H364 V150 M210 108 V150 M228 108 V150 M246 108 V150 M314 108 V150 M332 108 V150 M350 108 V150 M224 108 V94 H336 V108" />
           <path pathLength="1" style="--i: 4" d="M258 94 Q280 52 302 94 M280 66 V52 M272 52 H288" />
           <path pathLength="1" style="--i: 5" d="M398 150 Q404 118 396 90 M396 90 Q376 84 364 98 M396 90 Q416 82 430 92 M396 90 Q390 72 374 68 M396 90 Q406 72 422 70" />
@@ -141,38 +141,22 @@
 
     <main id="title" class="screen">
       <div class="title-card">
-        <div class="title-top">
-          <div class="title-words">
-            <h1>Doodle Monsoon</h1>
-            <p class="tagline">Draw it. The AI builds it. The rain tests it.</p>
-            <p class="lede">Bengaluru floods every monsoon. Draw what the city needs, and an AI running on this laptop turns your drawing into the real thing.</p>
+        <header class="title-head">
+          <h1>Doodle Monsoon</h1>
+          <p class="tagline">Draw it. The AI builds it. The rain tests it.</p>
+          <p class="lede">Bengaluru floods every monsoon. Draw what the city needs, and an AI on this laptop builds it.</p>
+          <div class="title-actions">
+            <span class="offline-badge">Runs offline</span>
+            <button id="mute-title" class="ghost small mute" type="button" aria-pressed="false">Sound on</button>
           </div>
-        <ol class="how" aria-label="How to play">
-          <li>
-            <svg viewBox="0 0 80 48" aria-hidden="true"><path pathLength="1" d="M8 18h64M8 32h64M16 8v34M32 8v34M48 8v34M64 8v34" /></svg>
-            <span>You draw a fence</span>
-          </li>
-          <li>
-            <svg viewBox="0 0 80 48" aria-hidden="true"><rect pathLength="1" x="6" y="12" width="68" height="24" rx="5" /><path pathLength="1" class="fill" d="M10 28h44" /></svg>
-            <span>The AI is 92% sure</span>
-          </li>
-          <li>
-            <svg viewBox="0 0 80 48" aria-hidden="true"><path pathLength="1" d="M54 40V22h20v18M54 31h20" /><path pathLength="1" class="water" d="M4 38c8-4 14 4 22 0s14 4 22 0" /></svg>
-            <span>Sandbags hold the water back</span>
-          </li>
-        </ol>
-        </div>
-        <div class="title-actions">
-          <button id="start" class="primary" type="button">Start the storm</button>
-          <span class="offline-badge">Runs offline</span>
-          <button id="mute-title" class="ghost small mute" type="button" aria-pressed="false">Sound on</button>
-        </div>
-        <h2 class="wards-head" id="wards-head">Pick a page</h2>
+        </header>
+        <h2 class="sr-only" id="wards-head">Pick a page</h2>
         <div class="shelf">
-          <button id="shelf-prev" class="shelf-arrow" type="button" aria-label="Scroll the wards left">‹</button>
+          <button id="shelf-prev" class="shelf-arrow" type="button" aria-label="Previous page">‹</button>
           <ul id="wards" class="wards" aria-labelledby="wards-head"></ul>
-          <button id="shelf-next" class="shelf-arrow" type="button" aria-label="Scroll the wards right">›</button>
+          <button id="shelf-next" class="shelf-arrow" type="button" aria-label="Next page">›</button>
         </div>
+        <div id="shelf-dots" class="shelf-dots"></div>
       </div>
     </main>
 

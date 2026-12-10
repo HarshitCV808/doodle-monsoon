@@ -78,13 +78,12 @@ function introTitle() {
   at(card.querySelector('h1'), [{ clipPath: 'inset(0 100% 0 0)', opacity: 1 }, { clipPath: 'inset(0 0 0 0)', opacity: 1 }], 900, 250);
   at(card.querySelector('.tagline'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 300, 900);
   at(card.querySelector('.lede'), [{ opacity: 0 }, { opacity: 1 }], 300, 1050);
-  at(card.querySelector('.how'), [{ opacity: 0, transform: 'translateY(10px) rotate(-0.6deg)' }, { opacity: 1, transform: 'rotate(-0.6deg)' }], 300, 1150);
-  // the three doodles draw one after another, like the game itself: draw, recognise, build
-  card.querySelectorAll('.how li').forEach((li, k) =>
-    li.querySelectorAll('[pathLength]').forEach((p, j) =>
-      at(p, [{ strokeDasharray: '1 1', strokeDashoffset: 1 }, { strokeDasharray: '1 1', strokeDashoffset: 0 }], 600, 1350 + k * 550 + j * 200)));
-  at(card.querySelector('.title-actions'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 300, 1300); // the Start button never waits for the doodles
-  card.querySelectorAll('.wards li').forEach((li, k) => at(li, [{ opacity: 0, transform: 'translateX(24px)' }, { opacity: 1, transform: 'none' }], 320, 1400 + k * 60));
+  at(card.querySelector('.title-actions'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 300, 1150);
+  // the pages rise onto the shelf, the middle one first
+  [...card.querySelectorAll('.wards li')]
+    .map((li) => [li, Math.abs(li.offsetLeft + li.offsetWidth / 2 - shelf.scrollLeft - shelf.clientWidth / 2)])
+    .sort((a, b) => a[1] - b[1])
+    .forEach(([li], k) => at(li, [{ opacity: 0, transform: 'translateY(40px)' }, { opacity: 1, transform: 'none' }], 450, 700 + k * 70));
 }
 
 // the loading page turns over like a notebook page, revealing the title
@@ -775,7 +774,6 @@ function showEndless(r) {
   $('retry').focus();
 }
 $('retry').onclick = () => go(levelIndex);
-$('start').onclick = () => (store.get('dm-practised') ? go(0) : askPractice(0));
 
 // ---- moving between screens: a notebook page falls over the screen, names the next one, and turns away ----
 let turning = false;
@@ -815,13 +813,14 @@ function renderTitle() {
   const best = +store.get('dm-best-endless') || 0;
   const pages = [[-1, PRACTICE], ...LEVELS.map((lv, i) => [i, lv]), [LEVELS.length, ENDLESS]];
   $('wards').replaceChildren(
-    ...pages.map(([i, lv]) => {
+    ...pages.map(([i, lv], k) => {
       const li = document.createElement('li');
       const b = document.createElement('button');
       const locked = lv.endless && !endlessOpen;
       b.type = 'button';
       b.className = `page${locked ? ' locked' : ''}`;
-      b.disabled = !aiReady || locked;
+      b.disabled = !aiReady;
+      if (locked) b.setAttribute('aria-disabled', 'true');
       const stars = +store.get(`dm-stars-${lv.id}`) || 0;
       const kicker = i < 0 ? 'Practice' : lv.endless ? 'Endless' : `Ward ${i + 1}`;
       const goal = i < 0 ? 'Learn the wall, drain, ladder and boat. About 2 minutes.' : lv.goal.text;
@@ -831,24 +830,69 @@ function renderTitle() {
       b.innerHTML = `<span class="kicker">${kicker}</span><svg viewBox="0 0 190 76" aria-hidden="true">${DOODLES[lv.id]}</svg>
         <b>${i < 0 ? 'Practice ward' : lv.name}</b><span class="ward-goal">${locked ? 'Finish Ward 3 to unlock the storm that never stops.' : goal}</span>
         <span class="ward-foot"><span class="${i >= 0 && !lv.endless ? 'ward-stars' : 'ward-note'}">${foot}</span><span class="play">${locked ? 'Locked' : 'Play'}</span></span>`;
-      b.onclick = () => (i >= 0 && !store.get('dm-practised') ? askPractice(i) : go(i));
+      // a page off to the side comes to the middle first; the middle page plays
+      b.onclick = () => (!b.classList.contains('center') ? shelfTo(k) : locked ? null : i >= 0 && !store.get('dm-practised') ? askPractice(i) : go(i));
+      b.onfocus = () => requestAnimationFrame(() => shelfTo(k)); // after the browser's own scroll-to-focus, which would cancel ours
       li.append(b);
       return li;
     }),
   );
-  syncShelf();
+  $('shelf-dots').replaceChildren(
+    ...pages.map(([i, lv], k) => {
+      const d = document.createElement('button');
+      d.type = 'button';
+      d.setAttribute('aria-label', i < 0 ? 'Practice' : lv.endless ? 'Endless' : `Ward ${i + 1}`);
+      d.onclick = () => shelfTo(k);
+      return d;
+    }),
+  );
+  // open on the page a player most likely wants: practice first time, then the first ward without 3 stars
+  const first = !store.get('dm-practised') ? 0 : 1 + Math.max(0, LEVELS.findIndex((lv) => (+store.get(`dm-stars-${lv.id}`) || 0) < 3));
+  requestAnimationFrame(() => shelfTo(first, true));
 }
 
-// the shelf's arrow buttons scroll one page at a time and grey out at the ends
+// the curved shelf: each page turns away and shrinks by its distance from the middle, every scroll frame
 const shelf = $('wards');
-const syncShelf = () => {
-  $('shelf-prev').disabled = shelf.scrollLeft < 4;
-  $('shelf-next').disabled = shelf.scrollLeft + shelf.clientWidth > shelf.scrollWidth - 4;
-};
-shelf.addEventListener('scroll', syncShelf, { passive: true });
-addEventListener('resize', syncShelf);
-$('shelf-prev').onclick = () => shelf.scrollBy({ left: -250 });
-$('shelf-next').onclick = () => shelf.scrollBy({ left: 250 });
+let shelfAt = 0, warpQueued = false, heading = 0, headingSince = 0;
+const shelfNow = () => (performance.now() - headingSince < 700 ? heading : shelfAt); // where a quick second press should count from
+function warpShelf() {
+  warpQueued = false;
+  const items = [...shelf.children], mid = shelf.scrollLeft + shelf.clientWidth / 2;
+  if (!items.length || !shelf.clientWidth) return;
+  let best = Infinity;
+  items.forEach((li, k) => {
+    const d = Math.max(-2.5, Math.min(2.5, (li.offsetLeft + li.offsetWidth / 2 - mid) / li.offsetWidth)), a = Math.abs(d);
+    const page = li.firstElementChild;
+    page.style.transform = `perspective(1100px) translateX(${-d * 18}%) rotateY(${-d * 34}deg) scale(${1 - Math.min(a, 2) * 0.13})`;
+    page.style.opacity = String(1 - Math.max(0, a - 1.4) * 0.7);
+    page.classList.toggle('center', a < 0.5);
+    li.style.zIndex = String(10 - Math.round(a * 3));
+    if (a < best) (best = a), (shelfAt = k);
+  });
+  [...$('shelf-dots').children].forEach((d, k) => d.setAttribute('aria-current', String(k === shelfAt)));
+  $('shelf-prev').disabled = shelfAt === 0;
+  $('shelf-next').disabled = shelfAt === items.length - 1;
+}
+const queueWarp = () => warpQueued || ((warpQueued = true), requestAnimationFrame(warpShelf));
+function shelfTo(k, instant) {
+  heading = Math.max(0, Math.min(shelf.children.length - 1, k));
+  headingSince = performance.now();
+  const li = shelf.children[heading];
+  if (!li) return;
+  shelf.scrollTo({ left: li.offsetLeft + li.offsetWidth / 2 - shelf.clientWidth / 2, behavior: instant ? 'instant' : undefined });
+  queueWarp();
+}
+shelf.addEventListener('scroll', queueWarp, { passive: true });
+addEventListener('resize', () => mode === 'title' && shelfTo(shelfAt, true));
+$('shelf-prev').onclick = () => shelfTo(shelfNow() - 1);
+$('shelf-next').onclick = () => shelfTo(shelfNow() + 1);
+addEventListener('keydown', (e) => {
+  if (mode !== 'title' || !$('ask').hidden || turning || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+  e.preventDefault();
+  const k = Math.max(0, Math.min(shelf.children.length - 1, shelfNow() + (e.key === 'ArrowLeft' ? -1 : 1)));
+  shelf.children[k]?.firstElementChild.focus({ preventScroll: true });
+  shelfTo(k);
+});
 
 // first time someone starts a ward without the practice: ask, once
 let askFor = 0;
