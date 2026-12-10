@@ -1,0 +1,73 @@
+// Scripted part of each level's storm, shared by the live game and the "no action" baseline run.
+import { createSim, step, depthAt, addSink } from './sim.js';
+import { createDirector, directorStep } from './director.js';
+
+export const TICK = 1 / 20;
+// Illustrative repair + contents cost per second per metre of water above the plinth (₹), not survey data.
+export const DAMAGE = { house: 25000, hospital: 120000 };
+export const PLINTH = 0.12; // m of water a building shrugs off
+export const STRANDED = 0.35; // m at a house door that traps people
+
+export function stormStep(sim, level) {
+  const t = sim.time;
+  sim.rain = level.rain * (t < 4 ? t / 4 : 1);
+  for (const b of level.bursts) {
+    if (!b.fired && t >= b.at) {
+      b.fired = true;
+      sim.bursts.push({ x: b.x, z: b.z, r: b.r, rate: b.rate, t: b.len });
+    }
+  }
+  if (level.lakeInflow && !sim.inflow) {
+    sim.inflow = { ...level.lakeInflow, t: 1e9 };
+    sim.bursts.push(sim.inflow);
+  }
+  step(sim, TICK);
+}
+
+export function freshLevel(level) {
+  return { ...level, bursts: level.bursts.map((b) => ({ ...b })) };
+}
+
+// Damage (₹) accrued this tick, given asset depths.
+export function damageTick(sim, level) {
+  let d = 0;
+  const h = level.hospital;
+  d += Math.max(0, depthAt(sim, h.x, h.z, 3.5) - PLINTH) * DAMAGE.hospital * TICK;
+  for (const house of level.houses) d += Math.max(0, depthAt(sim, house.x, house.z) - PLINTH) * DAMAGE.house * TICK;
+  return d;
+}
+
+// What happens if the player does nothing: damage and the hospital-depth curve (sampled every second).
+export function runBaseline(level) {
+  const lv = freshLevel(level);
+  const sim = createSim(lv);
+  const dir = createDirector(lv);
+  let damage = 0;
+  const series = [];
+  for (let k = 0; k < level.duration / TICK; k++) {
+    stormStep(sim, lv);
+    directorStep(dir, sim, targetsOf(lv));
+    damage += damageTick(sim, lv);
+    if (k % 20 === 0) series.push(meanAssetDepth(sim, lv));
+  }
+  return { damage, series, sim };
+}
+
+export function meanAssetDepth(sim, level) {
+  let s = depthAt(sim, level.hospital.x, level.hospital.z, 3.5);
+  for (const h of level.houses) s += depthAt(sim, h.x, h.z);
+  return s / (level.houses.length + 1);
+}
+
+// Places the director can aim at. In the live game, rescued families drop out of the list.
+export function targetsOf(level, groups, defended = () => false) {
+  const h = level.hospital;
+  const t = [{ name: 'the hospital', x: h.x, z: h.z, weight: 0.1, defended: defended(h.x, h.z) }];
+  level.houses.forEach((o, k) => {
+    if (!groups || groups[k].state === 'home' || groups[k].state === 'stranded')
+      t.push({ name: `the family at house ${k + 1}`, x: o.x, z: o.z, weight: 0, defended: defended(o.x, o.z) });
+  });
+  return t;
+}
+
+export { addSink };

@@ -1,0 +1,22 @@
+{
+  "name": "doodle-monsoon",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "prebuild": "node scripts/sim.test.mjs",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node scripts/sim.test.mjs",
+    "deploy": "sh scripts/deploy.sh"
+  },
+  "dependencies": {
+    "onnxruntime-web": "^1.31.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "onnxruntime-node": "^1.31.1",
+    "vite": "^8.4.2"
+  }
+}

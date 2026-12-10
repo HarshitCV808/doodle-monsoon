@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Sketch pipeline test</title></head>
+  <body style="font: 14px system-ui; background: #fff; color: #222; padding: 16px">
+    <h1>Sketch pipeline test (dev only)</h1>
+    <p>Runs held-out Quick Draw strokes through the game's own rasterizer and model, on every loaded backend.</p>
+    <pre id="out">running…</pre>
+    <script type="module">
+      import { ai, initAI, classify, benchmark } from '/src/ai.js';
+      import { rasterize } from '/src/raster.js';
+      import { interpret } from '/src/drawables.js';
+      const out = document.getElementById('out');
+      await initAI();
+      const fx = await (await fetch('/scripts/fixtures-strokes.json')).json();
+      let top1 = 0, obj = 0, n = 0, ms = 0;
+      const per = [];
+      for (const [label, drawings] of Object.entries(fx)) {
+        let hit = 0, ohit = 0;
+        for (const d of drawings) {
+          const r = await classify(rasterize(d));
+          ms += r.ms;
+          const want = interpret([{ label, p: 1 }]).key, got = interpret(r.ranked).key;
+          hit += r.ranked[0].label === label;
+          ohit += want ? got === want : !got;
+          n++;
+        }
+        top1 += hit; obj += ohit;
+        per.push(`${label.padEnd(24)} class ${hit}/${drawings.length}  object ${ohit}/${drawings.length}`);
+      }
+      await new Promise((r) => setTimeout(r, 1500)); // let the GPU backend finish loading
+      const bench = await benchmark(rasterize(fx.tree[0]));
+      const summary = { n, classTop1: +(100 * top1 / n).toFixed(1), objectTop1: +(100 * obj / n).toFixed(1), avgMs: +(ms / n).toFixed(2), bench };
+      window.__result = summary;
+      out.textContent = JSON.stringify(summary, null, 1) + '\n\n' + per.join('\n');
+    </script>
+  </body>
+</html>

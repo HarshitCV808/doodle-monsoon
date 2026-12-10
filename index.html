@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Doodle Monsoon</title>
+    <meta name="description" content="Draw flood defences for a Bengaluru ward. An on-device sketch model turns your drawing into a working 3D object." />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 3C11 11 7 16 7 21a9 9 0 0 0 18 0c0-5-4-10-9-18z' fill='%233557c8'/></svg>" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="scene" aria-label="3D map of the ward. Click or drag here to place what you drew."></canvas>
+
+    <div id="hud" hidden>
+      <header class="status">
+        <div class="ward">
+          <h2 id="ward-name"></h2>
+          <div class="clock" role="timer" aria-label="Storm time left"><span id="clock-bar"></span></div>
+        </div>
+        <div class="meters">
+          <div class="meter" id="hospital-meter">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="2" width="6" height="16" rx="1"/><rect x="2" y="7" width="16" height="6" rx="1"/></svg>
+            <div>
+              <span class="meter-label">Hospital water</span>
+              <div class="bar"><span id="hospital-bar"></span></div>
+            </div>
+          </div>
+          <div class="meter" id="people-meter">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="5" r="3.2"/><path d="M4 19c0-5 2.5-8 6-8s6 3 6 8z"/></svg>
+            <div>
+              <span class="meter-label">People safe</span>
+              <strong id="people-count" aria-live="polite"></strong>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <aside id="notebook" aria-label="Sketch pad">
+        <div class="tape" aria-hidden="true"></div>
+        <p class="pad-prompt" id="pad-prompt">Draw something that helps</p>
+        <canvas id="pad" aria-label="Draw here with the mouse"></canvas>
+        <ol id="guesses" aria-live="polite" aria-label="What the AI thinks you drew"></ol>
+        <p id="build-hint" class="build-hint"></p>
+        <div class="pad-foot">
+          <div class="ink" title="Ink refills over time">
+            <span class="ink-label">Ink</span>
+            <div class="bar"><span id="ink-bar"></span></div>
+          </div>
+          <button id="clear" class="ghost" type="button">Clear</button>
+        </div>
+      </aside>
+
+      <section id="perf" aria-label="Where the AI runs">
+        <div class="perf-head">
+          <span>Sketch AI runs on</span>
+          <span id="offline" class="offline" hidden>Works offline</span>
+        </div>
+        <div class="seg" id="backend-seg" role="radiogroup" aria-label="AI backend"></div>
+        <dl class="perf-stats">
+          <div><dt>Last drawing</dt><dd id="perf-ms">–</dd></div>
+          <div><dt>Frame rate</dt><dd id="perf-fps">–</dd></div>
+        </dl>
+        <svg id="spark" viewBox="0 0 160 28" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <p class="perf-note" id="perf-note">Your drawings never leave this computer.</p>
+        <button id="bench" class="ghost small" type="button">Compare backends</button>
+        <div id="bench-out"></div>
+      </section>
+
+      <div id="director" class="director" role="status" aria-live="polite" hidden></div>
+      <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+      <div id="coach" class="coach" hidden>
+        <p id="coach-text"></p>
+        <button id="coach-skip" class="ghost small" type="button">Skip tutorial</button>
+      </div>
+      <div id="labels" aria-hidden="true"></div>
+    </div>
+
+    <main id="title" class="screen">
+      <div class="title-card">
+        <h1>Doodle<br />Monsoon</h1>
+        <p class="lede">The rain is coming to Bengaluru. Draw a fence, a boat, a tree or a pump, and an AI running on this laptop turns your drawing into the real thing.</p>
+        <p class="lede">Keep the families and the hospital dry until the storm passes.</p>
+        <button id="start" class="primary" type="button">Start the storm</button>
+        <p id="ai-status" class="ai-status">Loading the sketch model…</p>
+      </div>
+    </main>
+
+    <main id="result" class="screen" hidden>
+      <div class="result-card">
+        <h1 id="result-title"></h1>
+        <p id="result-sub" class="lede"></p>
+        <div class="result-stats" id="result-stats"></div>
+        <figure class="chart">
+          <figcaption>Average water at the homes and hospital (m)</figcaption>
+          <div class="chart-wrap"><svg id="chart" role="img"></svg><div id="chart-tip" class="chart-tip" hidden></div></div>
+          <div class="legend"><span class="you">With your fixes</span><span class="none">If nobody acted</span></div>
+          <table class="sr-only" id="chart-table"></table>
+        </figure>
+        <div id="learned" class="learned"></div>
+        <div class="result-actions">
+          <button id="next" class="primary" type="button"></button>
+          <button id="retry" class="ghost" type="button">Replay this ward</button>
+        </div>
+      </div>
+    </main>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

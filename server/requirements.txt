@@ -1,0 +1,4 @@
+openvino>=2025.0
+fastapi>=0.110
+uvicorn[standard]>=0.29
+numpy
