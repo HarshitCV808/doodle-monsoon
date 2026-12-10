@@ -146,7 +146,7 @@ button { font: inherit; cursor: pointer; }
   position: fixed; left: 50%; transform: translateX(-50%); max-width: min(560px, 90vw);
   padding: 10px 16px; border-radius: 8px; text-align: center; pointer-events: none;
 }
-.director { top: 86px; background: rgba(27, 42, 51, 0.92); border-left: 4px solid var(--auto); }
+.director { top: 86px; background: rgba(27, 42, 51, 0.92); border: 2px solid var(--auto); }
 .director strong { color: var(--auto); }
 .toast { bottom: 26px; background: var(--paper); color: var(--ink-text); font-size: 0.95rem; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3); max-width: min(440px, calc(100vw - 720px)); min-width: 260px; }
 .toast b { color: var(--ink); }
