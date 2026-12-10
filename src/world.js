@@ -91,7 +91,7 @@ export function buildLevel(world, level, sim) {
 
   // houses with their families
   world.houses = level.houses.map((house, k) => {
-    const g = makeHouse(HOUSE_PAINT[k % HOUSE_PAINT.length], 1.6 + (k % 3) * 0.9);
+    const g = house.kind === 'bus' ? makeBus() : makeHouse(HOUSE_PAINT[k % HOUSE_PAINT.length], 1.6 + (k % 3) * 0.9);
     g.position.set(house.x, groundAt(sim, house.x, house.z), house.z);
     world.layer.add(g);
     const people = makePeople(house.people);
@@ -101,7 +101,7 @@ export function buildLevel(world, level, sim) {
   });
 
   // filler city on dry, unused ground
-  scatterCity(world, level, sim);
+  if (!level.practice) scatterCity(world, level, sim); // the practice valley stays bare so the lesson reads clearly
 }
 
 export function groundAt(sim, x, z) {
@@ -158,6 +158,20 @@ function makeHouse(paint, height) {
   door.position.set(0.6, 0.55, 1.52);
   g.add(body, tank, door);
   g.userData.roof = height;
+  return g;
+}
+
+// a Bengaluru city bus (BMTC red over cream), stalled in the underpass
+function makeBus() {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(5, 1.5, 1.8), new THREE.MeshLambertMaterial({ color: '#c8382f' }));
+  body.position.y = 1.0;
+  const band = new THREE.Mesh(new THREE.BoxGeometry(5.02, 0.45, 1.82), new THREE.MeshLambertMaterial({ color: '#efe6cf' }));
+  band.position.y = 1.35;
+  const wheels = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.5, 1.9), new THREE.MeshLambertMaterial({ color: '#25282a' }));
+  wheels.position.y = 0.25;
+  g.add(body, band, wheels);
+  g.userData.roof = 1.8;
   return g;
 }
 

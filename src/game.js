@@ -18,8 +18,8 @@ export function startLevel(world, level, events) {
   buildLevel(world, lv, sim);
   const g = {
     level: lv, sim, world, events,
-    baseline: runBaseline(level),
-    dir: createDirector(lv),
+    baseline: lv.practice ? { damage: 0, series: [] } : runBaseline(level),
+    dir: lv.practice ? null : createDirector(lv),
     acc: 0, damage: 0, series: [], ink: INK.start, hospital: 0, over: false, paused: false,
     built: [], pumps: [], boats: [],
     groups: lv.houses.map((h, k) => ({ house: h, n: h.people, state: 'home', wait: 0, mesh: world.houses[k].people, roof: world.houses[k].group.userData.roof })),
@@ -48,7 +48,7 @@ export function update(g, dt) {
 function tick(g) {
   const { sim, level } = g;
   stormStep(sim, level);
-  const ev = directorStep(g.dir, sim, targetsOf(level, g.groups, defendedBy(g)));
+  const ev = g.dir && directorStep(g.dir, sim, targetsOf(level, g.groups, defendedBy(g)));
   if (ev) g.events.director?.(ev);
 
   for (const p of g.pumps) {
@@ -62,7 +62,7 @@ function tick(g) {
     const d = depthAt(sim, fam.house.x, fam.house.z);
     if (fam.state === 'home' && d > STRANDED) {
       fam.state = 'stranded';
-      fam.wait = RESCUE_WAIT;
+      fam.wait = fam.house.wait ?? RESCUE_WAIT;
       g.events.family?.(fam, 'stranded');
     } else if (fam.state === 'stranded') {
       fam.wait -= TICK;
@@ -87,16 +87,19 @@ function finish(g, why) {
   for (const f of g.groups) if (f.state === 'stranded') f.state = 'waiting';
   const safe = g.groups.filter((f) => f.state === 'home' || f.state === 'safe').reduce((s, f) => s + f.n, 0);
   const total = g.groups.reduce((s, f) => s + f.n, 0);
-  // a flooded hospital ends the level early: charge the rest of the storm at the baseline's average rate
-  const left = Math.max(0, g.level.duration - g.sim.time);
-  const damage = g.damage + (left / g.level.duration) * g.baseline.damage;
-  g.events.over?.({
-    why, safe, total, damage, baselineDamage: g.baseline.damage,
+  // a flooded hospital ends the level early: charge the rest of the storm as the no-action run had it
+  const sec = Math.min(g.baseline.cum?.length - 1, Math.floor(g.sim.time));
+  const damage = g.damage + (sec >= 0 ? g.baseline.damage - g.baseline.cum[sec] : 0);
+  const r = {
+    why, safe, total, damage, baselineDamage: g.baseline.damage, hospital: g.hospital, groups: g.groups,
     saved: Math.max(0, g.baseline.damage - damage),
     series: g.series, baseline: g.baseline.series,
     used: [...new Set(g.built.map((b) => b.key).filter((k) => k !== 'decoy'))],
     level: g.level,
-  });
+  };
+  // You vs the Monsoon AI: one star each for the hospital, for losing nobody, and for the ward's own goal
+  r.stars = [why === 'time', !g.groups.some((f) => f.state === 'caught'), !!g.level.goal?.check(r)];
+  g.events.over?.(r);
 }
 
 // ---- building things ------------------------------------------------------------------------
@@ -195,6 +198,13 @@ export function build(g, key, a, b, strength, strokes) {
 
   const line = key === 'wall' || key === 'drain';
   if (!line) mesh.position.set(a.x, y(a.x, a.z), a.z);
+  else {
+    // line meshes are built in world space: re-centre them so wobble and the grow pivot on the object, not the map corner
+    const c = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
+    c.y = Math.min(...mesh.children.map((ch) => ch.position.y)); // pivot at the base so it grows up from the ground
+    for (const ch of mesh.children) ch.position.sub(c);
+    mesh.position.copy(c);
+  }
   world.layer.add(mesh);
   g.built.push({ key, x: line ? (a.x + b.x) / 2 : a.x, z: line ? (a.z + b.z) / 2 : a.z, mesh, strength });
   world.objects.push({ update: (dt, t) => mesh.userData.update?.(mesh, t, dt) });

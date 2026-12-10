@@ -4,6 +4,8 @@
 //   openvino- optional local server (server/app.py) running OpenVINO on 127.0.0.1, auto-detected
 // Every call is timed so the perf panel shows real numbers.
 
+import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
+
 const BASE = import.meta.env.BASE_URL;
 const MODEL = `${BASE}models/sketch.onnx`;
 const OV_URL = 'ws://127.0.0.1:8765/ws';
@@ -17,10 +19,30 @@ export const ai = {
   error: null,
 };
 
-export async function initAI(onChange) {
+// We download the 15 MB engine ourselves so the title screen can show real progress, then hand ORT the bytes.
+async function fetchWithProgress(url, onProgress) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url} answered ${res.status}`);
+  // shortcut: with gzip, Content-Length is the compressed size; fall back to the known raw size (ORT 1.31) then
+  const total = (!res.headers.get('content-encoding') && +res.headers.get('content-length')) || 14_850_000;
+  const reader = res.body.getReader();
+  const parts = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    got += value.length;
+    onProgress?.(Math.min(0.99, got / total));
+  }
+  return new Blob(parts).arrayBuffer();
+}
+
+export async function initAI(onChange, onProgress) {
   ai.labels = await (await fetch(`${BASE}models/labels.json`)).json();
-  const ort = await import('onnxruntime-web/wasm');
+  const [ort, wasm] = await Promise.all([import('onnxruntime-web/wasm'), fetchWithProgress(wasmUrl, onProgress)]);
   ort.env.wasm.numThreads = 1; // GitHub Pages can't send the COOP/COEP headers threads need
+  ort.env.wasm.wasmBinary = wasm;
   const s = await ort.InferenceSession.create(MODEL, { executionProviders: ['wasm'] });
   ai.backends.cpu = { device: 'CPU (WebAssembly)', run: runner(ort, s) };
   onChange?.();

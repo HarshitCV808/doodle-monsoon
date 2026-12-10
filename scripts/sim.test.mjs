@@ -1,8 +1,8 @@
 // Self-check for the flood sim. Run: node scripts/sim.test.mjs  (add --tune to print per-level curves)
 import assert from 'node:assert/strict';
 import { createSim, step, totalWater, addBlock, idx, N, depthAt } from '../src/sim.js';
-import { LEVELS } from '../src/levels.js';
-import { runBaseline } from '../src/storm.js';
+import { LEVELS, PRACTICE } from '../src/levels.js';
+import { runBaseline, freshLevel, stormStep } from '../src/storm.js';
 import { lineCells } from '../src/game.js';
 
 // 1. Flow conserves water (no rain, no sinks).
@@ -46,4 +46,26 @@ for (const lv of LEVELS) {
       '\n  mean asset depth / 5s:', b.series.filter((_, i) => i % 5 === 0).map((v) => v.toFixed(2)).join(' '));
   }
 }
+// the cumulative no-action damage ends at the total, so an early finish never invents savings
+for (const lv of LEVELS) {
+  const b = runBaseline(lv);
+  assert.ok(b.cum.at(-1) <= b.damage, `${lv.id}: the per-second total never passes the full total`);
+  assert.ok(b.cum.every((v, i) => i === 0 || v >= b.cum[i - 1]), `${lv.id}: damage only grows`);
+}
+
+// practice: the guided wall keeps the Lees dry; without it they get trapped
+{
+  const lees = (wall) => {
+    const lv = freshLevel(PRACTICE);
+    const sim = createSim(lv);
+    if (wall) addBlock(sim, lineCells(lv.guide.from, lv.guide.to).map((c) => idx(c.x, c.z)), 1.1);
+    sim.bursts.push({ ...lv.flood, t: lv.flood.len });
+    let max = 0;
+    for (let k = 0; k < 20 * 30; k++) { stormStep(sim, lv); max = Math.max(max, depthAt(sim, lv.houses[0].x, lv.houses[0].z)); }
+    return max;
+  };
+  assert.ok(lees(false) > 0.35, 'practice: no wall should trap the Lees');
+  assert.ok(lees(true) < 0.35, 'practice: the guided wall should keep the Lees dry');
+}
+
 console.log('sim ok');

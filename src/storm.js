@@ -43,14 +43,17 @@ export function runBaseline(level) {
   const sim = createSim(lv);
   const dir = createDirector(lv);
   let damage = 0;
-  const series = [];
+  const series = [], cum = [];
   for (let k = 0; k < level.duration / TICK; k++) {
     stormStep(sim, lv);
     directorStep(dir, sim, targetsOf(lv));
     damage += damageTick(sim, lv);
-    if (k % 20 === 0) series.push(meanAssetDepth(sim, lv));
+    if (k % 20 === 0) {
+      series.push(meanAssetDepth(sim, lv));
+      cum.push(damage); // damage so far, each second: lets an early finish charge the rest of the storm fairly
+    }
   }
-  return { damage, series, sim };
+  return { damage, series, cum, sim };
 }
 
 export function meanAssetDepth(sim, level) {

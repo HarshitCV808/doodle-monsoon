@@ -159,6 +159,13 @@ button { font: inherit; cursor: pointer; }
 .coach p { margin: 0 0 10px; font: 400 1.15rem/1.3 var(--hand); }
 .coach p b { color: var(--ink); }
 .coach .ghost { color: var(--ink); }
+.coach-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.primary.small { font-size: 0.95rem; padding: 0.45em 1em; }
+.coach.point-pad { right: calc(min(330px, 34vw) + 50px); }
+.goal { margin: 4px 0 0; font-size: 0.9rem; opacity: 0.9; }
+.goal::before { content: '\2605  '; color: var(--auto); }
+/* the tutorial highlights the thing it is talking about */
+.spotlight { outline: 3px dashed var(--auto); outline-offset: 4px; border-radius: 4px; }
 
 #labels { position: fixed; inset: 0; pointer-events: none; }
 .tag {
@@ -177,14 +184,49 @@ button { font: inherit; cursor: pointer; }
 .screen > * { margin: auto; } /* centred, but scrolls from the top when taller than the window */
 #title { background: linear-gradient(90deg, rgba(27, 42, 51, 0.88) 0%, rgba(27, 42, 51, 0.55) 55%, rgba(27, 42, 51, 0.1) 100%); padding-left: max(24px, 8vw); }
 #title > .title-card { margin-left: 0; }
-.title-card { max-width: 520px; }
+.title-card { max-width: 560px; }
 .title-card h1 {
-  font: 700 clamp(3.4rem, 9vw, 6.6rem)/0.9 var(--hand); margin: 0 0 18px; color: var(--paper);
+  font: 700 clamp(3.2rem, 8vw, 6rem)/0.9 var(--hand); margin: 0 0 16px; color: var(--paper);
   text-shadow: 3px 3px 0 var(--ink);
 }
 .lede { font-size: 1.1rem; max-width: 46ch; margin: 0 0 12px; }
-.title-card .primary { margin-top: 14px; }
-.ai-status { font-size: 0.9rem; opacity: 0.8; margin-top: 12px; }
+.ai-status { font-size: 0.9rem; opacity: 0.8; margin: 10px 0 0; }
+
+/* how to play: three doodles on a strip of notebook paper */
+.how {
+  list-style: none; margin: 18px 0; padding: 12px 14px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+  background: var(--paper); color: var(--ink-text); border-radius: var(--radius-paper); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px); background-size: 100% 22px; transform: rotate(-0.6deg);
+}
+.how li { display: grid; gap: 4px; justify-items: center; text-align: center; font: 400 1rem/1.2 var(--hand); }
+.how svg { width: 80px; height: 48px; fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.how .fill { stroke: var(--auto); stroke-width: 8; }
+.how .water { stroke: #4a9fd6; }
+
+.title-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+/* the Start button doubles as the AI download bar */
+.primary.loading { background: linear-gradient(90deg, var(--auto) calc(var(--p) * 100%), #6d6448 0); color: var(--slate); opacity: 1; cursor: progress; font-variant-numeric: tabular-nums; }
+
+.wards-head { font-size: 1rem; margin: 22px 0 8px; }
+.wards { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.wards button {
+  all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; width: 100%;
+  padding: 8px 12px; border-radius: 6px; background: rgba(243, 246, 242, 0.08); border: 1.5px solid rgba(243, 246, 242, 0.25);
+  transition: background-color 160ms, transform 160ms var(--ease-out);
+}
+.wards button:active { transform: scale(0.98); }
+.wards button:focus-visible { outline: 3px solid var(--auto); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .wards button:hover { background: rgba(243, 246, 242, 0.16); } }
+.wards b { font-weight: 700; }
+.wards .ward-goal { grid-column: 1; font-size: 0.85rem; opacity: 0.85; }
+.wards .ward-stars { grid-row: 1 / span 2; grid-column: 2; align-self: center; color: var(--auto); font-size: 1.2rem; letter-spacing: 2px; }
+.wards button:disabled { cursor: progress; opacity: 0.6; }
+
+.stars { font-size: 2rem; letter-spacing: 4px; margin: 0 0 4px; color: var(--ink); } /* ink, not yellow: yellow on paper is 1.5:1 */
+.stars small { display: block; font-size: 0.9rem; letter-spacing: 0; color: var(--ink-text); }
+.families { list-style: none; margin: 0 0 12px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 16px; font-size: 0.9rem; }
+.families b { color: var(--slate); }
+.families .lost b { color: var(--alert); }
 
 #result { background: rgba(27, 42, 51, 0.6); }
 .result-card {
