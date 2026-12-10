@@ -6,16 +6,26 @@
     <title>Doodle Monsoon</title>
     <meta name="description" content="Draw flood defences for a Bengaluru ward. An on-device sketch model turns your drawing into a working 3D object." />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 3C11 11 7 16 7 21a9 9 0 0 0 18 0c0-5-4-10-9-18z' fill='%233557c8'/></svg>" />
-    <script type="module" crossorigin src="/doodle-monsoon/assets/index-DgjWG_3i.js"></script>
-    <link rel="stylesheet" crossorigin href="/doodle-monsoon/assets/index-NeSRmsmj.css">
+    <link rel="preload" href="/doodle-monsoon/fonts/kalam-700.woff2" as="font" type="font/woff2" crossorigin />
+    <style>@font-face{font-family:Kalam;font-weight:700;font-display:swap;src:url(/doodle-monsoon/fonts/kalam-700.woff2)format("woff2")}#boot{z-index:50;color:#eef3ec;background:#1b2a33;place-items:center;font:16px/1.4 system-ui,sans-serif;transition:opacity .3s cubic-bezier(.23,1,.32,1);display:grid;position:fixed;inset:0}#boot.done{opacity:0;pointer-events:none}#boot .card{text-align:center}#boot h1{color:#eef3ec;margin:0 0 18px;font:700 clamp(2.2rem,6vw,3.6rem)/1 Kalam,Segoe Print,cursive}#boot svg{width:64px;height:64px;margin:0 auto 14px;display:block}#boot .drop{fill:#4a9fd6;transform-origin:32px 8px;animation:1.4s cubic-bezier(.77,0,.175,1) infinite drip}@keyframes drip{0%{opacity:0;transform:translateY(-6px)scale(.9)}30%{opacity:1}80%{opacity:1;transform:translateY(18px)scale(1)}to{opacity:0;transform:translateY(22px)scale(1.15,.6)}}@media (prefers-reduced-motion:reduce){#boot .drop{animation:none}}</style>
+    <script type="module" crossorigin src="/doodle-monsoon/assets/index-BJx5YsE4.js"></script>
+    <link rel="stylesheet" crossorigin href="/doodle-monsoon/assets/index-7Wg8kwY0.css">
   </head>
   <body>
+    <div id="boot" role="status" aria-live="polite">
+      <div class="card">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><path class="drop" d="M32 8C26 18 21 24 21 31a11 11 0 0 0 22 0c0-7-5-13-11-23z" /></svg>
+        <h1>Doodle Monsoon</h1>
+        <p id="boot-text">Opening the notebook…</p>
+      </div>
+    </div>
     <canvas id="scene" tabindex="0" aria-label="3D map of the ward. Click or drag here to place what you drew, or use the arrow keys and Enter."></canvas>
 
     <div id="hud" hidden>
       <header class="status">
         <div class="ward">
           <h2 id="ward-name"></h2>
+          <p id="goal" class="goal"></p>
           <div class="clock" role="timer" aria-label="Storm time left"><span id="clock-bar"></span></div>
         </div>
         <div class="meters">
@@ -71,18 +81,39 @@
       <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
       <div id="coach" class="coach" hidden>
         <p id="coach-text"></p>
-        <button id="coach-skip" class="ghost small" type="button">Skip tutorial</button>
+        <div class="coach-actions">
+          <button id="coach-go" class="primary small" type="button" hidden></button>
+          <button id="coach-skip" class="ghost small" type="button">Skip practice</button>
+        </div>
       </div>
       <div id="labels" aria-hidden="true"></div>
     </div>
 
     <main id="title" class="screen">
       <div class="title-card">
-        <h1>Doodle<br />Monsoon</h1>
-        <p class="lede">The rain is coming to Bengaluru. Draw a fence, a boat, a tree or a pump, and an AI running on this laptop turns your drawing into the real thing.</p>
-        <p class="lede">Keep the families and the hospital dry until the storm passes.</p>
-        <button id="start" class="primary" type="button">Start the storm</button>
-        <p id="ai-status" class="ai-status">Loading the sketch model…</p>
+        <h1>Doodle Monsoon</h1>
+        <p class="lede">Bengaluru floods every monsoon. Draw what the city needs, and an AI running on this laptop turns your drawing into the real thing.</p>
+        <ol class="how" aria-label="How to play">
+          <li>
+            <svg viewBox="0 0 80 48" aria-hidden="true"><path d="M8 18h64M8 32h64M16 8v34M32 8v34M48 8v34M64 8v34" /></svg>
+            <span>You draw a fence</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 80 48" aria-hidden="true"><rect x="6" y="12" width="68" height="24" rx="5" /><path class="fill" d="M10 28h44" /></svg>
+            <span>The AI is 92% sure</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 80 48" aria-hidden="true"><path class="water" d="M4 38c8-4 14 4 22 0s14 4 22 0" /><path d="M54 40V22h20v18M54 31h20" /></svg>
+            <span>Sandbags hold the water back</span>
+          </li>
+        </ol>
+        <div class="title-actions">
+          <button id="start" class="primary loading" type="button" disabled style="--p: 0">Loading the sketch AI…</button>
+          <button id="practice" class="ghost" type="button">Practice first (1 min)</button>
+        </div>
+        <p id="ai-status" class="ai-status">The AI downloads once (4 MB), then works offline.</p>
+        <h2 class="wards-head">Three wards, three storms</h2>
+        <ul id="wards" class="wards"></ul>
       </div>
     </main>
 
@@ -90,7 +121,9 @@
       <div class="result-card">
         <h1 id="result-title"></h1>
         <p id="result-sub" class="lede"></p>
+        <p id="result-stars" class="stars"></p>
         <div class="result-stats" id="result-stats"></div>
+        <ul id="result-families" class="families"></ul>
         <figure class="chart">
           <figcaption>Average water at the homes and hospital (m)</figcaption>
           <div class="chart-wrap"><svg id="chart" role="img"></svg><div id="chart-tip" class="chart-tip" hidden></div></div>
