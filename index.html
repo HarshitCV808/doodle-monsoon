@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <canvas id="scene" aria-label="3D map of the ward. Click or drag here to place what you drew."></canvas>
+    <canvas id="scene" tabindex="0" aria-label="3D map of the ward. Click or drag here to place what you drew, or use the arrow keys and Enter."></canvas>
 
     <div id="hud" hidden>
       <header class="status">
@@ -22,7 +22,7 @@
             <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="2" width="6" height="16" rx="1"/><rect x="2" y="7" width="16" height="6" rx="1"/></svg>
             <div>
               <span class="meter-label">Hospital water</span>
-              <div class="bar"><span id="hospital-bar"></span></div>
+              <div class="bar" id="hospital-progress" role="progressbar" aria-label="Water inside the hospital" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="hospital-bar"></span></div>
             </div>
           </div>
           <div class="meter" id="people-meter">
@@ -44,7 +44,7 @@
         <div class="pad-foot">
           <div class="ink" title="Ink refills over time">
             <span class="ink-label">Ink</span>
-            <div class="bar"><span id="ink-bar"></span></div>
+            <div class="bar" id="ink-progress" role="progressbar" aria-label="Ink" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="ink-bar"></span></div>
           </div>
           <button id="clear" class="ghost" type="button">Clear</button>
         </div>

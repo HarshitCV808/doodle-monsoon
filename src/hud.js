@@ -100,12 +100,14 @@ export function showBenchmark(res) {
 
 export function showStatus(g) {
   $('clock-bar').style.transform = `scaleX(${Math.max(0, 1 - g.sim.time / g.level.duration)})`;
-  $('hospital-bar').style.width = `${g.hospital}%`;
+  $('hospital-bar').style.transform = `scaleX(${g.hospital / 100})`;
   $('hospital-meter').classList.toggle('danger', g.hospital > 50);
   const safe = g.groups.filter((f) => f.state === 'home' || f.state === 'safe').reduce((s, f) => s + f.n, 0);
   const total = g.groups.reduce((s, f) => s + f.n, 0);
   $('people-count').textContent = `${safe} of ${total}`;
-  $('ink-bar').style.width = `${g.ink}%`;
+  $('ink-bar').style.transform = `scaleX(${g.ink / 100})`;
+  $('hospital-progress').setAttribute('aria-valuenow', Math.round(g.hospital));
+  $('ink-progress').setAttribute('aria-valuenow', Math.round(g.ink));
 }
 
 let toastTimer, dirTimer;

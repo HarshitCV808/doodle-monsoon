@@ -151,6 +151,33 @@ scene.addEventListener('pointerup', (e) => {
   place(a, isLine ? b : null, e);
 });
 
+// keyboard placement: arrows move the ring (starting at the hospital), Enter places; lines take two Enters
+let kbAt = null, kbFrom = null;
+scene.addEventListener('keydown', (e) => {
+  if (mode !== 'play' || !choice) return;
+  const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (!d && e.key !== 'Enter' && e.key !== ' ') return;
+  e.preventDefault();
+  kbAt ||= { x: g.level.hospital.x, z: g.level.hospital.z };
+  if (d) {
+    kbAt = { x: Math.min(62, Math.max(1, kbAt.x + d[0])), z: Math.min(62, Math.max(1, kbAt.z + d[1])) };
+  } else {
+    if (g.ink < inkCost(choice.key)) return hud.toast('Not enough ink yet. It refills every second.');
+    const p = { ...kbAt, y: groundAt(g.sim, kbAt.x, kbAt.z) };
+    const isLine = choice.key !== 'decoy' && DRAWABLES[choice.key].shape === 'line';
+    if (isLine && !kbFrom) return (kbFrom = p, hud.toast('Now move to where the line ends and press Enter.'));
+    const at = toScreen(world, p.x, p.y, p.z);
+    place(isLine ? kbFrom : p, isLine ? p : null, { clientX: at.x, clientY: at.y });
+    kbFrom = null;
+    ghostLine.visible = false;
+    return;
+  }
+  const y = groundAt(g.sim, kbAt.x, kbAt.z);
+  ghost.visible = true;
+  ghost.position.set(kbAt.x, y + 0.15, kbAt.z);
+  if (kbFrom) drawGhostLine(kbFrom, { ...kbAt, y });
+});
+
 function drawGhostLine(a, b) {
   if (!choice || choice.key === 'decoy' || DRAWABLES[choice.key].shape !== 'line') return;
   const pts = lineCells(a, b).map((c) => new THREE.Vector3(c.x, groundAt(g.sim, c.x, c.z) + 0.3, c.z));
@@ -166,6 +193,7 @@ function place(a, b, e) {
   flyInk(e.clientX, e.clientY, mesh);
   pad.clear();
   choice = null;
+  kbFrom = null;
   ghost.visible = false;
   scene.classList.remove('placing');
   tutorialStep('placed');
@@ -281,6 +309,7 @@ function begin(i) {
 
 function play(i) {
   mode = 'play';
+  kbAt = kbFrom = null;
   $('title').hidden = $('result').hidden = true;
   $('hud').hidden = false;
   world.resize();
@@ -347,10 +376,16 @@ for (const ev of ['pointerdown', 'keydown', 'pointermove']) addEventListener(ev,
 
 // ---- loop -----------------------------------------------------------------------------------
 
-let last = performance.now();
+let last = performance.now(), slow = 0;
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  // integrated GPUs: if we stay under ~40 fps for 3 s, render at 1x pixel ratio
+  slow = dt > 1 / 40 ? slow + dt : Math.max(0, slow - dt);
+  if (slow > 3 && world.renderer.getPixelRatio() > 1) {
+    world.renderer.setPixelRatio(1);
+    world.resize();
+  }
   idle += dt;
   if (mode === 'title' && g.over) begin(0), (g.events = {});
   update(g, dt);
@@ -400,4 +435,4 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 }
 
 // dev-only handle for playtests and trailer capture (stripped from production builds)
-if (import.meta.env.DEV) window.__dm = { get g() { return g; }, build: (...a) => build(g, ...a), play, update: (dt) => update(g, dt) };
+if (import.meta.env.DEV) window.__dm = { world, get g() { return g; }, build: (...a) => build(g, ...a), play, update: (dt) => update(g, dt) };

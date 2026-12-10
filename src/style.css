@@ -26,6 +26,8 @@
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--slate); color: var(--hud-text); font: 16px/1.45 var(--ui); }
 button { font: inherit; cursor: pointer; }
 :focus-visible { outline: 3px solid var(--auto); outline-offset: 2px; }
+/* on paper the yellow ring is only 1.5:1, so paper surfaces use ink */
+#notebook :focus-visible, .result-card :focus-visible, .coach :focus-visible, #guesses li button:focus-visible { outline-color: var(--ink); }
 [hidden] { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
@@ -64,7 +66,7 @@ button { font: inherit; cursor: pointer; }
 .meter-label { display: block; font-size: 0.8rem; opacity: 0.85; }
 .meter .bar { width: 140px; }
 .bar { height: 10px; border-radius: 5px; background: rgba(243, 246, 242, 0.22); overflow: hidden; }
-.bar span { display: block; height: 100%; width: 0; background: var(--hud-text); transition: width 200ms linear; }
+.bar span { display: block; height: 100%; width: 100%; background: var(--hud-text); transform: scaleX(0); transform-origin: left; transition: transform 200ms linear; }
 #hospital-bar { background: var(--auto); }
 #hospital-meter.danger #hospital-bar { background: #ff6b74; }
 #hospital-meter.danger .meter-label::after { content: ' – rising'; font-weight: 700; }
@@ -100,7 +102,7 @@ button { font: inherit; cursor: pointer; }
 #guesses li button {
   all: unset; cursor: pointer; display: grid; grid-template-columns: 1fr; gap: 2px; border-radius: 3px; padding: 1px 4px;
 }
-#guesses li button:focus-visible { outline: 3px solid var(--auto); }
+#guesses li button:focus-visible { outline: 3px solid var(--ink); }
 #guesses li.picked button { background: rgba(242, 194, 48, 0.5); }
 #guesses .what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #guesses .what b { font-weight: 700; color: var(--ink); }
