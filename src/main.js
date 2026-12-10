@@ -819,7 +819,8 @@ let last = performance.now(), slow = 0;
 const TAG_CLASS = { home: '', stranded: 'trapped', rising: 'trapped', safe: 'safe', roof: 'safe' };
 const place3 = (el, x, y, z) => {
   const p = toScreen(world, x, y, z);
-  el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`;
+  const half = (el.half ||= el.offsetWidth / 2 + 6); // measured once per text (hud.tag resets it), not every frame
+  el.style.transform = `translate(${Math.min(innerWidth - half, Math.max(half, p.x))}px, ${p.y}px) translate(-50%, -100%)`; // never off the screen edge
 };
 let goalText = '';
 function frame(now) {
@@ -853,7 +854,7 @@ function frame(now) {
     }
     // the ward's job, on the map and in the goal line
     const s = g.level.substation;
-    if (s) place3(hud.tag('sub', g.powerCut ? 'Substation: flooded' : 'Power substation', g.powerCut ? 'caught' : ''), s.x, groundAt(g.sim, s.x, s.z) + 2.4, s.z);
+    if (s) place3(hud.tag('sub', g.powerCut ? 'Substation flooded' : 'Substation', g.powerCut ? 'caught' : ''), s.x + 1, groundAt(g.sim, s.x, s.z) + 0.3, s.z + 3); // below the yard, clear of the family tags above
     for (const t of g.towers) place3(hud.tag(t.name, t.done ? `${t.name}: medicine in` : `${t.name}: needs medicine`, t.done ? 'safe' : 'trapped'), t.x, groundAt(g.sim, t.x, t.z) + 8.6, t.z);
     if (g.sim.clog) {
       const c = g.sim.clog;
@@ -870,6 +871,7 @@ function frame(now) {
     c.grp.position.x += (c.w.x - c.grp.position.x) * (1 - Math.exp(-dt * 4)); // eases in to a stop
     c.grp.visible = c.life > 0;
   }
+  if (mode === 'play' && !g.paused && !reduceMotion && Math.random() < dt / 14) world.flash = 0.5; // distant lightning, about every 14 s
   render(world, dt, mode === 'title' ? 0.7 : g.paused ? 0.25 : Math.min(1, g.sim.rain / 0.004));
   hud.tickPerf(dt);
   requestAnimationFrame(frame);

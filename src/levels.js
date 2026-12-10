@@ -68,6 +68,7 @@ const WARDS = [
     twists: [{ at: 40, who: 'Flash flood', text: 'The main roads have turned into rivers.', bursts: [{ x: 32, z: 8, r: 6, rate: 0.04, len: 10 }, { x: 56, z: 32, r: 6, rate: 0.04, len: 10 }] }],
     shape: (x, z) => 2.8 + 0.5 * gauss(x, z, 8, 8, 14) + 0.4 * gauss(x, z, 56, 56, 14) - 1.6 * gauss(x, z, 32, 32, 6),
     roads: [{ seg: [0, 32, 63, 32], w: 2, depth: 0.35 }, { seg: [32, 0, 32, 63], w: 2, depth: 0.35 }],
+    keepClear: [[0, 17, 63, 21]], // under the metro viaduct (scenery.js)
     canals: [{ seg: [40, 40, 63, 52], w: 1, depth: 1.2 }],
     outlets: [{ x: 63, z: 52, r: 2.5, rate: 0.7 }],
     hospital: { x: 22, z: 42, w: 7, d: 6 },

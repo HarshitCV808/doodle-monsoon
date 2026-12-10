@@ -1,6 +1,7 @@
 // Three.js scene: terrain, water surface, buildings, people, rain. Built from simple shapes only.
 import * as THREE from 'three';
 import { N, idx } from './sim.js';
+import { decorate, cityExtras } from './scenery.js';
 
 export const WATER_RAMP = ['#86cbe8', '#4a9fd6', '#2467b0', '#0d2f63']; // one hue, falling lightness: readable for every colour-vision type
 
@@ -24,8 +25,8 @@ export function createWorld(canvas) {
   camera.lookAt(target);
 
   const hemi = new THREE.HemisphereLight('#cfe2ee', '#3d4a3a', 1.6);
-  const sun = new THREE.DirectionalLight('#e8f0ff', 1.3);
-  sun.position.set(-30, 60, 20);
+  const sun = new THREE.DirectionalLight('#ffd9b0', 1.3); // a warm, low evening sun under the clouds
+  sun.position.set(-50, 40, 10);
   scene.add(hemi, sun);
 
   const world = { renderer, scene, camera, target, hemi, sun, level: null, layer: new THREE.Group(), time: 0, flash: 0 };
@@ -54,7 +55,7 @@ export function createWorld(canvas) {
 
 export function buildLevel(world, level, sim) {
   // free the old ward's GPU buffers (shared parts like the bus just re-upload on next use)
-  world.layer.traverse((o) => o.geometry?.dispose());
+  world.layer.traverse((o) => (o.geometry?.dispose(), o.isInstancedMesh && o.dispose()));
   world.layer.clear();
   world.level = level;
   world.objects = [];
@@ -108,7 +109,10 @@ export function buildLevel(world, level, sim) {
   for (const t of level.towers || []) world.layer.add(at(makeTower(), t, sim));
 
   // filler city on dry, unused ground
-  if (!level.practice) scatterCity(world, level, sim); // the practice valley stays bare so the lesson reads clearly
+  if (!level.practice) {
+    scatterCity(world, level, sim); // the practice valley stays bare so the lesson reads clearly
+    decorate(world, level, sim);
+  }
 }
 
 export function groundAt(sim, x, z) {
@@ -128,7 +132,9 @@ function scatterCity(world, level, sim) {
     Math.hypot(x - level.hospital.x, z - level.hospital.z) < 7 ||
     level.houses.some((h) => Math.hypot(x - h.x, z - h.z) < 6.5) ||
     [level.substation, ...(level.towers || [])].some((s) => s && Math.hypot(x - s.x, z - s.z) < 5) ||
+    (level.keepClear || []).some(([x0, z0, x1, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1) ||
     x < 2 || z < 2 || x > N - 3 || z > N - 3;
+  const palms = [], roofs = [];
   let seed = level.id.length * 977;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const box = new THREE.BoxGeometry(1, 1, 1);
@@ -141,7 +147,8 @@ function scatterCity(world, level, sim) {
     const x = 2 + rnd() * (N - 5), z = 2 + rnd() * (N - 5);
     if (taken(Math.round(x), Math.round(z))) continue;
     const y = groundAt(sim, x, z);
-    if (rnd() < 0.45) {
+    if (rnd() < 0.15) palms.push({ x, y, z, ry: rnd() * 6, sy: 0.8 + rnd() * 0.5 }); // coconut palms
+    else if (rnd() < 0.4) {
       const t = new THREE.Mesh(treeGeo, treeMat);
       t.position.set(x, y, z);
       t.scale.setScalar(0.7 + rnd() * 0.6);
@@ -151,8 +158,10 @@ function scatterCity(world, level, sim) {
       b.position.set(x, y - 0.2, z);
       b.scale.set(1.6 + rnd() * 1.4, 1.2 + rnd() * 3.5, 1.6 + rnd() * 1.4);
       world.layer.add(b);
+      if (rnd() < 0.7) roofs.push({ x: x + b.scale.x * 0.2, y: y - 0.2 + b.scale.y, z: z - b.scale.z * 0.2 }); // the black Sintex tank on every roof
     }
   }
+  cityExtras(world.layer, palms, roofs);
 }
 
 const at = (m, p, sim) => (m.position.set(p.x, groundAt(sim, p.x, p.z), p.z), m);
