@@ -1,7 +1,7 @@
 import { createWorld, render, syncWater, pick, toScreen, groundAt, THREE } from './world.js';
 import { LEVELS, PRACTICE, ENDLESS } from './levels.js';
 import { idx } from './sim.js';
-import { startLevel, update, build, inkCost, lineCells, jobStatus, clearFoam, COMBOS } from './game.js';
+import { startLevel, update, build, inkCost, lineCells, jobStatus, clearFoam, COMBOS, INK } from './game.js';
 import { createPad } from './pad.js';
 import { rasterize } from './raster.js';
 import { ai, initAI, classify, benchmark } from './ai.js';
@@ -279,7 +279,8 @@ scene.addEventListener('pointermove', (e) => {
 scene.addEventListener('pointerdown', (e) => {
   if (mode !== 'play' || e.button > 0) return;
   const p = pick(world, e.clientX, e.clientY);
-  if (!p || (g.sim.clog && clearFoam(g, p)) || !choice) return; // clicking the foam clears the drain, whatever tool is picked
+  if (!p || (g.sim.clog && clearFoam(g, p))) return; // clicking the foam clears the drain, whatever tool is picked
+  if (!choice) return hud.toast(noToolHint()); // never a silent click
   if (g.ink < inkCost(choice.key)) return hud.toast('Not enough ink yet. It refills every second.');
   scene.setPointerCapture(e.pointerId);
   dragFrom = p;
@@ -403,7 +404,8 @@ function coach(html, spot, go, alt) {
 }
 
 const clearSpot = () => document.querySelectorAll('.spotlight').forEach((e) => e.classList.remove('spotlight'));
-const POST = [new THREE.CylinderGeometry(0.25, 0.25, 2.4, 8), new THREE.MeshBasicMaterial({ color: '#f2c230' })];
+// tall, and drawn over the water, so a post standing in a pool still shows
+const POST = [new THREE.CylinderGeometry(0.4, 0.4, 5, 8), new THREE.MeshBasicMaterial({ color: '#f2c230', depthTest: false, transparent: true })];
 
 function startTutorial() {
   tutorial = { step: 'draw' };
@@ -414,11 +416,20 @@ function startTutorial() {
   posts = new THREE.Group();
   for (const p of [g.level.guide.from, g.level.guide.to]) {
     const m = new THREE.Mesh(...POST);
-    m.position.set(p.x, groundAt(g.sim, p.x, p.z) + 1.2, p.z);
+    m.renderOrder = 4;
+    m.position.set(p.x, groundAt(g.sim, p.x, p.z) + 2.5, p.z);
     posts.add(m);
   }
   world.layer.add(posts);
   coach('Rain is about to pour down this valley onto <b>the Lees</b>. Draw a <b>fence</b> on the notebook: two long lines across and a few posts. (About 2 minutes: wall, drain, ladder, boat.)', 'pad');
+}
+
+// what to tell someone who clicks the map with nothing to build
+function noToolHint() {
+  const want = tutorialWants();
+  if (want === 'none') return 'Watch the water for a moment. The next step tells you what to draw.';
+  if (want) return `${DRAWABLES[want].hint} on the notebook first, then click the map.`; // 'Draw a fence': what to draw, not what it becomes
+  return 'Draw something on the notebook first. When the AI names it, click the map to build it.';
 }
 
 // which tool the current tutorial step allows ('none' while you watch); null outside the tutorial and in free play
@@ -455,7 +466,8 @@ function tutorialStep(what, c) {
       t.step = 'drain';
       g.paused = true;
       showPosts(g.level.drainGuide);
-      coach('Your wall held and <b>the Lees</b> stay dry. But the water is piling up behind it. Give it somewhere to go: draw a <b>river</b> (one long wavy line) to dig a <b>storm drain</b>.', 'pad');
+      const lees = g.groups[0].house, held = g.sim.water[idx(Math.round(lees.x), Math.round(lees.z))] < 0.15;
+      coach(`${held ? 'Your wall held and <b>the Lees</b> stay dry.' : 'Some water got round your wall: in a real ward, build it right across the water\'s path, between the posts.'} The water is piling up behind it. Give it somewhere to go: draw a <b>river</b> (one long wavy line) to dig a <b>storm drain</b>.`, 'pad');
     });
   } else if (what === 'placed' && t.step === 'drain' && c.key === 'drain') {
     t.step = 'watch2';
@@ -487,7 +499,7 @@ function tutorialStep(what, c) {
 function showPosts(guide) {
   posts.children.forEach((m, k) => {
     const p = k ? guide.to : guide.from;
-    m.position.set(p.x, groundAt(g.sim, p.x, p.z) + 1.2, p.z);
+    m.position.set(p.x, groundAt(g.sim, p.x, p.z) + 2.5, p.z);
   });
   posts.visible = true;
 }
@@ -499,7 +511,7 @@ function burst(b) {
 }
 
 function stopTutorial() {
-  clearTimeout(tutorial?.timer);
+  clearTimeout(tutorial?.timer); // also stops free play's interval (timeouts and intervals share ids)
   tutorial = null;
   $('coach').hidden = true;
   clearSpot();
@@ -515,7 +527,14 @@ function freePlay() {
   g.events = { ...events, over: practiceOver }; // families report as in a real ward
   g.paused = false;
   burst(g.level.flood);
-  hud.toast(`Free practice: every tool works here. ${EXTRA_TOOLS.map((k) => `<b>${DRAWABLES[k].name}</b>: ${DRAWABLES[k].hint.toLowerCase()}`).join('. ')}. Press Esc when you're done.`, 9000);
+  // a cloudburst every 20 s, taking turns over the valley and the hollow, so every tool has water to work on
+  let n = 0;
+  tutorial.timer = setInterval(() => !paused && !g.over && burst(++n % 2 ? g.level.hollow : g.level.flood), 20000);
+  coach(
+    `<b>Free practice.</b> Every tool works here, and a cloudburst arrives every 20 seconds.</p><ul class="coach-tools">${EXTRA_TOOLS.map((k) => `<li><b>${DRAWABLES[k].name}</b> (${DRAWABLES[k].hint.toLowerCase()}): ${DRAWABLES[k].does}</li>`).join('')}</ul><p>Press Esc when you're done.`,
+    null,
+    { label: 'Got it', run: () => (($('coach').hidden = true), clearSpot()) },
+  );
 }
 
 // the practice ward has no result screen; when its clock runs out, say so and offer the way on
@@ -605,6 +624,7 @@ function makeCloud(w) {
 
 function begin(i) {
   levelIndex = i;
+  hud.hideMessages(); // nothing carries over from the last ward or the title
   for (const c of clouds.splice(0)) {
     world.scene.remove(c.grp);
     c.grp.children.at(-1).geometry.dispose(); // the ring is the only per-cloud geometry
@@ -961,6 +981,9 @@ let goalText = '';
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  // while the loading page covers the screen, don't draw the hidden city: the download and AI setup get the whole machine.
+  // Drawing starts again once the AI is ready, so shaders compile while the boat is docked, before the page turns.
+  if ($('boot') && !$('boot').classList.contains('ready')) return requestAnimationFrame(frame);
   // integrated GPUs: if we stay under ~40 fps for 3 s, render at 1x pixel ratio
   if (mode === 'play' && !document.hidden) slow = dt > 1 / 40 ? slow + dt : Math.max(0, slow - dt);
   if (slow > 3 && world.renderer.getPixelRatio() > 1) {
@@ -1014,6 +1037,7 @@ function frame(now) {
     sfx.thunder(0.45, 0.5 + Math.random()); // its thunder arrives a moment later
   }
   setRain(mode === 'title' ? 0.5 : g.paused || paused ? 0.2 : Math.min(1, g.sim.rain / 0.006));
+  if (tutorial && g.paused && !paused) g.ink = Math.min(INK.max, g.ink + INK.regen * dt); // the tutorial stops the clock, not the ink
   render(world, dt, mode === 'title' ? 0.7 : g.paused ? 0.25 : Math.min(1, g.sim.rain / 0.004));
   hud.tickPerf(dt);
   requestAnimationFrame(frame);
