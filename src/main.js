@@ -786,6 +786,7 @@ function tickCountdown(dt) {
 
 function showResult(r) {
   mode = 'result';
+  $('hud').hidden = true; // the notebook and meters don't belong behind the results (they peek out under the card on phones)
   countdown = 0;
   showCount('');
   hud.hideMessages();
@@ -871,9 +872,13 @@ $('retry').onclick = () => go(levelIndex);
 
 // ---- moving between screens: a notebook page falls over the screen, names the next one, and turns away ----
 let turning = false;
+let swapped = false, queued = null;
 function turnPage(label, swap) {
-  if (turning) return;
+  // while the page is still coming down, a second click is a double click: ignore it. Once the new screen is up
+  // (the page is turning away), a click on it is real: run it right after this turn ends.
+  if (turning) return void (swapped && (queued = [label, swap]));
   turning = true;
+  swapped = false;
   sfx.page();
   const page = $('page');
   $('page-label').textContent = label;
@@ -884,11 +889,15 @@ function turnPage(label, swap) {
     page.animate(reduceMotion ? frames.map(({ opacity }) => ({ opacity })) : frames, { duration: reduceMotion ? 160 : ms, delay, easing: ease, fill: 'both' });
   anim([{ transform: lifted, opacity: 0.4 }, { transform: flat, opacity: 1 }], 380).finished.then(() => {
     swap();
+    swapped = true;
     return anim([{ transform: flat, opacity: 1 }, { transform: lifted, opacity: 0.4 }], 520, 260).finished;
   }).finally(() => {
     page.hidden = true;
     page.getAnimations().forEach((a) => a.cancel());
     turning = false;
+    const q = queued;
+    queued = null;
+    if (q) turnPage(...q);
   });
 }
 const go = (i) => turnPage(levelAt(i).name, () => play(i));

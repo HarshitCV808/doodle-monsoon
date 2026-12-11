@@ -20,10 +20,9 @@ export function createWorld(canvas) {
   scene.background = sky;
   scene.fog = new THREE.Fog(sky, 70, 150);
 
-  const camera = new THREE.PerspectiveCamera(38, 1, 0.5, 400);
+  const camera = new THREE.PerspectiveCamera(38, 1, 0.5, 600);
   const target = new THREE.Vector3(N / 2, 0, N / 2 + 2);
-  camera.position.set(N / 2 - 6, 58, N / 2 + 62);
-  camera.lookAt(target);
+  const back = new THREE.Vector3(-6, 58, 60); // from the ward's centre to the camera, on a laptop
 
   const hemi = new THREE.HemisphereLight('#cfe2ee', '#3d4a3a', 1.6);
   const sun = new THREE.DirectionalLight('#ffd9b0', 1.3); // a warm, low evening sun under the clouds
@@ -36,15 +35,21 @@ export function createWorld(canvas) {
   scene.add(world.rain);
 
   world.resize = () => {
-    const w = canvas.clientWidth, h = canvas.clientHeight;
+    const w = canvas.clientWidth, h = canvas.clientHeight, upright = w / h < 0.9;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    // keep the whole ward in frame on narrow screens
-    camera.fov = w / h < 1.3 ? 52 : 38;
-    // shift the picture left by half the notebook's width so the ward isn't hidden behind it
-    const pad = document.getElementById('notebook');
-    const shift = pad && !document.getElementById('hud').hidden ? Math.min(w * 0.18, (pad.offsetWidth + 22) / 2) : 0;
-    camera.setViewOffset(w, h, shift, 0, w, h);
+    // narrow screens (an upright phone): step back rather than widen the lens, so the whole ward still fits across
+    const pad = document.getElementById('notebook'), playing = pad && !document.getElementById('hud').hidden;
+    const free = upright && playing ? h - pad.offsetHeight : h; // the notebook sheet covers the bottom of an upright phone
+    const k = Math.min(3.4, Math.max(1, 1.65 / (w / free)));
+    camera.position.copy(back).multiplyScalar(k).add(target);
+    camera.lookAt(target);
+    scene.fog.near = 70 * k;
+    scene.fog.far = 150 * k;
+    // move the ward out from under the notebook: left of it on a laptop, above the sheet on an upright phone
+    const sx = playing && !upright ? Math.min(w * 0.18, (pad.offsetWidth + 22) / 2) : 0;
+    const sy = playing && upright ? pad.offsetHeight / 2 : 0;
+    camera.setViewOffset(w, h, sx, sy, w, h);
     camera.updateProjectionMatrix();
   };
   addEventListener('resize', world.resize);

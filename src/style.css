@@ -256,6 +256,9 @@ button { font: inherit; cursor: pointer; }
 .ward-card .play:disabled { cursor: progress; opacity: 0.6; }
 .ward-card .play.locked { background: transparent; border: 2px dashed var(--muted); color: var(--muted); cursor: default; }
 .ward-nav { display: flex; align-items: center; gap: 12px; color: var(--paper); font-size: 0.9rem; pointer-events: none; }
+/* say 'swipe' on touch screens, 'scroll' with a mouse */
+.touch-only { display: none; }
+@media (pointer: coarse) { .touch-only { display: inline; } .mouse-only { display: none; } }
 .ward-arrow {
   all: unset; pointer-events: auto; cursor: pointer; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%;
   font: 700 2rem/1 var(--hand); color: var(--paper); background: rgba(27, 42, 51, 0.7); border: 1.5px solid rgba(243, 246, 242, 0.45);
@@ -345,6 +348,59 @@ button { font: inherit; cursor: pointer; }
   .toast { max-width: calc(100vw - 260px); min-width: 0; }
   .coach { right: 250px; width: auto; left: 10px; bottom: 150px; }
 }
+/* phones held sideways: a short screen, so a compact notebook and no extras */
+@media (max-height: 520px) and (orientation: landscape) {
+  .status { padding: 8px 12px; gap: 6px; flex-direction: column; align-items: flex-start; right: auto; } /* the notebook takes the right side */
+  .ward h2 { font-size: 1.05rem; margin-bottom: 4px; }
+  .meters { gap: 10px; }
+  .meter .bar { width: 70px; }
+  .meter-label { font-size: 0.75rem; }
+  #goal { font-size: 0.8rem; }
+  #notebook { width: min(300px, 36vw); right: 8px; bottom: 8px; padding: 8px 10px; transform: none; }
+  #notebook .tape, .pad-prompt, #perf { display: none; }
+  .pad-wrap { width: min(100%, calc(100vh - 170px)); margin: 0 auto; }
+  #guesses { min-height: 0; margin-top: 6px; gap: 2px; }
+  #guesses li:nth-child(n + 3) { display: none; } /* the top two guesses are enough here */
+  .build-hint { min-height: 0; font-size: 0.78rem; }
+  .coach { bottom: 8px; right: calc(min(300px, 36vw) + 20px); max-height: calc(100vh - 80px); overflow: auto; }
+  .toast { bottom: 8px; max-width: calc(100vw - min(300px, 36vw) - 40px); min-width: 0; left: calc(50% - min(300px, 36vw) / 2); }
+  .director { top: 56px; }
+  .title-card h1 { font-size: 2.4rem; margin-bottom: 4px; }
+  .ward-card { padding: 8px 12px 8px 24px; }
+  .ward-card svg { width: 80px; }
+}
+
+/* phones held upright: the notebook becomes a sheet along the bottom, pad on the left, guesses on the right */
+@media (max-aspect-ratio: 9 / 10) {
+  #notebook {
+    left: 0; right: 0; bottom: 0; width: auto; transform: none; border-radius: 14px 14px 0 0;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; align-items: start;
+  }
+  #notebook::before, #notebook .tape, .pad-prompt, #perf { display: none; }
+  .pad-wrap { grid-column: 1; grid-row: 1 / span 4; width: min(50vw, 30vh); }
+  .trace-bar, #guesses, .build-hint, .pad-foot { grid-column: 2; margin-left: 0; }
+  .trace-bar { margin-top: 0; }
+  .trace-bar::before { display: none; }
+  #guesses { min-height: 0; margin-top: 6px; }
+  #guesses li { font-size: 0.95rem; }
+  .build-hint { min-height: 0; font-size: 0.8rem; }
+  .status { padding: 10px 12px; gap: 10px; flex-wrap: wrap; }
+  .ward h2 { font-size: 1.05rem; }
+  #goal { font-size: 0.8rem; }
+  .clock { width: 120px; }
+  .meters { flex-direction: row; gap: 12px; }
+  .meter .bar { width: 70px; }
+  .meter-label { font-size: 0.75rem; }
+  .coach { left: 10px; right: 10px; top: 96px; bottom: auto; width: auto; max-height: 38vh; overflow: auto; }
+  .coach p { font-size: 1.02rem; }
+  .toast { bottom: auto; top: 96px; min-width: 0; max-width: calc(100vw - 24px); }
+  .director { top: auto; bottom: calc(min(50vw, 30vh) + 36px); max-width: calc(100vw - 24px); } /* just above the notebook sheet, clear of the toast */
+  .title-card h1 { font-size: clamp(2.2rem, 11vw, 3rem); }
+  .tagline { font-size: 1.05rem; }
+  .ward-card { width: calc(100vw - 24px); grid-template-columns: 1fr; padding: 10px 14px 12px 26px; }
+  .ward-card svg { display: none; } /* the cloud is the picture here */
+}
+
 @media (prefers-reduced-motion: reduce) {
   /* gentler, not zero: fades stay, movement goes */
   *, *::before, *::after { transition-property: opacity, background-color, color !important; animation-duration: 0.01ms !important; }
