@@ -8,6 +8,10 @@ import { ai, initAI, classify, benchmark } from './ai.js';
 import { DRAWABLES, interpret, SURE } from './drawables.js';
 import * as hud from './hud.js';
 import { unlock, setRain, sfx, setMuted, isMuted, onMuteChange } from './audio.js';
+import Swiper from 'swiper';
+import { EffectCoverflow, Navigation } from 'swiper/modules';
+import 'swiper/css';
+import 'swiper/css/effect-coverflow';
 
 const { $ } = hud;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -80,10 +84,9 @@ function introTitle() {
   at(card.querySelector('.lede'), [{ opacity: 0 }, { opacity: 1 }], 300, 1050);
   at(card.querySelector('.title-actions'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 300, 1150);
   // the pages rise onto the shelf, the middle one first
-  [...card.querySelectorAll('.wards li')]
-    .map((li, k) => [li, Math.abs(k - heading)])
-    .sort((a, b) => a[1] - b[1])
-    .forEach(([li], k) => at(li, [{ opacity: 0, transform: 'translateY(40px)' }, { opacity: 1, transform: 'none' }], 450, 700 + k * 70));
+  [...card.querySelectorAll('#wards .page')]
+    .sort((a, b) => Math.abs(a.dataset.k - titleFirst) - Math.abs(b.dataset.k - titleFirst))
+    .forEach((page, k) => at(page, [{ opacity: 0, transform: 'translateY(40px)' }, { opacity: 1, transform: 'none' }], 450, 700 + k * 70));
 }
 
 // the loading page turns over like a notebook page, revealing the title
@@ -841,14 +844,21 @@ const DOODLES = {
   bellandur: '<path d="M40 64V14h26v50M78 64V24h24v40M114 64V30h22v34"/><path d="M48 24h10M48 36h10M86 34h8M120 40h10"/><path class="water" d="M20 68c14-5 24 5 38 0s24 5 38 0 24 5 38 0 24 5 30 0"/><circle class="water" cx="160" cy="58" r="5"/>',
   endless: '<path d="M54 40c-14 0-14-20 2-18 4-14 26-14 30 0 14-6 26 6 18 18z"/><path class="water" d="M62 50l-6 14M80 50l-6 14M98 50l-6 14M116 50l-6 14M134 44l-6 14"/>',
 };
+let shelf = null, titleFirst = 0;
 function renderTitle() {
+  shelf?.destroy(true, true);
   const endlessOpen = store.get(`dm-stars-${LEVELS.at(-1).id}`) != null;
   const best = +store.get('dm-best-endless') || 0;
   const pages = [[-1, PRACTICE], ...LEVELS.map((lv, i) => [i, lv]), [LEVELS.length, ENDLESS]];
+  // the pages appear twice: Swiper's loop needs more slides than fit on screen. The copy is hidden from screen readers and Tab.
   $('wards').replaceChildren(
-    ...pages.map(([i, lv], k) => {
+    ...[...pages, ...pages].map(([i, lv], n) => {
+      const k = n % pages.length, copy = n >= pages.length;
       const li = document.createElement('li');
+      li.className = 'swiper-slide';
       const b = document.createElement('button');
+      b.dataset.k = k;
+      if (copy) b.setAttribute('aria-hidden', 'true'), (b.tabIndex = -1);
       const locked = lv.endless && !endlessOpen;
       b.type = 'button';
       b.className = `page${locked ? ' locked' : ''}`;
@@ -864,71 +874,39 @@ function renderTitle() {
         <b>${i < 0 ? 'Practice ward' : lv.name}</b><span class="ward-goal">${locked ? 'Finish Ward 3 to unlock the storm that never stops.' : goal}</span>
         <span class="ward-foot"><span class="${i >= 0 && !lv.endless ? 'ward-stars' : 'ward-note'}">${foot}</span><span class="play">${locked ? 'Locked' : 'Play'}</span></span>`;
       // a page off to the side comes to the middle first; the middle page plays
-      b.onclick = () => (!b.classList.contains('center') ? shelfTo(k) : locked ? null : i >= 0 && !store.get('dm-practised') ? askPractice(i) : go(i));
-      b.onfocus = () => requestAnimationFrame(() => shelfTo(k)); // after the browser's own scroll-to-focus, which would cancel ours
+      b.onclick = () => (shelf.realIndex % pages.length !== k ? shelf.slideToLoop(n) : locked ? null : i >= 0 && !store.get('dm-practised') ? askPractice(i) : go(i));
+      b.onfocus = () => shelf?.realIndex % pages.length !== k && shelf.slideToLoop(n);
       li.append(b);
       return li;
     }),
   );
-  $('shelf-dots').replaceChildren(
-    ...pages.map(([i, lv], k) => {
-      const d = document.createElement('button');
-      d.type = 'button';
-      d.setAttribute('aria-label', i < 0 ? 'Practice' : lv.endless ? 'Endless' : `Ward ${i + 1}`);
-      d.onclick = () => shelfTo(k);
-      return d;
-    }),
-  );
+  const dots = pages.map(([i, lv], k) => {
+    const d = document.createElement('button');
+    d.type = 'button';
+    d.setAttribute('aria-label', i < 0 ? 'Practice' : lv.endless ? 'Endless' : `Ward ${i + 1}`);
+    d.onclick = () => shelf.slideToLoop(k);
+    return d;
+  });
+  $('shelf-dots').replaceChildren(...dots);
+  const syncDots = (sw) => dots.forEach((d, k) => d.setAttribute('aria-current', String(k === sw.realIndex % pages.length))); // sw: Swiper fires this while still being built
   // open on the page a player most likely wants: practice first time, then the first ward without 3 stars
-  const first = !store.get('dm-practised') ? 0 : 1 + Math.max(0, LEVELS.findIndex((lv) => (+store.get(`dm-stars-${lv.id}`) || 0) < 3));
-  heading = first; // the intro stagger starts from this page
-  requestAnimationFrame(() => shelfTo(first, true));
+  titleFirst = !store.get('dm-practised') ? 0 : 1 + Math.max(0, LEVELS.findIndex((lv) => (+store.get(`dm-stars-${lv.id}`) || 0) < 3));
+  // a ring of pages that never ends (Swiper coverflow with loop); the middle page faces you
+  shelf = new Swiper('#shelf-swiper', {
+    modules: [EffectCoverflow, Navigation],
+    effect: 'coverflow', coverflowEffect: { rotate: 30, stretch: -40, depth: 320, modifier: 1.2, slideShadows: true },
+    loop: true, centeredSlides: true, slidesPerView: 'auto', initialSlide: titleFirst, grabCursor: true,
+    speed: reduceMotion ? 0 : 450, observer: true, observeParents: true, // re-measures when the title screen is shown again
+    navigation: { prevEl: '#shelf-prev', nextEl: '#shelf-next' },
+    on: { init: syncDots, realIndexChange: syncDots },
+  });
 }
 
-// the curved shelf: each page turns away and shrinks by its distance from the middle, every scroll frame
-const shelf = $('wards');
-let shelfAt = 0, warpQueued = false, heading = 0, headingSince = 0;
-const shelfNow = () => (performance.now() - headingSince < 700 ? heading : shelfAt); // where a quick second press should count from
-function warpShelf() {
-  warpQueued = false;
-  const items = [...shelf.children], mid = shelf.scrollLeft + shelf.clientWidth / 2;
-  if (!items.length || !shelf.clientWidth) return;
-  let best = Infinity;
-  // read every position first, then write: a read after a write would force a layout per page
-  const ds = items.map((li) => Math.max(-2.5, Math.min(2.5, (li.offsetLeft + li.offsetWidth / 2 - mid) / li.offsetWidth)));
-  items.forEach((li, k) => {
-    const d = ds[k], a = Math.abs(d);
-    const page = li.firstElementChild;
-    // pages wrap round a drum: turned by distance, pushed back into the screen, pulled in to close the gap
-    page.style.transform = `perspective(900px) translateX(${-d * 26}%) translateZ(${-Math.min(a, 2.5) * 150}px) rotateY(${Math.max(-72, Math.min(72, -d * 52))}deg)`;
-    page.style.opacity = String(1 - Math.max(0, a - 1.4) * 0.7);
-    page.classList.toggle('center', a < 0.5);
-    li.style.zIndex = String(10 - Math.round(a * 3));
-    if (a < best) (best = a), (shelfAt = k);
-  });
-  [...$('shelf-dots').children].forEach((d, k) => d.setAttribute('aria-current', String(k === shelfAt)));
-  $('shelf-prev').disabled = shelfAt === 0;
-  $('shelf-next').disabled = shelfAt === items.length - 1;
-}
-const queueWarp = () => warpQueued || ((warpQueued = true), requestAnimationFrame(warpShelf));
-function shelfTo(k, instant) {
-  heading = Math.max(0, Math.min(shelf.children.length - 1, k));
-  headingSince = performance.now();
-  const li = shelf.children[heading];
-  if (!li) return;
-  shelf.scrollTo({ left: li.offsetLeft + li.offsetWidth / 2 - shelf.clientWidth / 2, behavior: instant ? 'instant' : undefined });
-  queueWarp();
-}
-shelf.addEventListener('scroll', queueWarp, { passive: true });
-addEventListener('resize', () => mode === 'title' && shelfTo(shelfAt, true));
-$('shelf-prev').onclick = () => shelfTo(shelfNow() - 1);
-$('shelf-next').onclick = () => shelfTo(shelfNow() + 1);
+// arrow keys turn the ring while the title is up (Swiper's own keyboard module would also fire while the title is hidden)
 addEventListener('keydown', (e) => {
-  if (mode !== 'title' || !$('ask').hidden || turning || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+  if (mode !== 'title' || !$('ask').hidden || turning || !shelf || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
   e.preventDefault();
-  const k = Math.max(0, Math.min(shelf.children.length - 1, shelfNow() + (e.key === 'ArrowLeft' ? -1 : 1)));
-  shelf.children[k]?.firstElementChild.focus({ preventScroll: true });
-  shelfTo(k);
+  e.key === 'ArrowLeft' ? shelf.slidePrev() : shelf.slideNext();
 });
 
 // first time someone starts a ward without the practice: ask, once

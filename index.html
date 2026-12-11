@@ -19,41 +19,37 @@
       #boot h1 { font: 700 clamp(2.6rem, 7vw, 4.6rem)/1 Kalam, 'Segoe Print', cursive; margin: 0 0 4px; color: #1f3fae; }
       #boot .sub { margin: 0 0 18px; font: 700 1.2rem Kalam, 'Segoe Print', cursive; color: #5a6b68; }
       #boot svg { display: block; width: 100%; height: auto; overflow: visible; }
-      #boot .ink path, #boot .ink circle { fill: none; stroke: #1f3fae; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round;
-        stroke-dasharray: 1 1; stroke-dashoffset: calc(1 - clamp(0, var(--p) * var(--n) - var(--i), 1)); transition: stroke-dashoffset 300ms linear; }
-      #boot .rain { stroke: #4a9fd6; stroke-width: 2.5; stroke-linecap: round; opacity: 0; transition: opacity 400ms; }
-      #boot.ready .rain { opacity: 1; }
-      #boot .ink .rain path { stroke: #4a9fd6; stroke-dasharray: none; stroke-width: 2.5; }
-      #boot .bar { height: 6px; margin: 18px 0 8px; border-radius: 3px; background: rgba(31, 63, 174, 0.15); overflow: hidden; }
-      #boot .bar span { display: block; height: 100%; background: #1f3fae; transform-origin: left; transform: scaleX(var(--p)); transition: transform 300ms linear; }
+      #boot .ink path { fill: none; stroke: #1f3fae; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+      #boot .ink text { font: 700 16px Kalam, 'Segoe Print', cursive; fill: #1f3fae; }
+      #boot .ink .canal { stroke: #4a9fd6; }
+      #boot .ink .far { opacity: 0.5; }
+      #boot .boat { transform: translateX(calc(40px + var(--p) * 460px)); transition: transform 300ms linear; }
+      #boot .boat path { fill: #eef3ec; }
+      #boot .bob { animation: boot-bob 1.4s ease-in-out infinite; transform-box: fill-box; transform-origin: center bottom; }
+      @keyframes boot-bob { 50% { transform: translateY(-4px) rotate(-3deg); } }
+      #boot .drop { stroke: #4a9fd6; stroke-width: 2.5; stroke-linecap: round; animation: boot-fall 900ms linear infinite; }
+      @keyframes boot-fall { from { transform: translateY(-30px); opacity: 0; } 20% { opacity: 1; } to { transform: translateY(60px); opacity: 0; } }
       #boot-text { margin: 0; font-variant-numeric: tabular-nums; }
       #boot .fact { margin: 18px 0 0; padding: 10px 14px; background: rgba(242, 194, 48, 0.35); border-radius: 4px; font-size: 0.95rem; min-height: 3em; }
       #boot .fact b { color: #1f3fae; }
       #boot button { margin-top: 14px; font: 700 1rem system-ui, sans-serif; padding: 0.6em 1.2em; border-radius: 8px; border: 0; background: #1f3fae; color: #eef3ec; cursor: pointer; }
-      @media (prefers-reduced-motion: reduce) { #boot .ink path, #boot .ink circle, #boot .bar span { transition: none; } }
+      @media (prefers-reduced-motion: reduce) { #boot .boat { transition: none; } #boot .bob, #boot .drop { animation: none; } }
     </style>
   </head>
   <body>
     <div id="boot">
       <div class="card">
         <h1>Doodle Monsoon</h1>
-        <p class="sub">Sketching Bengaluru before the rain…</p>
-        <!-- each stroke draws in turn as the AI downloads: --i is its place in line, --n how many there are -->
-        <svg class="ink" viewBox="0 0 600 170" aria-hidden="true" style="--n: 9">
-          <path pathLength="1" style="--i: 0" d="M8 150 C120 148 300 152 592 149" />
-          <path pathLength="1" style="--i: 1" d="M28 150 V108 L52 88 L76 108 V150 M44 150 V126 H60 V150 M84 150 V116 L104 100 L124 116 V150" />
-          <path pathLength="1" style="--i: 2" d="M140 144 H134 V130 Q138 114 156 114 H176 V144 H170 M152 144 H158 M134 132 H176 M140 144 a6 6 0 1 0 12 0 a6 6 0 1 0 -12 0 M158 144 a6 6 0 1 0 12 0 a6 6 0 1 0 -12 0" />
-          <path pathLength="1" style="--i: 3" d="M196 150 V108 H364 V150 M210 108 V150 M228 108 V150 M246 108 V150 M314 108 V150 M332 108 V150 M350 108 V150 M224 108 V94 H336 V108" />
-          <path pathLength="1" style="--i: 4" d="M258 94 Q280 52 302 94 M280 66 V52 M272 52 H288" />
-          <path pathLength="1" style="--i: 5" d="M398 150 Q404 118 396 90 M396 90 Q376 84 364 98 M396 90 Q416 82 430 92 M396 90 Q390 72 374 68 M396 90 Q406 72 422 70" />
-          <path pathLength="1" style="--i: 6" d="M440 150 V116 M500 150 V116 M560 150 V116 M426 116 H592 M426 106 Q509 98 592 106" />
-          <path pathLength="1" style="--i: 7" d="M470 100 V90 H496 V100 M520 100 V88 H552 V100" />
-          <path pathLength="1" style="--i: 8" d="M20 32 Q60 6 110 24 Q150 4 196 26 Q236 16 250 40 Q200 50 150 42 Q90 52 20 32 Z M380 26 Q420 4 470 22 Q520 10 548 34 Q500 44 450 38 Q410 46 380 26 Z" />
-          <g class="rain">
-            <path d="M70 56 l-8 22 M130 62 l-8 22 M190 58 l-8 22 M420 54 l-8 22 M480 60 l-8 22 M530 56 l-8 22 M100 90 l-8 22 M450 86 l-8 22" />
-          </g>
+        <p class="sub">Sailing to Bengaluru before the rain…</p>
+        <!-- a paper boat sails down a rainy canal; --p (the download, 0 to 1) moves it to the ward -->
+        <svg class="ink" viewBox="0 0 600 180" aria-hidden="true">
+          <line class="drop" x1="60" y1="10" x2="55" y2="26" style="animation-delay: 0ms" /><line class="drop" x1="150" y1="10" x2="145" y2="26" style="animation-delay: 137ms" /><line class="drop" x1="240" y1="10" x2="235" y2="26" style="animation-delay: 274ms" /><line class="drop" x1="330" y1="10" x2="325" y2="26" style="animation-delay: 411ms" /><line class="drop" x1="420" y1="10" x2="415" y2="26" style="animation-delay: 548ms" /><line class="drop" x1="510" y1="10" x2="505" y2="26" style="animation-delay: 685ms" />
+          <path class="canal" d="M10 130 q25 -10 50 0 t50 0 t50 0 t50 0 t50 0 t50 0 t50 0 t50 0 t50 0 t50 0 t50 0" />
+          <path class="canal far" d="M10 150 q25 -8 50 0 t50 0 t50 0 t50 0 t50 0 t50 0 t50 0 t50 0 t50 0 t50 0 t50 0" />
+          <path d="M540 128 V92 L562 74 L584 92 V128 M554 128 V108 H570 V128" />
+          <text x="562" y="62" text-anchor="middle">Ward 1</text>
+          <g class="boat"><g class="bob"><path d="M-28 112 H28 L18 128 H-18 Z M0 112 V82 L22 106 Z" /></g></g>
         </svg>
-        <div class="bar"><span></span></div>
         <p id="boot-text" role="status">Opening the notebook…</p>
         <p class="fact" id="boot-fact"><b>Did you know?</b> Bengaluru's old storm-water canals are called <i>rajakaluves</i>. Many have been built over, so the rain has nowhere to go.</p>
       </div>
@@ -153,7 +149,7 @@
         <h2 class="sr-only" id="wards-head">Pick a page</h2>
         <div class="shelf">
           <button id="shelf-prev" class="shelf-arrow" type="button" aria-label="Previous page">‹</button>
-          <ul id="wards" class="wards" aria-labelledby="wards-head"></ul>
+          <div class="swiper" id="shelf-swiper"><ul id="wards" class="swiper-wrapper" aria-labelledby="wards-head"></ul></div>
           <button id="shelf-next" class="shelf-arrow" type="button" aria-label="Next page">›</button>
         </div>
         <div id="shelf-dots" class="shelf-dots"></div>
