@@ -299,6 +299,19 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
 }
 .demo-caption span { display: block; font: 700 1.25rem/1.25 var(--hand); color: var(--ink); }
 .demo-caption small { display: block; margin-top: 2px; color: var(--muted); }
+.badge { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; border-radius: 999px; background: rgba(31, 63, 174, 0.08); color: var(--ink-text); font-size: 0.9rem; }
+.badge i { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: var(--auto); color: var(--ink); font: 700 1.1rem/1 var(--hand); font-style: normal; }
+.badge b { color: var(--ink); }
+.badge.locked { opacity: 0.55; }
+.badge.locked i { background: transparent; border: 2px dashed var(--muted); color: var(--muted); }
+.badges-new { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
+.badges-new:empty { display: none; }
+.badges-new .badge { animation: star-in 300ms var(--ease-out) var(--d, 0ms) backwards; }
+.badge-shelf { width: min(560px, 92vw); margin: 10px auto 0; padding: 12px 14px; border-radius: 6px; background: var(--paper); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35); text-align: left; }
+.badge-shelf h2 { margin: 0 0 8px; font: 700 1.2rem/1.1 var(--hand); color: var(--ink); }
+.badge-shelf ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px; }
+.badge-shelf .badge { width: 100%; box-sizing: border-box; border-radius: 10px; }
+.badge-shelf small { display: block; color: var(--muted); font-size: 0.78rem; }
 .takeaway { margin: 12px 0; padding: 10px 14px; background: rgba(242, 194, 48, 0.18); border-radius: 6px; }
 .takeaway h2 { margin: 0 0 6px; font: 700 1.25rem/1.1 var(--hand); color: var(--ink); }
 .takeaway ul { margin: 0; padding-left: 1.1em; display: grid; gap: 4px; font-size: 0.92rem; }

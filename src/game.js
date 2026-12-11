@@ -294,7 +294,7 @@ export function build(g, key, a, b, strength, strokes) {
     mesh.position.copy(c);
   }
   world.layer.add(mesh);
-  const self = { key, x: line ? (a.x + b.x) / 2 : a.x, z: line ? (a.z + b.z) / 2 : a.z, mesh, strength, ...extra };
+  const self = { key, x: line ? (a.x + b.x) / 2 : a.x, z: line ? (a.z + b.z) / 2 : a.z, mesh, strength, at: g.sim.time, ...extra }; // at: for the flood replay
   for (const c of COMBOS) {
     const other = c.a === key ? c.b : c.b === key ? c.a : null;
     const mate = other && g.built.find((o) => o.key === other && !o.broken && Math.hypot(o.x - self.x, o.z - self.z) < c.r);

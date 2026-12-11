@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { createSwipe, chooseGuess } from '../src/input.js';
 import { sideOf, habitBias, favouriteSide } from '../src/director.js';
+import { newBadges } from '../src/badges.js';
 
 // a trackpad swipe: a short rise, then coasting that decays; `stop` cuts the coasting (a finger touching again)
 const swipe = (peak, decay, coastFrames = 200) => {
@@ -50,6 +51,18 @@ const steps = (s, ds) => ds.reduce((n, d) => n + Math.abs(s.feed(d)), 0);
   assert.ok(habitBias(h, 'west') > 0 && habitBias(h, 'north') < 0, 'favours your open side, avoids your favourite');
   assert.equal(favouriteSide(h), 'north');
   assert.equal(favouriteSide({ north: 2, east: 2, south: 2, west: 2 }), null, 'no favourite when builds are spread out');
+}
+
+{
+  const ward = (id, extra = {}) => ({ level: { id }, groups: [{ state: 'home' }], stars: [true, true, false], combos: [], time: 60, powerCut: false, routeOpen: true, delivered: 0, ...extra });
+  const ids = (r, have = []) => newBadges(r, have).map((b) => b.id);
+  assert.deepEqual(ids(ward('koramangala')), ['nobody', 'lights'], 'a dry substation and nobody caught');
+  assert.deepEqual(ids(ward('koramangala'), ['nobody', 'lights']), [], 'badges are earned once');
+  assert.ok(ids(ward('silkboard', { groups: [{ state: 'roof' }], combos: [{}] })).includes('lifeline'), 'a family on a roof counts as a rescue');
+  assert.ok(!ids(ward('koramangala', { routeOpen: true })).includes('corridor'), 'Green corridor is only for Silk Board');
+  assert.ok(ids(ward('bellandur', { stars: [true, true, true], delivered: 3 })).includes('master'));
+  assert.ok(!ids({ ...ward('endless', { stars: [true, true, true], time: 130 }), level: { id: 'endless', endless: true } }).includes('master'), 'the endless storm has no stars to master');
+  assert.ok(ids({ ...ward('endless', { time: 130 }), level: { id: 'endless', endless: true } }).includes('chaser'));
 }
 
 console.log('input ok');

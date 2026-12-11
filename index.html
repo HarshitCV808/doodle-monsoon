@@ -148,9 +148,11 @@
             <span class="offline-badge">Runs offline</span>
             <button id="demo" class="ghost small mute" type="button">Watch a 30-second demo</button>
             <button id="ai-test" class="ghost small mute" type="button" aria-expanded="false" aria-controls="title-ai">Test the AI</button>
+            <button id="badges-btn" class="ghost small mute" type="button" aria-expanded="false" aria-controls="title-badges">Badges</button>
             <button id="mute-title" class="ghost small mute" type="button" aria-pressed="false">Sound on</button>
           </div>
           <section id="title-ai" class="ai-proof" aria-live="polite" hidden></section>
+          <section id="title-badges" class="badge-shelf" aria-label="Your badges" hidden></section>
         </header>
         <h2 class="sr-only" id="wards-head">Pick a ward: each rain cloud is a level</h2>
         <!-- the 3D city behind is drawn on the game canvas (diorama.js); these sit on top of it -->
@@ -182,6 +184,7 @@
         <h1 id="result-title"></h1>
         <p id="result-sub" class="lede"></p>
         <p id="result-stars" class="stars"></p>
+        <div id="result-badges" class="badges-new" aria-live="polite"></div>
         <div class="result-stats" id="result-stats"></div>
         <section id="result-ai" class="ai-proof" aria-live="polite"></section>
         <ul id="result-families" class="families"></ul>
@@ -203,7 +206,8 @@
         </section>
         <div class="result-actions" id="result-actions">
           <button id="next" class="primary" type="button"></button>
-          <button id="retry" class="ghost" type="button">Replay this ward</button>
+          <button id="retry" class="ghost" type="button">Play this ward again</button>
+          <button id="replay-btn" class="ghost" type="button">Watch the flood replay</button>
         </div>
       </div>
     </main>

@@ -11,6 +11,7 @@ import { unlock, setRain, sfx, setMuted, isMuted, onMuteChange } from './audio.j
 import { createDiorama } from './diorama.js';
 import { createSwipe, chooseGuess } from './input.js';
 import { sideOf, favouriteSide } from './director.js';
+import { BADGES, newBadges } from './badges.js';
 
 const { $ } = hud;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -111,6 +112,29 @@ $('bench').onclick = async () => {
   $('bench').textContent = 'Compare again';
 };
 
+// ---- badges: earned on the result screen, collected on the title -------------------------------------------
+const myBadges = () => { try { return JSON.parse(store.get('dm-badges')) || []; } catch { return []; } };
+const badgeChip = (b, have = true) => `<span class="badge${have ? '' : ' locked'}"><i aria-hidden="true">${have ? '★' : '?'}</i><span><b>${b.name}</b>${have ? '' : `<small>${b.how}</small>`}</span></span>`;
+function awardBadges(r) {
+  const have = myBadges(), got = newBadges(r, have);
+  store.set('dm-badges', JSON.stringify([...have, ...got.map((b) => b.id)]));
+  $('result-badges').innerHTML = got.map((b, k) => badgeChip(b).replace('class="badge"', `class="badge" style="--d:${700 + k * 120}ms"`)).join('');
+  if (got.length) $('result-badges').insertAdjacentHTML('afterbegin', '<span class="sr-only">New badges: </span>');
+  renderBadgeCount();
+}
+function renderBadgeCount() {
+  $('badges-btn').textContent = `Badges ${myBadges().length}/${BADGES.length}`;
+}
+$('badges-btn').onclick = () => {
+  const shelf = $('title-badges'), open = shelf.hidden;
+  $('badges-btn').setAttribute('aria-expanded', String(open));
+  shelf.hidden = !open;
+  if (!open) return;
+  const have = myBadges();
+  shelf.innerHTML = `<h2>Your badges: ${have.length} of ${BADGES.length}</h2><ul>${BADGES.map((b) => `<li>${badgeChip(b, have.includes(b.id))}</li>`).join('')}</ul>`;
+};
+renderBadgeCount();
+
 // The Intel showcase: the same sketch through every AI engine this laptop has, side by side.
 // Used on every result screen and by the title's 'Test the AI' button.
 async function showAIProof(box, sketch) {
@@ -131,6 +155,76 @@ $('ai-test').onclick = () => {
   if (!aiReady) return void (($('title-ai').hidden = false), ($('title-ai').textContent = 'The sketch AI is still loading.'));
   showAIProof($('title-ai'));
 };
+
+// ---- camera orbit, shared by the trailer camera and the flood replay ----
+let orbitR = 0, orbitH = 0, orbitA = 0;
+function startOrbit() {
+  world.resize(); // no notebook offset: the HUD is hidden
+  const d = world.camera.position.clone().sub(world.target);
+  [orbitR, orbitH, orbitA] = [Math.hypot(d.x, d.z), d.y * 0.75, Math.atan2(d.x, d.z)]; // a little lower than play: more cinematic
+}
+function orbit(dt) {
+  if (!reduceMotion) orbitA += dt * 0.12;
+  const c = world.camera, t = world.target;
+  c.position.set(t.x + Math.sin(orbitA) * orbitR, orbitH, t.z + Math.cos(orbitA) * orbitR);
+  c.lookAt(t);
+}
+
+// trailer camera: T hides the HUD and slowly circles the ward, for recording clean shots; T again brings it back
+let trailer = false;
+function setTrailer(on) {
+  trailer = on;
+  $('hud').hidden = on;
+  if (on) startOrbit();
+  else world.resize();
+}
+addEventListener('keydown', (e) => (e.key === 't' || e.key === 'T') && mode === 'play' && !e.ctrlKey && !e.metaKey && !e.altKey && setTrailer(!trailer));
+
+// flood replay: the ward's water once a second, played back in ~10 s, with your builds appearing when you placed them
+const DEPTH_STEP = 80; // stored as bytes in 1/80 m steps (up to 3.2 m): 4 KB a second, so even a long endless storm stays small
+function record() {
+  const s = Math.floor(g.sim.time);
+  if (g.recAt === s) return;
+  g.recAt = s;
+  const w = new Uint8Array(g.sim.water.length);
+  for (let i = 0; i < w.length; i++) w[i] = Math.min(255, Math.round(g.sim.water[i] * DEPTH_STEP));
+  (g.rec ||= []).push(w);
+}
+let replay = null;
+const DEMO_HINT = $('demo-caption').querySelector('small').textContent;
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function startReplay() {
+  if (!(g.rec?.length > 2)) return;
+  replay = { t: 0, len: 10, final: g.sim.water.slice() };
+  mode = 'replay';
+  $('result').hidden = true;
+  startOrbit();
+  $('demo-caption').hidden = false;
+  $('demo-caption').querySelector('small').textContent = 'Press any key or tap to go back to the results';
+}
+function replayFrame(dt) {
+  replay.t += dt;
+  const last = g.rec.length - 1, k = Math.min(1, replay.t / replay.len) * last, i = Math.floor(k), f = k - i;
+  const a = g.rec[i], b = g.rec[Math.min(i + 1, last)];
+  for (let j = 0; j < a.length; j++) g.sim.water[j] = (a[j] + (b[j] - a[j]) * f) / DEPTH_STEP;
+  for (const o of g.built) if (o.mesh) o.mesh.visible = o.at <= k;
+  $('demo-caption').querySelector('span').textContent = `Flood replay: ${clock(k)} of ${clock(last)}`;
+  if (replay.t > replay.len + 1.2) endReplay(); // hold the last frame a moment
+}
+function endReplay() {
+  if (!replay) return;
+  g.sim.water.set(replay.final);
+  for (const o of g.built) if (o.mesh) o.mesh.visible = true;
+  replay = null;
+  mode = 'result';
+  idle = 0;
+  $('demo-caption').hidden = true;
+  $('demo-caption').querySelector('small').textContent = DEMO_HINT;
+  world.resize();
+  $('result').hidden = false;
+  $('replay-btn').focus();
+}
+$('replay-btn').onclick = startReplay;
 
 // ---- the 30-second demo: Ward 1 plays itself, drawing on the notebook and building with the real AI ----------------
 let demo = null;
@@ -207,7 +301,7 @@ function endDemo(takeOver) {
   $('demo-caption').hidden = true;
   if (!takeOver) turnPage('Doodle Monsoon', toTitle);
 }
-for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, (e) => demo && e.isTrusted && endDemo(true), { capture: true });
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, (e) => e.isTrusted && (demo ? endDemo(true) : replay && endReplay()), { capture: true });
 $('demo').onclick = runDemo;
 
 // ---- sketch pad -----------------------------------------------------------------------------
@@ -795,6 +889,7 @@ function begin(i) {
 
 function play(i) {
   mode = 'play';
+  trailer = false;
   $('scene').style.cursor = ''; // the title's grab/pointer cursor stays on the title
   $('scene').tabIndex = 0;
   $('scene').setAttribute('aria-label', '3D map of the ward. Click or drag here to place what you drew, or use the arrow keys and Enter.');
@@ -903,6 +998,7 @@ function tickCountdown(dt) {
 
 function showResult(r) {
   mode = 'result';
+  awardBadges(r);
   $('hud').hidden = true; // the notebook and meters don't belong behind the results (they peek out under the card on phones)
   countdown = 0;
   showCount('');
@@ -950,6 +1046,7 @@ function showResult(r) {
     : '<p>Next time, try drawing a fence in front of the houses, or a river to dig a drain.</p>';
   $('next').textContent = last ? 'Try the endless storm' : `Next ward: ${LEVELS[levelIndex + 1].name}`;
   $('result').hidden = false;
+  $('replay-btn').hidden = !(g.rec?.length > 2);
   hud.drawChart(r.series, r.baseline, r.level.duration);
   showAIProof($('result-ai'), lastSketch);
   // a rough ward: offer the replay first
@@ -970,7 +1067,6 @@ $('next').onclick = () => {
 function showEndless(r) {
   const secs = Math.floor(r.time), best = +store.get('dm-best-endless') || 0;
   store.set('dm-best-endless', Math.max(secs, best));
-  const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   $('result-title').textContent = `The hospital held for ${clock(secs)}`;
   $('result-stars').innerHTML = `<small>${secs > best ? (best ? `A new best: ${clock(best)} before.` : 'Your first endless storm.') : `Your best is ${clock(best)}.`}</small>`;
   $('result-sub').textContent = r.combos.length
@@ -982,6 +1078,7 @@ function showEndless(r) {
   $('learned').innerHTML = '';
   $('next').textContent = 'Play again from the start';
   $('result').hidden = false;
+  $('replay-btn').hidden = !(g.rec?.length > 2);
   hud.drawChart(r.series, [], Math.max(1, secs));
   showAIProof($('result-ai'), lastSketch);
   $('result-actions').prepend($('retry'));
@@ -1200,6 +1297,8 @@ function frame(now) {
   }
   tickCountdown(dt);
   update(g, dt);
+  if (mode === 'play' && !g.over) record();
+  if (mode === 'replay') replayFrame(dt);
   syncWater(world, g.sim, dt);
   if (mode === 'play') {
     hud.showStatus(g);
@@ -1244,6 +1343,7 @@ function frame(now) {
   }
   setRain(mode === 'title' ? 0.5 : g.paused || paused ? 0.2 : Math.min(1, g.sim.rain / 0.006));
   if (tutorial && g.paused && !paused) g.ink = Math.min(INK.max, g.ink + INK.regen * dt); // the tutorial stops the clock, not the ink
+  if ((trailer && mode === 'play') || mode === 'replay') orbit(dt);
   render(world, dt, mode === 'title' ? 0.7 : g.paused ? 0.25 : Math.min(1, g.sim.rain / 0.004));
   hud.tickPerf(dt);
   requestAnimationFrame(frame);
