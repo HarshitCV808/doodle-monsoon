@@ -136,7 +136,7 @@ export function createDiorama(renderer, ids) {
     update(dt, reduceMotion) {
       time += dt;
       aim();
-      const f = snap || reduceMotion ? 1 : 1 - Math.exp(-dt * 2.6); // eases into each ward
+      const f = snap || reduceMotion ? 1 : 1 - Math.exp(-dt * 5); // eases into each ward: ~0.6 s to settle, re-targets mid-flight
       snap = false;
       camera.position.lerp(camTo, f);
       look.lerp(lookTo, f);

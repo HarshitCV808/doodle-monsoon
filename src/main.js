@@ -12,6 +12,8 @@ import { createDiorama } from './diorama.js';
 
 const { $ } = hud;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// the two curves every animation uses; the same values as --ease-out / --ease-in-out in style.css
+const EASE = { out: 'cubic-bezier(0.23, 1, 0.32, 1)', inOut: 'cubic-bezier(0.77, 0, 0.175, 1)' };
 const IDLE_PLAY = 90, IDLE_RESULT = 45; // kiosk: back to the title when nobody touches it
 
 const world = createWorld($('scene'));
@@ -24,7 +26,7 @@ const withA = (label) => (/^the /i.test(label) ? label : `${/^[aeiou]/i.test(lab
 const isAre = (name) => (/^the /i.test(name) ? 'are' : 'is');
 // UI motion through WAAPI: interruptible, and under reduced motion only the opacity part plays
 const motion = (el, frames, ms) =>
-  el.animate(reduceMotion ? frames.map(({ opacity }) => ({ opacity })) : frames, { duration: ms, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'none' });
+  el.animate(reduceMotion ? frames.map(({ opacity }) => ({ opacity })) : frames, { duration: ms, easing: EASE.out, fill: 'none' });
 const orList = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} or ${xs.at(-1)}` : xs[0]);
 const toolNames = (keys) => keys.map((k) => DRAWABLES[k].name.toLowerCase());
 const rescuersIn = (lv) => toolNames(lv.tools.filter((k) => DRAWABLES[k].rescue)).map((n) => `a ${n}`).join(' or ');
@@ -76,7 +78,7 @@ initAI(refreshBackends, (p) => {
 // The title's one entrance, the first time it shows: the name is written in, then each how-to doodle draws itself.
 function introTitle() {
   const card = document.querySelector('.title-card');
-  const at = (el, frames, ms, delay) => el.animate(reduceMotion ? frames.map(({ opacity }) => ({ opacity: opacity ?? 1 })) : frames, { duration: ms, delay, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'backwards' });
+  const at = (el, frames, ms, delay) => el.animate(reduceMotion ? frames.map(({ opacity }) => ({ opacity: opacity ?? 1 })) : frames, { duration: ms, delay, easing: EASE.out, fill: 'backwards' });
   at(card.querySelector('h1'), [{ clipPath: 'inset(0 100% 0 0)', opacity: 1 }, { clipPath: 'inset(0 0 0 0)', opacity: 1 }], 900, 250);
   at(card.querySelector('.tagline'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 300, 900);
   at(card.querySelector('.lede'), [{ opacity: 0 }, { opacity: 1 }], 300, 1050);
@@ -415,7 +417,7 @@ function flyInk(tx, ty, mesh) {
         { transform: 'translate(0,0) scale(1) rotate(-1.2deg)', opacity: 1 },
         { transform: `translate(${dx}px,${dy}px) scale(0.12) rotate(8deg)`, opacity: 0 },
       ],
-      { duration: 340, easing: 'cubic-bezier(0.77, 0, 0.175, 1)' }, // moves across the screen: strong ease-in-out
+      { duration: 340, easing: EASE.inOut }, // moves across the screen: strong ease-in-out
     )
     .finished.then(() => img.remove());
   setTimeout(grow, 280);
@@ -799,11 +801,13 @@ function showResult(r) {
   const last = levelIndex === LEVELS.length - 1;
   const got = r.stars.filter(Boolean).length;
   const key = `dm-stars-${r.level.id}`;
+  const best = got > (+store.get(key) || 0); // read before it is overwritten
   store.set(key, Math.max(got, +store.get(key) || 0));
   const starLines = ['The hospital stayed open', 'Nobody was left behind', r.level.goal.text];
-  const starSpans = [0, 1, 2].map((k) => `<span class="star${k < got ? ' got' : ''}" style="animation-delay:${200 + k * 140}ms">${k < got ? '★' : '☆'}</span>`).join('');
+  const starSpans = [0, 1, 2].map((k) => `<span class="star${k < got ? ' got' : ''}" style="--d:${200 + k * 140}ms">${k < got ? '★' : '☆'}</span>`).join('');
   $('result-stars').innerHTML = `<span aria-hidden="true">${starSpans}</span><span class="sr-only">${got} of 3 stars.</span>
     <small>You vs the Monsoon AI: ${r.stars.map((ok, k) => `${ok ? '✓' : '✗'} ${starLines[k]}`).join(' · ')}</small>`;
+  $('result-stars').classList.toggle('best', best);
   const fate = { home: 'stayed dry', safe: 'rescued', roof: 'rode out the storm on their roof', waiting: 'waiting on the roof for rescue teams', caught: 'had to be rescued after the storm' };
   $('result-families').innerHTML = r.groups
     .map((f) => `<li class="${f.state === 'caught' ? 'lost' : ''}"><b>${f.house.family}</b>: ${fate[f.state] || f.state}</li>`)
@@ -884,13 +888,13 @@ function turnPage(label, swap) {
   $('page-label').textContent = label;
   page.hidden = false;
   const flat = 'perspective(1600px) rotateY(0deg)', lifted = 'perspective(1600px) rotateY(-100deg)';
-  const ease = 'cubic-bezier(0.65, 0, 0.35, 1)';
+  const ease = EASE.inOut; // strong ease-in-out: the page moves across the whole screen
   const anim = (frames, ms, delay = 0) =>
     page.animate(reduceMotion ? frames.map(({ opacity }) => ({ opacity })) : frames, { duration: reduceMotion ? 160 : ms, delay, easing: ease, fill: 'both' });
-  anim([{ transform: lifted, opacity: 0.4 }, { transform: flat, opacity: 1 }], 380).finished.then(() => {
+  anim([{ transform: lifted, opacity: 0.4 }, { transform: flat, opacity: 1 }], 240).finished.then(() => {
     swap();
     swapped = true;
-    return anim([{ transform: flat, opacity: 1 }, { transform: lifted, opacity: 0.4 }], 520, 260).finished;
+    return anim([{ transform: flat, opacity: 1 }, { transform: lifted, opacity: 0.4 }], 300).finished;
   }).finally(() => {
     page.hidden = true;
     page.getAnimations().forEach((a) => a.cancel());
@@ -937,7 +941,8 @@ function renderTitle() {
   // open on the ward a player most likely wants: practice first time, then the first ward without 3 stars
   pickWard(!store.get('dm-practised') ? 0 : 1 + Math.max(0, LEVELS.findIndex((lv) => (+store.get(`dm-stars-${lv.id}`) || 0) < 3)), true);
 }
-function pickWard(k, instant) {
+function pickWard(k, instant, dir = k > picked ? 1 : -1) {
+  const changed = k !== picked;
   picked = k;
   diorama.setFocus(k, instant);
   const p = titlePages[k];
@@ -946,13 +951,15 @@ function pickWard(k, instant) {
     <span class="ward-foot">${p.foot}<button class="play${p.locked ? ' locked' : ''}" type="button" ${aiReady ? '' : 'disabled'}>${p.locked ? 'Locked' : 'Play'}</button></span>`;
   $('ward-card').querySelector('.play').onclick = playPicked;
   [...$('cloud-tags').children].forEach((b, n) => b.setAttribute('aria-current', String(n === k)));
+  // the card arrives from the side you moved toward, in step with the camera
+  if (changed && !instant) motion($('ward-card'), [{ opacity: 0, transform: `translateX(${dir * 24}px)` }, { opacity: 1, transform: 'none' }], 180);
 }
 function playPicked() {
   const { i, locked } = titlePages[picked];
   if (locked || !aiReady) return;
   i >= 0 && !store.get('dm-practised') ? askPractice(i) : go(i);
 }
-const stepWard = (d) => pickWard((picked + d + titlePages.length) % titlePages.length);
+const stepWard = (d) => pickWard((picked + d + titlePages.length) % titlePages.length, false, d);
 $('ward-prev').onclick = () => stepWard(-1);
 $('ward-next').onclick = () => stepWard(1);
 const titleUp = () => mode === 'title' && $('ask').hidden && !turning;

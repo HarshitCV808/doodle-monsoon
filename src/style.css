@@ -20,6 +20,7 @@
   --hand: 'Kalam', 'Segoe Print', cursive;
   --ui: 'Atkinson', 'Segoe UI', system-ui, sans-serif;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1); /* on-screen movement */
 }
 
 * { box-sizing: border-box; }
@@ -66,7 +67,7 @@ button { font: inherit; cursor: pointer; }
 .meter-label { display: block; font-size: 0.92rem; }
 .meter .bar { width: 140px; }
 .bar { height: 10px; border-radius: 5px; background: rgba(243, 246, 242, 0.22); overflow: hidden; }
-.bar span { display: block; height: 100%; width: 100%; background: var(--hud-text); transform: scaleX(0); transform-origin: left; transition: transform 200ms linear; }
+.bar span { display: block; height: 100%; width: 100%; background: var(--hud-text); transform: scaleX(0); transform-origin: left; } /* updated every frame by showStatus(): no transition needed */
 #hospital-bar { background: var(--auto); }
 #hospital-meter.danger #hospital-bar { background: #ff6b74; }
 #hospital-meter.danger .meter-label::after { content: ' – rising'; font-weight: 700; }
@@ -99,8 +100,9 @@ button { font: inherit; cursor: pointer; }
 #pad { position: relative; display: block; width: 100%; height: 100%; margin: 0; touch-action: none; cursor: crosshair; }
 .trace-bar { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0 24px; align-items: center; }
 .trace-bar::before { content: 'Trace:'; font: 700 0.95rem var(--hand); color: var(--muted); margin-right: 2px; }
-.trace-bar button { all: unset; cursor: pointer; font: 700 0.95rem/1 var(--hand); color: var(--ink); padding: 4px 8px; border-radius: 999px; border: 1.5px solid rgba(31, 63, 174, 0.35); transition: background-color 160ms; }
+.trace-bar button { all: unset; cursor: pointer; font: 700 0.95rem/1 var(--hand); color: var(--ink); padding: 4px 8px; border-radius: 999px; border: 1.5px solid rgba(31, 63, 174, 0.35); transition: background-color 160ms, scale 160ms var(--ease-out); }
 .trace-bar button[aria-pressed='true'] { background: var(--auto); border-color: var(--auto); }
+.trace-bar button:active { scale: 0.97; }
 .trace-bar button:focus-visible { outline: 3px solid var(--ink); outline-offset: 1px; }
 @media (hover: hover) and (pointer: fine) { .trace-bar button:not([aria-pressed='true']):hover { background: rgba(242, 194, 48, 0.3); } }
 #guesses { list-style: none; margin: 10px 0 0 24px; padding: 0; display: grid; gap: 4px; min-height: 92px; }
@@ -230,6 +232,8 @@ button { font: inherit; cursor: pointer; }
   transition: background-color 160ms, scale 160ms var(--ease-out);
 }
 #cloud-tags button[aria-current='true'] { background: var(--auto); scale: 1.12; }
+#cloud-tags button:active { scale: 0.97; }
+#cloud-tags button[aria-current='true']:active { scale: 1.09; } /* the picked label presses from its enlarged size */
 #cloud-tags button:focus-visible { outline: 3px solid var(--auto); outline-offset: 2px; }
 #cloud-tags button[hidden] { display: none; }
 #cloud-tags button.under:not(:focus-visible) { opacity: 0; pointer-events: none; } /* under the title text: out of sight, still reachable with Tab */
@@ -324,7 +328,9 @@ button { font: inherit; cursor: pointer; }
 .countdown.tick { animation: tick 260ms var(--ease-out); }
 @keyframes tick { from { opacity: 0; transform: translate(-50%, -50%) scale(0.9); } }
 .stars .star { display: inline-block; }
-.stars .star.got { animation: star-in 300ms var(--ease-out) backwards; }
+.stars .star.got { animation: star-in 300ms var(--ease-out) var(--d, 0ms) backwards; }
+.stars.best .star.got { animation: star-in 300ms var(--ease-out) var(--d, 0ms) backwards, star-glow 700ms ease-out calc(var(--d, 0ms) + 300ms) both; } /* a new best: each star glows once after it lands */
+@keyframes star-glow { 40% { text-shadow: 0 0 14px rgba(242, 194, 48, 0.9); } to { text-shadow: none; } }
 @keyframes star-in { from { opacity: 0; transform: scale(0.6) rotate(-12deg); } }
 
 /* the page that turns between screens: same notebook paper as the loading page */
