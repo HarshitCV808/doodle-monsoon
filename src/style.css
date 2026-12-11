@@ -74,7 +74,7 @@ button { font: inherit; cursor: pointer; }
 
 /* ---- the notebook ---- */
 #notebook {
-  position: fixed; right: 22px; bottom: 22px; width: min(330px, 34vw, 48vh);
+  position: fixed; right: 22px; bottom: 22px; width: min(400px, 36vw, 49vh);
   background-color: var(--paper);
   background-image:
     linear-gradient(var(--grid) 1px, transparent 1px),
@@ -93,10 +93,16 @@ button { font: inherit; cursor: pointer; }
   background: rgba(242, 194, 48, 0.75); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
 }
 .pad-prompt { margin: 0 0 6px 24px; font: 700 1.25rem/1.2 var(--hand); color: var(--ink); }
-#pad {
-  display: block; width: 100%; aspect-ratio: 1; margin: 0; touch-action: none; cursor: crosshair;
-  background: rgba(255, 255, 255, 0.35); border-radius: 2px; outline: 1.5px dashed rgba(31, 63, 174, 0.35); outline-offset: -1px;
-}
+/* the drawing area: a faint shape to trace sits behind the transparent canvas; the AI only ever reads the strokes */
+.pad-wrap { position: relative; aspect-ratio: 1; background: rgba(255, 255, 255, 0.35); border-radius: 2px; outline: 1.5px dashed rgba(31, 63, 174, 0.35); outline-offset: -1px; }
+.trace { position: absolute; inset: 6%; width: 88%; height: 88%; fill: none; stroke: rgba(74, 159, 214, 0.6); stroke-width: 2.4; stroke-dasharray: 2.5 3.5; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+#pad { position: relative; display: block; width: 100%; height: 100%; margin: 0; touch-action: none; cursor: crosshair; }
+.trace-bar { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0 24px; align-items: center; }
+.trace-bar::before { content: 'Trace:'; font: 700 0.95rem var(--hand); color: var(--muted); margin-right: 2px; }
+.trace-bar button { all: unset; cursor: pointer; font: 700 0.95rem/1 var(--hand); color: var(--ink); padding: 4px 8px; border-radius: 999px; border: 1.5px solid rgba(31, 63, 174, 0.35); transition: background-color 160ms; }
+.trace-bar button[aria-pressed='true'] { background: var(--auto); border-color: var(--auto); }
+.trace-bar button:focus-visible { outline: 3px solid var(--ink); outline-offset: 1px; }
+@media (hover: hover) and (pointer: fine) { .trace-bar button:not([aria-pressed='true']):hover { background: rgba(242, 194, 48, 0.3); } }
 #guesses { list-style: none; margin: 10px 0 0 24px; padding: 0; display: grid; gap: 4px; min-height: 92px; }
 #guesses li { display: grid; grid-template-columns: 1fr 52px; align-items: center; column-gap: 8px; font: 400 1.05rem/1.2 var(--hand); }
 #guesses li button {
@@ -162,7 +168,7 @@ button { font: inherit; cursor: pointer; }
 .toast { bottom: 26px; background: var(--paper); color: var(--ink-text); font-size: 0.95rem; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3); max-width: min(440px, calc(100vw - 720px)); min-width: 260px; }
 .toast b { color: var(--ink); }
 .coach {
-  position: fixed; right: calc(min(330px, 34vw, 48vh) + 50px); bottom: 120px; width: 300px; padding: 14px 16px;
+  position: fixed; right: calc(min(400px, 36vw, 49vh) + 50px); bottom: 120px; width: 300px; padding: 14px 16px;
   background: var(--paper); color: var(--ink-text); border-radius: var(--radius-paper); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
 }
 .coach p { margin: 0 0 10px; font: 400 1.15rem/1.3 var(--hand); }
@@ -214,51 +220,44 @@ button { font: inherit; cursor: pointer; }
 .title-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 /* the Start button doubles as the AI download bar */
 
-/* the wards: big notebook pages on a looping 3D ring (Swiper coverflow, set up in main.js) */
-.shelf { --page-w: clamp(240px, min(26vw, 40vh), 420px); position: relative; width: 100%; margin-top: 6px; }
-.shelf .swiper { padding: 26px 0 30px; }
+/* the wards: notebook cards pinned on a doodle map of Bengaluru. The picked card opens up to show its job and Play. */
+.map { position: relative; width: min(1100px, 94vw, calc((100vh - 300px) * 16 / 9)); aspect-ratio: 16 / 9; margin-top: 4px; }
+.map > svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.map .city { fill: var(--paper); stroke: var(--ink); stroke-width: 1.2; }
+.map .orr { stroke: #c0661a; stroke-width: 1; stroke-dasharray: 3 2; }
+.map .road { stroke: #9aa3a8; stroke-width: 0.8; }
+.map .lake { fill: #9cc8ef; stroke: #4a9fd6; stroke-width: 0.8; }
+.map text { font: 700 3.4px var(--hand); fill: #4a9fd6; stroke: none; }
+.map .orr-t { fill: #c0661a; }
+.map .city-t { font-size: 4.2px; fill: var(--ink); }
 #wards { list-style: none; margin: 0; padding: 0; }
-.shelf .swiper-slide { width: var(--page-w); }
-.page {
-  all: unset; box-sizing: border-box; cursor: pointer; width: var(--page-w); min-height: calc(var(--page-w) * 1.28);
-  display: flex; flex-direction: column; gap: 6px; padding: 18px 20px 18px 36px; border-radius: var(--radius-paper);
-  color: var(--ink-text); position: relative; transform-origin: 50% 60%;
-  background: var(--paper) linear-gradient(var(--grid) 1px, transparent 1px) 0 12px / 100% 24px;
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+#wards li { position: absolute; width: 15%; transform: translate(-50%, -100%); }
+.pin {
+  all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 2px; width: 100%; position: relative;
+  padding: 8px 10px 10px 16px; border-radius: 3px; color: var(--ink-text); transform: rotate(var(--r)); transform-origin: 50% 100%; /* grows upward, away from the map edge */
+  background: var(--paper) linear-gradient(var(--grid) 1px, transparent 1px) 0 8px / 100% 16px; box-shadow: 0 8px 18px rgba(0, 0, 0, 0.4);
+  transition: transform 200ms var(--ease-out), box-shadow 200ms;
 }
-.page::before { content: ''; position: absolute; top: 0; bottom: 0; left: 22px; width: 2px; background: rgba(200, 50, 59, 0.45); } /* margin line */
-.page:focus-visible { outline: 3px solid var(--auto); outline-offset: 4px; }
-.page:disabled { cursor: progress; }
-.page .kicker { font: 700 clamp(1.6rem, 2.4vw, 2.1rem)/1 var(--hand); color: var(--ink); }
-.page svg { width: 100%; height: auto; aspect-ratio: 190 / 76; fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; margin: 6px 0; }
-.page svg .water { stroke: #4a9fd6; }
-.page svg .warm { stroke: #c0661a; }
-.page b { font-size: calc(var(--page-w) * 0.052); }
-.page .ward-goal { font-size: calc(var(--page-w) * 0.047); flex: 1; }
-.page .ward-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
-.page .ward-stars { color: var(--ink); font-size: 1.35rem; letter-spacing: 2px; }
-.page .ward-note { font: 400 1.15rem/1 var(--hand); color: var(--ink); }
-.page .play { font: 700 1.35rem/1 var(--hand); color: var(--ink); background: var(--auto); padding: 8px 16px; border-radius: 6px; transition: transform 160ms var(--ease-out), opacity 160ms ease; }
-.swiper-slide:not(.swiper-slide-active) .play { opacity: 0.45; }
-@media (hover: hover) and (pointer: fine) { .swiper-slide-active .page:hover .play { transform: scale(1.06); } }
-.swiper-slide-active .page:active .play { transform: scale(0.96); }
-.page.locked .play { background: transparent; border: 2px dashed var(--muted); color: var(--muted); }
-.shelf-arrow {
-  all: unset; cursor: pointer; position: absolute; top: 50%; z-index: 20; width: 52px; height: 52px; margin-top: -26px;
-  display: grid; place-items: center; border-radius: 50%; font: 700 2.2rem/1 var(--hand); color: var(--paper);
-  background: rgba(27, 42, 51, 0.7); border: 1.5px solid rgba(243, 246, 242, 0.45);
-}
-#shelf-prev { left: max(12px, 3vw); }
-#shelf-next { right: max(12px, 3vw); }
-.shelf-arrow { transition: transform 160ms var(--ease-out), background-color 160ms; }
-.shelf-arrow:not(:disabled):active { transform: scale(0.97); }
-.shelf-arrow:focus-visible { outline: 3px solid var(--auto); outline-offset: 2px; }
-
-@media (hover: hover) and (pointer: fine) { .shelf-arrow:not(:disabled):hover { background: rgba(27, 42, 51, 0.95); } }
-.shelf-dots { display: flex; gap: 10px; justify-content: center; margin-top: 2px; }
-.shelf-dots button { all: unset; cursor: pointer; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--paper); transition: background-color 160ms; }
-.shelf-dots button[aria-current='true'] { background: var(--paper); }
-.shelf-dots button:focus-visible { outline: 2px solid var(--auto); outline-offset: 3px; }
+.pin::before { content: ''; position: absolute; left: 50%; top: -6px; width: 13px; height: 13px; margin-left: -6.5px; border-radius: 50%; background: #e0444e; box-shadow: 0 2px 3px rgba(0, 0, 0, 0.4); } /* the drawing pin */
+.pin.sticky { background: #f6dd7a; }
+.pin .kicker { font: 700 1.25rem/1 var(--hand); color: var(--ink); }
+.pin svg { width: 100%; height: auto; aspect-ratio: 190 / 76; fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; margin: 2px 0; }
+.pin svg .water { stroke: #4a9fd6; }
+.pin svg .warm { stroke: #c0661a; }
+.pin b { font-size: 0.82rem; line-height: 1.2; }
+.pin .more { display: none; flex-direction: column; gap: 4px; }
+.pin .ward-goal { font-size: 0.8rem; line-height: 1.3; }
+.pin .ward-foot { display: flex; justify-content: space-between; align-items: center; }
+.pin .ward-stars { color: var(--ink); font-size: 1rem; letter-spacing: 1px; }
+.pin .ward-note { font: 400 0.95rem/1 var(--hand); color: var(--ink); }
+.pin .play { font: 700 1.05rem/1 var(--hand); color: var(--ink); background: var(--auto); padding: 6px 12px; border-radius: 6px; }
+.pin.locked .play { background: transparent; border: 2px dashed var(--muted); color: var(--muted); }
+.pin.on { transform: rotate(0deg) scale(1.22); z-index: 5; box-shadow: 0 16px 30px rgba(0, 0, 0, 0.5); }
+#wards li:has(.on) { z-index: 5; }
+.pin.on .more { display: flex; }
+@media (hover: hover) and (pointer: fine) { .pin:not(.on):hover { transform: rotate(0deg) scale(1.06); } }
+.pin:focus-visible { outline: 3px solid var(--auto); outline-offset: 3px; }
+.pin:disabled { cursor: progress; }
 #ask { background: rgba(27, 42, 51, 0.7); z-index: 10; }
 
 .stars { font-size: 2rem; letter-spacing: 4px; margin: 0 0 4px; color: var(--ink); } /* ink, not yellow: yellow on paper is 1.5:1 */

@@ -8,10 +8,6 @@ import { ai, initAI, classify, benchmark } from './ai.js';
 import { DRAWABLES, interpret, SURE } from './drawables.js';
 import * as hud from './hud.js';
 import { unlock, setRain, sfx, setMuted, isMuted, onMuteChange } from './audio.js';
-import Swiper from 'swiper';
-import { EffectCoverflow, Navigation } from 'swiper/modules';
-import 'swiper/css';
-import 'swiper/css/effect-coverflow';
 
 const { $ } = hud;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -83,10 +79,9 @@ function introTitle() {
   at(card.querySelector('.tagline'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 300, 900);
   at(card.querySelector('.lede'), [{ opacity: 0 }, { opacity: 1 }], 300, 1050);
   at(card.querySelector('.title-actions'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 300, 1150);
-  // the pages rise onto the shelf, the middle one first
-  [...card.querySelectorAll('#wards .page')]
-    .sort((a, b) => Math.abs(a.dataset.k - titleFirst) - Math.abs(b.dataset.k - titleFirst))
-    .forEach((page, k) => at(page, [{ opacity: 0, transform: 'translateY(40px)' }, { opacity: 1, transform: 'none' }], 450, 700 + k * 70));
+  // the map appears, then the ward cards are pinned on it one after another
+  at(card.querySelector('.map > svg'), [{ opacity: 0 }, { opacity: 1 }], 400, 600);
+  card.querySelectorAll('#wards li').forEach((li, k) => at(li, [{ opacity: 0, transform: 'translateY(-24px)' }, { opacity: 1, transform: 'none' }], 380, 800 + k * 70));
 }
 
 // the loading page turns over like a notebook page, revealing the title
@@ -169,6 +164,34 @@ $('resume').onclick = resume;
 $('restart').onclick = () => (closePause(), go(levelIndex));
 $('quit').onclick = () => (closePause(), turnPage('Doodle Monsoon', toTitle));
 
+// shapes to trace over, one per tool: what to draw, and a faint outline of it (viewBox 0 0 100 100)
+const TRACE = {
+  wall: ['fence', '<path d="M8 40 H92 M8 62 H92 M18 26 V76 M39 26 V76 M60 26 V76 M81 26 V76"/>'],
+  drain: ['river', '<path d="M6 58 C20 34 34 80 50 56 S80 32 94 56"/>'],
+  boat: ['boat', '<path d="M12 64 H88 L74 82 H26 Z M50 64 V16 L78 56 H50"/>'],
+  ladder: ['ladder', '<path d="M34 8 V92 M66 8 V92 M34 22 H66 M34 40 H66 M34 58 H66 M34 76 H66"/>'],
+  tree: ['tree', '<circle cx="50" cy="38" r="26"/><path d="M50 64 V92 M42 92 H58"/>'],
+  pump: ['bucket', '<path d="M26 36 H74 L66 88 H34 Z M26 36 Q50 6 74 36"/>'],
+  bridge: ['bridge', '<path d="M6 46 H94 M14 46 Q50 8 86 46 M14 46 V82 M86 46 V82 M32 46 V30 M50 46 V24 M68 46 V30"/>'],
+  garden: ['flower', '<circle cx="50" cy="34" r="7"/><circle cx="50" cy="19" r="8"/><circle cx="64" cy="29" r="8"/><circle cx="59" cy="46" r="8"/><circle cx="41" cy="46" r="8"/><circle cx="36" cy="29" r="8"/><path d="M50 54 V92 M50 74 Q62 64 68 72"/>'],
+};
+let trace = null;
+function setTrace(key, force) {
+  trace = force ? key : key === trace ? null : key;
+  $('trace').innerHTML = trace ? TRACE[trace][1] : '';
+  [...$('trace-bar').children].forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.key === trace)));
+}
+function renderTraceBar(tools) {
+  $('trace-bar').replaceChildren(
+    ...tools.map((k) => {
+      const b = Object.assign(document.createElement('button'), { type: 'button', textContent: TRACE[k][0], onclick: () => setTrace(k) });
+      b.dataset.key = k;
+      return b;
+    }),
+  );
+  setTrace(null, true);
+}
+
 async function recognise(strokes) {
   choice = null;
   kbFrom = null;
@@ -182,7 +205,11 @@ async function recognise(strokes) {
   totals.ms += res.ms;
   hud.showInference(res.ms);
   refreshBackends();
-  showGuesses(res.ranked.slice(0, 3));
+  // forgiving: while you trace a tool, it wins if the AI lists it anywhere near the top
+  let top = res.ranked.slice(0, 3);
+  const traced = trace && res.ranked.slice(0, 8).find((r) => interpret([r]).key === trace);
+  if (traced && !top.includes(traced)) top = [traced, ...top.slice(0, 2)];
+  showGuesses(top, traced ? top.indexOf(traced) : -1);
 }
 
 // a tool from a later ward: recognised and named, but it can't be built here yet
@@ -195,7 +222,7 @@ function describe(r) {
   return { key, later, html: `<b>${DRAWABLES[key].name}</b> <span>(${later ? 'locked' : r.label})</span>` };
 }
 
-function showGuesses(top) {
+function showGuesses(top, prefer = -1) {
   const list = $('guesses');
   if (!top) {
     list.innerHTML = '<li class="empty">The AI\'s guesses appear here.</li>';
@@ -219,7 +246,10 @@ function showGuesses(top) {
       return li;
     }),
   );
-  select(top, Math.max(0, top.findIndex((r) => !describe(r).later))); // a tool from a later ward is never auto-picked
+  // a traced tool first; else a real tool the AI gives at least 15% beats a 'won't help' top guess; never a tool from a later ward
+  const usable = (r) => { const d = describe(r); return d.key !== 'decoy' && !d.later; };
+  const tool = top.findIndex((r) => usable(r) && r.p >= 0.15);
+  select(top, prefer >= 0 ? prefer : tool >= 0 ? tool : Math.max(0, top.findIndex((r) => !describe(r).later)));
 }
 
 function select(top, i) {
@@ -240,7 +270,8 @@ function select(top, i) {
     $('scene').classList.remove('placing');
     return tutorialStep('recognised', { key, label: r.label, p: r.p });
   }
-  choice = { key, label: r.label, p: r.p, strength: r.p >= SURE ? 1 : 0.5, strokes: pad.strokes.map((s) => s.map((p) => [...p])) };
+  // a traced shape is built at full strength: the outline did the job a steady hand would
+  choice = { key, label: r.label, p: r.p, strength: r.p >= SURE || key === trace ? 1 : 0.5, strokes: pad.strokes.map((s) => s.map((p) => [...p])) };
   const hint = $('build-hint');
   const cost = inkCost(key);
   if (key === 'decoy') {
@@ -392,6 +423,7 @@ function flyInk(tx, ty, mesh) {
 
 let posts = null;
 function coach(html, spot, go, alt) {
+  if (tutorial && tutorial.step !== 'free') setTrace(STEP_TOOL[tutorial.step] || null, true); // each tutorial step shows its shape to trace
   $('coach').hidden = false;
   $('coach-text').innerHTML = html;
   clearSpot();
@@ -636,6 +668,7 @@ function begin(i) {
   $('goal').textContent = lv.goal ? `Ward goal: ${lv.goal.text}` : '';
   $('goal').hidden = !lv.goal;
   pad.clear();
+  renderTraceBar(lv.tools);
   buildRoute();
   showFoam(false);
   if (lv.blurb) hud.toast(`${lv.blurb}${lv.newTools?.length ? ` <b>New here: ${toolNames(lv.newTools).join(' and ')}.</b>` : ''}`, 7000);
@@ -856,7 +889,7 @@ function turnPage(label, swap) {
 const go = (i) => turnPage(levelAt(i).name, () => play(i));
 
 // title: the three wards with their goals and your best stars
-// one notebook page per ward, on a shelf that scrolls sideways
+// a hand-drawn map of Bengaluru with each ward's card pinned where the ward really is
 const DOODLES = {
   practice: '<path d="M30 30h140M30 50h140M50 18v46M80 18v46M110 18v46M140 18v46"/><path class="water" d="M20 66c12-5 20 5 32 0s20 5 32 0"/>',
   koramangala: '<rect x="62" y="22" width="76" height="40" rx="3"/><path class="warm" d="M104 14l-14 24h14l-10 22"/><path class="water" d="M30 66c14-5 24 5 38 0s24 5 38 0 24 5 38 0"/>',
@@ -864,69 +897,54 @@ const DOODLES = {
   bellandur: '<path d="M40 64V14h26v50M78 64V24h24v40M114 64V30h22v34"/><path d="M48 24h10M48 36h10M86 34h8M120 40h10"/><path class="water" d="M20 68c14-5 24 5 38 0s24 5 38 0 24 5 38 0 24 5 30 0"/><circle class="water" cx="160" cy="58" r="5"/>',
   endless: '<path d="M54 40c-14 0-14-20 2-18 4-14 26-14 30 0 14-6 26 6 18 18z"/><path class="water" d="M62 50l-6 14M80 50l-6 14M98 50l-6 14M116 50l-6 14M134 44l-6 14"/>',
 };
-let shelf = null, titleFirst = 0;
+// where each card's pin sits on the map, in % (the card hangs above its pin)
+const PINS = { practice: [13, 92], koramangala: [44, 60], silkboard: [57, 96], bellandur: [74, 56], endless: [88, 30] };
+let titleFirst = 0, picked = 0;
 function renderTitle() {
-  shelf?.destroy(true, true);
   const endlessOpen = store.get(`dm-stars-${LEVELS.at(-1).id}`) != null;
   const best = +store.get('dm-best-endless') || 0;
   const pages = [[-1, PRACTICE], ...LEVELS.map((lv, i) => [i, lv]), [LEVELS.length, ENDLESS]];
-  // the pages appear twice: Swiper's loop needs more slides than fit on screen. The copy is hidden from screen readers and Tab.
   $('wards').replaceChildren(
-    ...[...pages, ...pages].map(([i, lv], n) => {
-      const k = n % pages.length, copy = n >= pages.length;
+    ...pages.map(([i, lv], k) => {
       const li = document.createElement('li');
-      li.className = 'swiper-slide';
+      [li.style.left, li.style.top] = PINS[lv.id].map((v) => `${v}%`);
+      li.style.setProperty('--r', `${[-4, 3, -2, 4, -3][k]}deg`);
       const b = document.createElement('button');
-      b.dataset.k = k;
-      if (copy) b.setAttribute('aria-hidden', 'true'), (b.tabIndex = -1);
       const locked = lv.endless && !endlessOpen;
       b.type = 'button';
-      b.className = `page${locked ? ' locked' : ''}`;
+      b.className = `pin${i < 0 ? ' sticky' : ''}${locked ? ' locked' : ''}`;
       b.disabled = !aiReady;
-      if (locked) b.setAttribute('aria-disabled', 'true');
       const stars = +store.get(`dm-stars-${lv.id}`) || 0;
       const kicker = i < 0 ? 'Practice' : lv.endless ? 'Endless' : `Ward ${i + 1}`;
-      const goal = i < 0 ? 'Learn the wall, drain, ladder and boat. About 2 minutes.' : lv.goal.text;
+      const goal = locked ? 'Finish Ward 3 to unlock the storm that never stops.' : i < 0 ? 'Learn the wall, drain, ladder and boat. About 2 minutes.' : lv.goal.text;
       const foot = i < 0 ? (store.get('dm-practised') ? 'done before' : 'start here')
         : lv.endless ? (best ? `best ${Math.floor(best / 60)}:${String(best % 60).padStart(2, '0')}` : '')
         : `<span aria-label="${stars} of 3 stars">${starText(stars)}</span>`;
       b.innerHTML = `<span class="kicker">${kicker}</span><svg viewBox="0 0 190 76" aria-hidden="true">${DOODLES[lv.id]}</svg>
-        <b>${i < 0 ? 'Practice ward' : lv.name}</b><span class="ward-goal">${locked ? 'Finish Ward 3 to unlock the storm that never stops.' : goal}</span>
-        <span class="ward-foot"><span class="${i >= 0 && !lv.endless ? 'ward-stars' : 'ward-note'}">${foot}</span><span class="play">${locked ? 'Locked' : 'Play'}</span></span>`;
-      // a page off to the side comes to the middle first; the middle page plays
-      b.onclick = () => (shelf.realIndex % pages.length !== k ? shelf.slideToLoop(n) : locked ? null : i >= 0 && !store.get('dm-practised') ? askPractice(i) : go(i));
-      b.onfocus = () => shelf?.realIndex % pages.length !== k && shelf.slideToLoop(n);
+        <b>${i < 0 ? 'Practice ward' : lv.name}</b><span class="more"><span class="ward-goal">${goal}</span>
+        <span class="ward-foot"><span class="${i >= 0 && !lv.endless ? 'ward-stars' : 'ward-note'}">${foot}</span><span class="play">${locked ? 'Locked' : 'Play'}</span></span></span>`;
+      // the first click picks a ward (its card opens up); clicking the picked card plays it
+      b.onclick = () => (picked !== k ? pickWard(k) : locked ? null : i >= 0 && !store.get('dm-practised') ? askPractice(i) : go(i));
+      b.onfocus = () => picked !== k && pickWard(k);
       li.append(b);
       return li;
     }),
   );
-  const dots = pages.map(([i, lv], k) => {
-    const d = document.createElement('button');
-    d.type = 'button';
-    d.setAttribute('aria-label', i < 0 ? 'Practice' : lv.endless ? 'Endless' : `Ward ${i + 1}`);
-    d.onclick = () => shelf.slideToLoop(k);
-    return d;
-  });
-  $('shelf-dots').replaceChildren(...dots);
-  const syncDots = (sw) => dots.forEach((d, k) => d.setAttribute('aria-current', String(k === sw.realIndex % pages.length))); // sw: Swiper fires this while still being built
-  // open on the page a player most likely wants: practice first time, then the first ward without 3 stars
+  // open on the ward a player most likely wants: practice first time, then the first ward without 3 stars
   titleFirst = !store.get('dm-practised') ? 0 : 1 + Math.max(0, LEVELS.findIndex((lv) => (+store.get(`dm-stars-${lv.id}`) || 0) < 3));
-  // a ring of pages that never ends (Swiper coverflow with loop); the middle page faces you
-  shelf = new Swiper('#shelf-swiper', {
-    modules: [EffectCoverflow, Navigation],
-    effect: 'coverflow', coverflowEffect: { rotate: 30, stretch: -40, depth: 320, modifier: 1.2, slideShadows: true },
-    loop: true, centeredSlides: true, slidesPerView: 'auto', initialSlide: titleFirst, grabCursor: true,
-    speed: reduceMotion ? 0 : 450, observer: true, observeParents: true, // re-measures when the title screen is shown again
-    navigation: { prevEl: '#shelf-prev', nextEl: '#shelf-next' },
-    on: { init: syncDots, realIndexChange: syncDots },
-  });
+  pickWard(titleFirst);
 }
-
-// arrow keys turn the ring while the title is up (Swiper's own keyboard module would also fire while the title is hidden)
+function pickWard(k) {
+  picked = k;
+  [...$('wards').children].forEach((li, n) => li.firstElementChild.classList.toggle('on', n === k));
+}
+// arrow keys move between wards while the map is up
 addEventListener('keydown', (e) => {
-  if (mode !== 'title' || !$('ask').hidden || turning || !shelf || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+  if (mode !== 'title' || !$('ask').hidden || turning || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
   e.preventDefault();
-  e.key === 'ArrowLeft' ? shelf.slidePrev() : shelf.slideNext();
+  const n = $('wards').children.length, k = (picked + (e.key === 'ArrowLeft' ? n - 1 : 1)) % n;
+  pickWard(k);
+  $('wards').children[k].firstElementChild.focus();
 });
 
 // first time someone starts a ward without the practice: ask, once
@@ -1061,4 +1079,4 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 }
 
 // dev-only handle for playtests and trailer capture (stripped from production builds)
-if (import.meta.env.DEV) window.__dm = { world, get g() { return g; }, get tutorial() { return tutorial; }, build: (...a) => build(g, ...a), play, update: (dt) => update(g, dt), step: (...a) => tutorialStep(...a), pick: (label, p = 0.9) => select([{ label, p }], 0), get choice() { return choice; } };
+if (import.meta.env.DEV) window.__dm = { world, pad, get g() { return g; }, get tutorial() { return tutorial; }, build: (...a) => build(g, ...a), play, update: (dt) => update(g, dt), step: (...a) => tutorialStep(...a), pick: (label, p = 0.9) => select([{ label, p }], 0), get choice() { return choice; } };
