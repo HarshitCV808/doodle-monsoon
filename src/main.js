@@ -968,15 +968,23 @@ addEventListener('keydown', (e) => {
   e.preventDefault();
   stepWard(e.key === 'ArrowLeft' ? -1 : 1);
 });
-// horizontal scrolling: a sideways swipe on a trackpad, or the mouse wheel, flies to the next cloud
-let wheelAcc = 0, wheelAt = 0;
+// horizontal scrolling: one sideways swipe on a trackpad (or one mouse-wheel flick) = one ward.
+// A trackpad swipe arrives as a long stream of wheel events that keeps coasting for about a second, so after a step
+// the rest of that stream is ignored until it goes quiet, or a fresh, strong swipe starts.
+let wheelAcc = 0, wheelLocked = false, wheelAt = 0, wheelQuiet = 0;
 addEventListener('wheel', (e) => {
   if (!titleUp() || e.ctrlKey) return; // a pinch or Ctrl+wheel zooms the page as usual
   e.preventDefault();
-  wheelAcc += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-  if (Math.abs(wheelAcc) > 60 && performance.now() - wheelAt > 450) {
+  const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1; // Firefox reports a mouse wheel in lines
+  const d = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * unit;
+  clearTimeout(wheelQuiet);
+  wheelQuiet = setTimeout(() => ((wheelAcc = 0), (wheelLocked = false)), 160); // the swipe and its coasting have stopped
+  if (wheelLocked && !(performance.now() - wheelAt > 700 && Math.abs(d) > 25)) return;
+  wheelAcc = wheelLocked ? d : wheelAcc + d;
+  if (Math.abs(wheelAcc) > 40) {
     stepWard(Math.sign(wheelAcc));
     wheelAcc = 0;
+    wheelLocked = true;
     wheelAt = performance.now();
   }
 }, { passive: false });
