@@ -1,0 +1,182 @@
+// The title screen's 3D world: a low-poly Bengaluru on a floating slab, with a rain cloud over each ward.
+// It has its own scene and camera but draws with the game's renderer, so the Intel GPU never holds two WebGL contexts.
+// Buildings and trees are InstancedMeshes: the whole city is a handful of draw calls.
+import * as THREE from 'three';
+
+// where each level's cloud hovers (x east, z south; the slab is about 40 x 26), how dark it is, and the camera angle onto it
+export const SPOTS = {
+  practice: { x: -3, z: -2, y: 5.5, shade: '#eef2f4', angle: -0.5, label: 'Cubbon Park' },
+  koramangala: { x: 2, z: 4, y: 6, shade: '#d3dbe0', angle: 0, label: 'Koramangala' },
+  silkboard: { x: 6, z: 8.5, y: 6, shade: '#adb8bf', angle: 0.35, label: 'Silk Board' },
+  bellandur: { x: 12.5, z: 2.5, y: 6.5, shade: '#87949c', angle: 0.7, label: 'Bellandur' },
+  endless: { x: 0, z: -7, y: 8.5, shade: '#4c5860', angle: 0, label: 'the whole city', wide: true },
+};
+
+const rand = ((s) => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296))(7); // seeded, so the city looks the same every time
+const lambert = (color) => new THREE.MeshLambertMaterial({ color, flatShading: true });
+const RX = 20, RZ = 13; // the slab's half-width and half-depth
+const edge = (a) => 1 + 0.06 * Math.sin(3 * a) + 0.04 * Math.cos(5 * a + 1); // a wobbly, hand-drawn outline
+const inside = (x, z, m = 0.9) => { const a = Math.atan2(z / RZ, x / RX); return Math.hypot(x / RX, z / RZ) < m * edge(a); };
+const LAKES = [[13, 5.2, 2.6, 1.6], [-2.5, -5.5, 1.2, 0.9], [-5, -10, 1.6, 1.0], [7.5, 6, 1.1, 0.8]]; // Bellandur, Ulsoor, Hebbal, Madiwala
+const inLake = (x, z, pad = 0.4) => LAKES.some(([lx, lz, rx, rz]) => Math.hypot((x - lx) / (rx + pad), (z - lz) / (rz + pad)) < 1);
+
+export function createDiorama(renderer, ids) {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#25343d');
+  scene.fog = new THREE.Fog('#25343d', 45, 110);
+  scene.add(new THREE.HemisphereLight('#dfe9ef', '#3d4a3a', 1.7));
+  const sun = new THREE.DirectionalLight('#ffe2c0', 1.2);
+  sun.position.set(-20, 30, 15);
+  scene.add(sun);
+  const flash = new THREE.PointLight('#e8f0ff', 0, 60);
+  scene.add(flash);
+  const city = new THREE.Group();
+  scene.add(city);
+
+  // the slab: Bengaluru's outline, green on top, soil down the sides
+  const shape = new THREE.Shape();
+  for (let k = 0; k <= 64; k++) {
+    const a = (k / 64) * Math.PI * 2, r = edge(a);
+    shape[k ? 'lineTo' : 'moveTo'](Math.cos(a) * RX * r, Math.sin(a) * RZ * r);
+  }
+  const slab = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 3, bevelEnabled: false }).rotateX(Math.PI / 2), [lambert('#6f9b57'), lambert('#8a6a45')]);
+  city.add(slab); // top face at y = 0
+
+  const flat = (geo, color, y = 0.02) => { const m = new THREE.Mesh(geo.rotateX(-Math.PI / 2), lambert(color)); m.position.y = y; city.add(m); return m; };
+  // Outer Ring Road: a flat ellipse ring
+  const ring = new THREE.Shape(), hole = new THREE.Path();
+  ring.absellipse(1, 1, 12.5, 8.2, 0, Math.PI * 2);
+  hole.absellipse(1, 1, 12, 7.7, 0, Math.PI * 2);
+  ring.holes.push(hole);
+  flat(new THREE.ShapeGeometry(ring, 48), '#9aa0a3', 0.03);
+  flat(new THREE.PlaneGeometry(36, 0.5), '#9aa0a3', 0.025);
+  flat(new THREE.PlaneGeometry(0.5, 24), '#9aa0a3', 0.025);
+  for (const [x, z, rx, rz] of LAKES) {
+    const lake = flat(new THREE.CircleGeometry(1, 24), '#4a9fd6', 0.04);
+    lake.scale.set(rx, 1, rz); // the circle already lies flat, so its depth is z
+    lake.position.set(x, 0.04, z);
+  }
+
+  // buildings: taller near the centre, painted like the ward houses
+  const paints = ['#e9e6df', '#f2d27a', '#e86f3c', '#9cc8ef', '#f4a3a8', '#c8d6b9', '#d9b38c'].map((c) => new THREE.Color(c));
+  const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+  const homes = new THREE.InstancedMesh(box, new THREE.MeshLambertMaterial({ flatShading: true }), 520);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s3 = new THREE.Vector3(), p3 = new THREE.Vector3();
+  let n = 0;
+  for (let tries = 0; n < 520 && tries < 6000; tries++) {
+    const x = (rand() * 2 - 1) * RX, z = (rand() * 2 - 1) * RZ;
+    if (!inside(x, z) || inLake(x, z) || Math.abs(x) < 0.5 || Math.abs(z) < 0.5) continue; // off the slab, in a lake or on a main road
+    if (Math.hypot(x - SPOTS.practice.x, z - SPOTS.practice.z) < 2.2) continue; // Cubbon Park stays green
+    const centre = 1 - Math.min(1, Math.hypot(x / RX, z / RZ));
+    const w = 0.45 + rand() * 0.4, h = 0.3 + rand() * (0.4 + centre * 1.7);
+    homes.setMatrixAt(n, m4.compose(p3.set(x, 0, z), q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rand() * 0.6), s3.set(w, h, w * (0.7 + rand() * 0.6))));
+    homes.setColorAt(n++, paints[Math.floor(rand() * paints.length)]);
+  }
+  homes.count = n;
+  city.add(homes);
+
+  // trees: scattered, and a thick clump in Cubbon Park
+  const cone = new THREE.ConeGeometry(0.35, 1, 6).translate(0, 0.5, 0);
+  const trees = new THREE.InstancedMesh(cone, lambert('#3f7a3a'), 320);
+  let t = 0;
+  for (let tries = 0; t < 320 && tries < 4000; tries++) {
+    const park = t < 60;
+    const x = park ? SPOTS.practice.x + (rand() * 2 - 1) * 2 : (rand() * 2 - 1) * RX, z = park ? SPOTS.practice.z + (rand() * 2 - 1) * 2 : (rand() * 2 - 1) * RZ;
+    if (!inside(x, z, 0.95) || inLake(x, z, 0.1)) continue;
+    const h = 0.7 + rand() * 0.8;
+    trees.setMatrixAt(t++, m4.compose(p3.set(x, 0, z), q.identity(), s3.set(h, h, h)));
+  }
+  trees.count = t;
+  city.add(trees);
+
+  // a rain cloud over each ward: darker for harder wards, raining on its streets
+  const puff = new THREE.IcosahedronGeometry(1, 1);
+  const clouds = ids.map((id) => {
+    const sp = SPOTS[id], big = sp.wide ? 2.2 : 1;
+    const grp = new THREE.Group();
+    const mat = new THREE.MeshLambertMaterial({ color: sp.shade, flatShading: true, emissive: '#000000' });
+    for (const [x, y, z, r] of [[0, 0, 0, 1.3], [1.3, -0.2, 0.2, 1], [-1.3, -0.2, -0.1, 1.05], [0.5, 0.5, -0.4, 0.9], [-0.6, 0.4, 0.5, 0.85], [0, -0.3, 0.8, 0.8]]) {
+      const m = new THREE.Mesh(puff, mat);
+      m.position.set(x * big, y * big, z * big);
+      m.scale.setScalar(r * big);
+      grp.add(m);
+    }
+    // rain streaks under the cloud: short line segments that fall and wrap round
+    const count = sp.wide ? 60 : 24, pos = new Float32Array(count * 6), drops = [];
+    for (let k = 0; k < count; k++) drops.push({ x: (rand() * 2 - 1) * 1.6 * big, z: (rand() * 2 - 1) * 1.2 * big, y: -rand() * sp.y, v: 7 + rand() * 4 });
+    const lines = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3)), new THREE.LineBasicMaterial({ color: '#9fd2f0', transparent: true, opacity: 0.7 }));
+    grp.add(lines);
+    grp.position.set(sp.x, sp.y, sp.z);
+    city.add(grp);
+    return { id, sp, grp, mat, lines, pos, drops, phase: rand() * 6 };
+  });
+
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 300);
+  const look = new THREE.Vector3(), lookTo = new THREE.Vector3(), camTo = new THREE.Vector3();
+  let focus = 0, time = 0, lightning = 0, snap = true;
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), v = new THREE.Vector3();
+
+  function aim() {
+    const sp = clouds[focus].sp;
+    const d = sp.wide ? 44 : 27, h = sp.wide ? 36 : 21, a = sp.angle + Math.sin(time * 0.15) * 0.12; // a slow drift keeps the city alive
+    lookTo.set(sp.wide ? 1 : sp.x, sp.wide ? 2 : 1.5, sp.wide ? 0 : sp.z);
+    camTo.set(lookTo.x + Math.sin(a) * d, h, lookTo.z + Math.cos(a) * d);
+  }
+
+  return {
+    scene, camera,
+    setFocus(k, instant) { focus = k; snap ||= instant; },
+    update(dt, reduceMotion) {
+      time += dt;
+      aim();
+      const f = snap || reduceMotion ? 1 : 1 - Math.exp(-dt * 2.6); // eases into each ward
+      snap = false;
+      camera.position.lerp(camTo, f);
+      look.lerp(lookTo, f);
+      camera.lookAt(look);
+      for (const [k, c] of clouds.entries()) {
+        const on = k === focus;
+        c.grp.position.y = c.sp.y + (reduceMotion ? 0 : Math.sin(time * 1.2 + c.phase) * 0.25);
+        const s = c.grp.scale.x + ((on ? 1.25 : 1) - c.grp.scale.x) * Math.min(1, dt * 6);
+        c.grp.scale.setScalar(s);
+        c.mat.emissive.setScalar(on ? 0.12 : 0);
+        c.drops.forEach((d, i) => {
+          d.y -= d.v * dt;
+          if (d.y < -c.sp.y + 0.2) d.y = -0.6; // hit the ground: start again under the cloud
+          c.pos.set([d.x, d.y, d.z, d.x - 0.08, d.y - 0.5, d.z], i * 6);
+        });
+        c.lines.geometry.attributes.position.needsUpdate = true;
+      }
+      // the endless storm flashes now and then
+      const storm = clouds.find((c) => c.sp.wide);
+      if (storm && !reduceMotion && Math.random() < dt / 5) lightning = 1;
+      lightning = Math.max(0, lightning - dt * 3);
+      flash.intensity = lightning * 40;
+      if (storm) flash.position.set(storm.sp.x, storm.sp.y - 1, storm.sp.z);
+    },
+    render() {
+      const c = renderer.domElement, w = c.clientWidth, h = c.clientHeight;
+      // the title takes the top of the screen: shift the picture down so the city fills the space under it
+      if (camera.userData.w !== w || camera.userData.h !== h) {
+        camera.aspect = w / h;
+        camera.setViewOffset(w, h, 0, -h * 0.17, w, h);
+        camera.userData = { w, h };
+      }
+      renderer.render(scene, camera);
+    },
+    // which cloud is under a screen point (-1 for none)
+    pick(clientX, clientY) {
+      const r = renderer.domElement.getBoundingClientRect();
+      ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+      ray.setFromCamera(ndc, camera);
+      const hit = ray.intersectObjects(clouds.map((c) => c.grp), true).find((h) => h.object.isMesh);
+      return hit ? clouds.findIndex((c) => hit.object.parent === c.grp) : -1;
+    },
+    // where above a cloud its label goes, in client px (null when behind the camera)
+    labelAt(k) {
+      const c = clouds[k], r = renderer.domElement.getBoundingClientRect();
+      v.copy(c.grp.position).add(new THREE.Vector3(0, (c.sp.wide ? 4 : 2.2) * c.grp.scale.x, 0)).project(camera);
+      return v.z > 1 ? null : { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+    },
+  };
+}

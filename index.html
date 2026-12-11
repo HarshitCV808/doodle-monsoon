@@ -149,19 +149,16 @@
             <button id="mute-title" class="ghost small mute" type="button" aria-pressed="false">Sound on</button>
           </div>
         </header>
-        <h2 class="sr-only" id="wards-head">Pick a ward on the map</h2>
-        <div class="map">
-          <!-- a doodle of Bengaluru, not a real map: city edge, Outer Ring Road, the two main roads, Bellandur Lake -->
-          <svg viewBox="0 0 160 90" aria-hidden="true">
-            <path class="city" d="M14 46 C12 20 40 6 78 7 C114 6 146 18 147 44 C149 72 118 86 80 86 C42 87 16 74 14 46 Z" />
-            <ellipse class="orr" cx="80" cy="47" rx="42" ry="27" />
-            <path class="road" d="M80 7 V86 M14 46 H147" />
-            <path class="lake" d="M132 54 c6 -6 16 -2 14 6 c-1 8 -12 9 -16 3 z" />
-            <text x="131" y="72">Bellandur Lake</text>
-            <text class="orr-t" x="99" y="18">Outer Ring Road</text>
-            <text class="city-t" x="24" y="30">BENGALURU</text>
-          </svg>
-          <ul id="wards" aria-labelledby="wards-head"></ul>
+        <h2 class="sr-only" id="wards-head">Pick a ward: each rain cloud is a level</h2>
+        <!-- the 3D city behind is drawn on the game canvas (diorama.js); these sit on top of it -->
+        <div id="cloud-tags" aria-labelledby="wards-head"></div>
+        <div class="ward-pick">
+          <div class="ward-card" id="ward-card" aria-live="polite"></div>
+          <div class="ward-nav">
+            <button id="ward-prev" class="ward-arrow" type="button" aria-label="Previous ward">‹</button>
+            <span class="ward-help">Scroll sideways, drag, or use the arrow keys</span>
+            <button id="ward-next" class="ward-arrow" type="button" aria-label="Next ward">›</button>
+          </div>
         </div>
       </div>
     </main>

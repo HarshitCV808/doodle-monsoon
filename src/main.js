@@ -8,12 +8,14 @@ import { ai, initAI, classify, benchmark } from './ai.js';
 import { DRAWABLES, interpret, SURE } from './drawables.js';
 import * as hud from './hud.js';
 import { unlock, setRain, sfx, setMuted, isMuted, onMuteChange } from './audio.js';
+import { createDiorama } from './diorama.js';
 
 const { $ } = hud;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const IDLE_PLAY = 90, IDLE_RESULT = 45; // kiosk: back to the title when nobody touches it
 
 const world = createWorld($('scene'));
+const diorama = createDiorama(world.renderer, ['practice', 'koramangala', 'silkboard', 'bellandur', 'endless']); // the title's 3D city
 let g = null, levelIndex = 0, mode = 'title', choice = null, tutorial = null, idle = 0, aiReady = false;
 const levelAt = (i) => (i < 0 ? PRACTICE : LEVELS[i] || ENDLESS); // -1 is the practice ward, 3 the endless storm
 const starText = (n) => '★'.repeat(n) + '☆'.repeat(3 - n);
@@ -80,8 +82,8 @@ function introTitle() {
   at(card.querySelector('.lede'), [{ opacity: 0 }, { opacity: 1 }], 300, 1050);
   at(card.querySelector('.title-actions'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 300, 1150);
   // the map appears, then the ward cards are pinned on it one after another
-  at(card.querySelector('.map > svg'), [{ opacity: 0 }, { opacity: 1 }], 400, 600);
-  card.querySelectorAll('#wards li').forEach((li, k) => at(li, [{ opacity: 0, transform: 'translateY(-24px)' }, { opacity: 1, transform: 'none' }], 380, 800 + k * 70));
+  at(card.querySelector('.ward-pick'), [{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], 400, 800);
+  at($('cloud-tags'), [{ opacity: 0 }, { opacity: 1 }], 400, 1000);
 }
 
 // the loading page turns over like a notebook page, revealing the title
@@ -677,6 +679,7 @@ function begin(i) {
 
 function play(i) {
   mode = 'play';
+  $('scene').style.cursor = ''; // the title's grab/pointer cursor stays on the title
   kbAt = kbFrom = null;
   $('title').hidden = $('result').hidden = true;
   $('hud').hidden = false;
@@ -889,7 +892,7 @@ function turnPage(label, swap) {
 const go = (i) => turnPage(levelAt(i).name, () => play(i));
 
 // title: the three wards with their goals and your best stars
-// a hand-drawn map of Bengaluru with each ward's card pinned where the ward really is
+// the title: a 3D Bengaluru (diorama.js) with a rain cloud over each ward. Scroll sideways to fly from cloud to cloud.
 const DOODLES = {
   practice: '<path d="M30 30h140M30 50h140M50 18v46M80 18v46M110 18v46M140 18v46"/><path class="water" d="M20 66c12-5 20 5 32 0s20 5 32 0"/>',
   koramangala: '<rect x="62" y="22" width="76" height="40" rx="3"/><path class="warm" d="M104 14l-14 24h14l-10 22"/><path class="water" d="M30 66c14-5 24 5 38 0s24 5 38 0 24 5 38 0"/>',
@@ -897,55 +900,92 @@ const DOODLES = {
   bellandur: '<path d="M40 64V14h26v50M78 64V24h24v40M114 64V30h22v34"/><path d="M48 24h10M48 36h10M86 34h8M120 40h10"/><path class="water" d="M20 68c14-5 24 5 38 0s24 5 38 0 24 5 38 0 24 5 30 0"/><circle class="water" cx="160" cy="58" r="5"/>',
   endless: '<path d="M54 40c-14 0-14-20 2-18 4-14 26-14 30 0 14-6 26 6 18 18z"/><path class="water" d="M62 50l-6 14M80 50l-6 14M98 50l-6 14M116 50l-6 14M134 44l-6 14"/>',
 };
-// where each card's pin sits on the map, in % (the card hangs above its pin)
-const PINS = { practice: [13, 92], koramangala: [44, 60], silkboard: [57, 96], bellandur: [74, 56], endless: [88, 30] };
-let titleFirst = 0, picked = 0;
+let titleFirst = 0, picked = 0, titlePages = [];
 function renderTitle() {
   const endlessOpen = store.get(`dm-stars-${LEVELS.at(-1).id}`) != null;
   const best = +store.get('dm-best-endless') || 0;
-  const pages = [[-1, PRACTICE], ...LEVELS.map((lv, i) => [i, lv]), [LEVELS.length, ENDLESS]];
-  $('wards').replaceChildren(
-    ...pages.map(([i, lv], k) => {
-      const li = document.createElement('li');
-      [li.style.left, li.style.top] = PINS[lv.id].map((v) => `${v}%`);
-      li.style.setProperty('--r', `${[-4, 3, -2, 4, -3][k]}deg`);
-      const b = document.createElement('button');
-      const locked = lv.endless && !endlessOpen;
-      b.type = 'button';
-      b.className = `pin${i < 0 ? ' sticky' : ''}${locked ? ' locked' : ''}`;
-      b.disabled = !aiReady;
-      const stars = +store.get(`dm-stars-${lv.id}`) || 0;
-      const kicker = i < 0 ? 'Practice' : lv.endless ? 'Endless' : `Ward ${i + 1}`;
-      const goal = locked ? 'Finish Ward 3 to unlock the storm that never stops.' : i < 0 ? 'Learn the wall, drain, ladder and boat. About 2 minutes.' : lv.goal.text;
-      const foot = i < 0 ? (store.get('dm-practised') ? 'done before' : 'start here')
-        : lv.endless ? (best ? `best ${Math.floor(best / 60)}:${String(best % 60).padStart(2, '0')}` : '')
-        : `<span aria-label="${stars} of 3 stars">${starText(stars)}</span>`;
-      b.innerHTML = `<span class="kicker">${kicker}</span><svg viewBox="0 0 190 76" aria-hidden="true">${DOODLES[lv.id]}</svg>
-        <b>${i < 0 ? 'Practice ward' : lv.name}</b><span class="more"><span class="ward-goal">${goal}</span>
-        <span class="ward-foot"><span class="${i >= 0 && !lv.endless ? 'ward-stars' : 'ward-note'}">${foot}</span><span class="play">${locked ? 'Locked' : 'Play'}</span></span></span>`;
-      // the first click picks a ward (its card opens up); clicking the picked card plays it
-      b.onclick = () => (picked !== k ? pickWard(k) : locked ? null : i >= 0 && !store.get('dm-practised') ? askPractice(i) : go(i));
-      b.onfocus = () => picked !== k && pickWard(k);
-      li.append(b);
-      return li;
+  titlePages = [[-1, PRACTICE], ...LEVELS.map((lv, i) => [i, lv]), [LEVELS.length, ENDLESS]].map(([i, lv]) => {
+    const locked = lv.endless && !endlessOpen, stars = +store.get(`dm-stars-${lv.id}`) || 0;
+    return {
+      i, lv, locked,
+      kicker: i < 0 ? 'Practice' : lv.endless ? 'Endless' : `Ward ${i + 1}`,
+      name: i < 0 ? 'Practice ward' : lv.name,
+      goal: locked ? 'Finish Ward 3 to unlock the storm that never stops.' : i < 0 ? 'Learn the wall, drain, ladder and boat. About 2 minutes.' : lv.goal.text,
+      foot: i < 0 ? `<span class="ward-note">${store.get('dm-practised') ? 'done before' : 'start here'}</span>`
+        : lv.endless ? `<span class="ward-note">${best ? `best ${Math.floor(best / 60)}:${String(best % 60).padStart(2, '0')}` : ''}</span>`
+        : `<span class="ward-stars" aria-label="${stars} of 3 stars">${starText(stars)}</span>`,
+    };
+  });
+  // one label per cloud; clicking a label picks that ward (or plays it if it is already picked)
+  $('cloud-tags').replaceChildren(
+    ...titlePages.map((p, k) => {
+      const b = Object.assign(document.createElement('button'), { type: 'button', textContent: p.kicker, onclick: () => (picked === k ? playPicked() : pickWard(k)) });
+      b.setAttribute('aria-label', `${p.kicker}: ${p.name}`);
+      return b;
     }),
   );
   // open on the ward a player most likely wants: practice first time, then the first ward without 3 stars
   titleFirst = !store.get('dm-practised') ? 0 : 1 + Math.max(0, LEVELS.findIndex((lv) => (+store.get(`dm-stars-${lv.id}`) || 0) < 3));
-  pickWard(titleFirst);
+  pickWard(titleFirst, true);
 }
-function pickWard(k) {
+function pickWard(k, instant) {
   picked = k;
-  [...$('wards').children].forEach((li, n) => li.firstElementChild.classList.toggle('on', n === k));
+  diorama.setFocus(k, instant);
+  const p = titlePages[k];
+  $('ward-card').innerHTML = `<svg viewBox="0 0 190 76" aria-hidden="true">${DOODLES[p.lv.id]}</svg>
+    <span class="kicker">${p.kicker}<small>${p.name}</small></span><span class="ward-goal">${p.goal}</span>
+    <span class="ward-foot">${p.foot}<button class="play${p.locked ? ' locked' : ''}" type="button" ${aiReady ? '' : 'disabled'}>${p.locked ? 'Locked' : 'Play'}</button></span>`;
+  $('ward-card').querySelector('.play').onclick = playPicked;
+  [...$('cloud-tags').children].forEach((b, n) => b.setAttribute('aria-current', String(n === k)));
 }
-// arrow keys move between wards while the map is up
+function playPicked() {
+  const { i, locked } = titlePages[picked];
+  if (locked || !aiReady) return;
+  i >= 0 && !store.get('dm-practised') ? askPractice(i) : go(i);
+}
+const stepWard = (d) => pickWard((picked + d + titlePages.length) % titlePages.length);
+$('ward-prev').onclick = () => stepWard(-1);
+$('ward-next').onclick = () => stepWard(1);
+const titleUp = () => mode === 'title' && $('ask').hidden && !turning;
 addEventListener('keydown', (e) => {
-  if (mode !== 'title' || !$('ask').hidden || turning || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+  if (!titleUp() || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
   e.preventDefault();
-  const n = $('wards').children.length, k = (picked + (e.key === 'ArrowLeft' ? n - 1 : 1)) % n;
-  pickWard(k);
-  $('wards').children[k].firstElementChild.focus();
+  stepWard(e.key === 'ArrowLeft' ? -1 : 1);
 });
+// horizontal scrolling: a sideways swipe on a trackpad, or the mouse wheel, flies to the next cloud
+let wheelAcc = 0, wheelAt = 0;
+addEventListener('wheel', (e) => {
+  if (!titleUp()) return;
+  e.preventDefault();
+  wheelAcc += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+  if (Math.abs(wheelAcc) > 60 && performance.now() - wheelAt > 450) {
+    stepWard(Math.sign(wheelAcc));
+    wheelAcc = 0;
+    wheelAt = performance.now();
+  }
+}, { passive: false });
+// on the 3D city: drag sideways to fly to the next cloud, click a cloud to pick it, click the picked one to play
+let titleDown = null;
+$('scene').addEventListener('pointerdown', (e) => titleUp() && (titleDown = e.clientX));
+$('scene').addEventListener('pointerup', (e) => {
+  if (!titleUp() || titleDown == null) return;
+  const dx = e.clientX - titleDown;
+  titleDown = null;
+  if (Math.abs(dx) > 40) return stepWard(dx < 0 ? 1 : -1);
+  const k = diorama.pick(e.clientX, e.clientY);
+  if (k >= 0) k === picked ? playPicked() : pickWard(k);
+});
+$('scene').addEventListener('pointermove', (e) => titleUp() && ($('scene').style.cursor = diorama.pick(e.clientX, e.clientY) >= 0 ? 'pointer' : 'grab'));
+function titleFrame(dt) {
+  diorama.update(dt, reduceMotion);
+  diorama.render();
+  const top = $('title').querySelector('.title-head').getBoundingClientRect().bottom + 24; // a label never sits on the title text
+  [...$('cloud-tags').children].forEach((b, k) => {
+    const at = diorama.labelAt(k);
+    b.hidden = !at || at.y < top;
+    if (at) b.style.transform = `translate(${at.x}px, ${at.y}px)`;
+  });
+}
 
 // first time someone starts a ward without the practice: ask, once
 let askFor = 0;
@@ -1009,7 +1049,12 @@ function frame(now) {
     world.resize();
   }
   idle += dt;
-  if (mode === 'title' && g.over) begin(0), (g.events = {});
+  if (mode === 'title') {
+    titleFrame(dt);
+    setRain(0.5);
+    hud.tickPerf(dt);
+    return requestAnimationFrame(frame);
+  }
   tickCountdown(dt);
   update(g, dt);
   syncWater(world, g.sim, dt);

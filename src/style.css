@@ -197,10 +197,13 @@ button { font: inherit; cursor: pointer; }
 /* ---- screens ---- */
 .screen { position: fixed; inset: 0; display: flex; padding: 24px; overflow: auto; }
 .screen > * { margin: auto; } /* centred, but scrolls from the top when taller than the window */
-#title { background: radial-gradient(ellipse at 50% 70%, rgba(27, 42, 51, 0.35) 0%, rgba(27, 42, 51, 0.88) 75%); padding-inline: 0; }
-.title-card { width: 100%; display: flex; flex-direction: column; align-items: center; }
+/* the title floats over the 3D city: clicks pass through to the canvas except on the title's own controls */
+#title { background: linear-gradient(rgba(27, 42, 51, 0.75), transparent 34%, transparent 70%, rgba(27, 42, 51, 0.7)); padding: 20px 0; pointer-events: none; }
+#title button, #title .title-head { pointer-events: auto; }
+.title-card { width: 100%; min-height: 100%; margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
 .title-head { text-align: center; padding-inline: 24px; }
 .title-head .lede { margin-inline: auto; }
+@media (max-height: 900px) { .title-head .lede { display: none; } } /* short screens: the 3D city gets the room; the tagline says it */
 .title-head .title-actions { justify-content: center; }
 .title-card h1 {
   font: 700 clamp(3rem, 6.5vw, 5.6rem)/0.9 var(--hand); margin: 0 0 12px; color: var(--paper);
@@ -220,44 +223,46 @@ button { font: inherit; cursor: pointer; }
 .title-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 /* the Start button doubles as the AI download bar */
 
-/* the wards: notebook cards pinned on a doodle map of Bengaluru. The picked card opens up to show its job and Play. */
-.map { position: relative; width: min(1100px, 94vw, calc((100vh - 300px) * 16 / 9)); aspect-ratio: 16 / 9; margin-top: 4px; }
-.map > svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.map .city { fill: var(--paper); stroke: var(--ink); stroke-width: 1.2; }
-.map .orr { stroke: #c0661a; stroke-width: 1; stroke-dasharray: 3 2; }
-.map .road { stroke: #9aa3a8; stroke-width: 0.8; }
-.map .lake { fill: #9cc8ef; stroke: #4a9fd6; stroke-width: 0.8; }
-.map text { font: 700 3.4px var(--hand); fill: #4a9fd6; stroke: none; }
-.map .orr-t { fill: #c0661a; }
-.map .city-t { font-size: 4.2px; fill: var(--ink); }
-#wards { list-style: none; margin: 0; padding: 0; }
-#wards li { position: absolute; width: 15%; transform: translate(-50%, -100%); }
-.pin {
-  all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 2px; width: 100%; position: relative;
-  padding: 8px 10px 10px 16px; border-radius: 3px; color: var(--ink-text); transform: rotate(var(--r)); transform-origin: 50% 100%; /* grows upward, away from the map edge */
-  background: var(--paper) linear-gradient(var(--grid) 1px, transparent 1px) 0 8px / 100% 16px; box-shadow: 0 8px 18px rgba(0, 0, 0, 0.4);
-  transition: transform 200ms var(--ease-out), box-shadow 200ms;
+/* the wards: a rain cloud over each place in the 3D city. Labels follow the clouds; the picked ward's card sits at the bottom. */
+#cloud-tags button {
+  all: unset; position: fixed; left: 0; top: 0; cursor: pointer; white-space: nowrap; font: 700 1.05rem/1 var(--hand); color: var(--ink);
+  background: var(--paper); padding: 5px 10px; border-radius: 999px; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35); translate: -50% -100%;
+  transition: background-color 160ms, scale 160ms var(--ease-out);
 }
-.pin::before { content: ''; position: absolute; left: 50%; top: -6px; width: 13px; height: 13px; margin-left: -6.5px; border-radius: 50%; background: #e0444e; box-shadow: 0 2px 3px rgba(0, 0, 0, 0.4); } /* the drawing pin */
-.pin.sticky { background: #f6dd7a; }
-.pin .kicker { font: 700 1.25rem/1 var(--hand); color: var(--ink); }
-.pin svg { width: 100%; height: auto; aspect-ratio: 190 / 76; fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; margin: 2px 0; }
-.pin svg .water { stroke: #4a9fd6; }
-.pin svg .warm { stroke: #c0661a; }
-.pin b { font-size: 0.82rem; line-height: 1.2; }
-.pin .more { display: none; flex-direction: column; gap: 4px; }
-.pin .ward-goal { font-size: 0.8rem; line-height: 1.3; }
-.pin .ward-foot { display: flex; justify-content: space-between; align-items: center; }
-.pin .ward-stars { color: var(--ink); font-size: 1rem; letter-spacing: 1px; }
-.pin .ward-note { font: 400 0.95rem/1 var(--hand); color: var(--ink); }
-.pin .play { font: 700 1.05rem/1 var(--hand); color: var(--ink); background: var(--auto); padding: 6px 12px; border-radius: 6px; }
-.pin.locked .play { background: transparent; border: 2px dashed var(--muted); color: var(--muted); }
-.pin.on { transform: rotate(0deg) scale(1.22); z-index: 5; box-shadow: 0 16px 30px rgba(0, 0, 0, 0.5); }
-#wards li:has(.on) { z-index: 5; }
-.pin.on .more { display: flex; }
-@media (hover: hover) and (pointer: fine) { .pin:not(.on):hover { transform: rotate(0deg) scale(1.06); } }
-.pin:focus-visible { outline: 3px solid var(--auto); outline-offset: 3px; }
-.pin:disabled { cursor: progress; }
+#cloud-tags button[aria-current='true'] { background: var(--auto); scale: 1.12; }
+#cloud-tags button:focus-visible { outline: 3px solid var(--auto); outline-offset: 2px; }
+#cloud-tags button[hidden] { display: none; }
+@media (hover: hover) and (pointer: fine) { #cloud-tags button:not([aria-current='true']):hover { background: #fff; } }
+.ward-pick { display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.ward-card {
+  pointer-events: auto; width: min(460px, 92vw); display: grid; grid-template-columns: auto 1fr; gap: 2px 16px; align-items: center;
+  padding: 14px 18px 14px 28px; border-radius: var(--radius-paper); color: var(--ink-text); position: relative;
+  background: var(--paper) linear-gradient(var(--grid) 1px, transparent 1px) 0 10px / 100% 22px; box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45);
+}
+.ward-card::before { content: ''; position: absolute; top: 0; bottom: 0; left: 16px; width: 2px; background: rgba(200, 50, 59, 0.45); }
+.ward-card svg { grid-row: 1 / span 3; width: 120px; height: auto; aspect-ratio: 190 / 76; fill: none; stroke: var(--ink); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+.ward-card svg .water { stroke: #4a9fd6; }
+.ward-card svg .warm { stroke: #c0661a; }
+.ward-card .kicker { font: 700 1.5rem/1 var(--hand); color: var(--ink); }
+.ward-card .kicker small { font-size: 1rem; color: var(--muted); margin-left: 6px; }
+.ward-card .ward-goal { font-size: 0.95rem; }
+.ward-card .ward-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.ward-card .ward-stars { color: var(--ink); font-size: 1.2rem; letter-spacing: 2px; }
+.ward-card .ward-note { font: 400 1.1rem/1 var(--hand); color: var(--ink); }
+.ward-card .play { all: unset; cursor: pointer; font: 700 1.3rem/1 var(--hand); color: var(--ink); background: var(--auto); padding: 8px 18px; border-radius: 6px; transition: transform 160ms var(--ease-out); }
+.ward-card .play:active { transform: scale(0.96); }
+.ward-card .play:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.ward-card .play:disabled { cursor: progress; opacity: 0.6; }
+.ward-card .play.locked { background: transparent; border: 2px dashed var(--muted); color: var(--muted); cursor: default; }
+.ward-nav { display: flex; align-items: center; gap: 12px; color: var(--paper); font-size: 0.9rem; pointer-events: none; }
+.ward-arrow {
+  all: unset; pointer-events: auto; cursor: pointer; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%;
+  font: 700 2rem/1 var(--hand); color: var(--paper); background: rgba(27, 42, 51, 0.7); border: 1.5px solid rgba(243, 246, 242, 0.45);
+  transition: transform 160ms var(--ease-out), background-color 160ms;
+}
+.ward-arrow:active { transform: scale(0.95); }
+.ward-arrow:focus-visible { outline: 3px solid var(--auto); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .ward-arrow:hover { background: rgba(27, 42, 51, 0.95); } }
 #ask { background: rgba(27, 42, 51, 0.7); z-index: 10; }
 
 .stars { font-size: 2rem; letter-spacing: 4px; margin: 0 0 4px; color: var(--ink); } /* ink, not yellow: yellow on paper is 1.5:1 */
