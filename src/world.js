@@ -4,7 +4,7 @@ import { N, idx } from './sim.js';
 import { decorate, cityExtras } from './scenery.js';
 import { makePeople, busGeo, MODEL_MAT } from './models.js';
 
-export const WATER_RAMP = ['#86cbe8', '#4a9fd6', '#2467b0', '#0d2f63']; // one hue, falling lightness: readable for every colour-vision type
+const WATER_RAMP = ['#86cbe8', '#4a9fd6', '#2467b0', '#0d2f63']; // one hue, falling lightness: readable for every colour-vision type
 
 const HOUSE_PAINT = ['#e8a7b8', '#9fd8c3', '#e9c46a', '#9cc3e6', '#f1b38a', '#c7b8e8']; // pastel Bengaluru houses
 const GROUND = { ground: '#6f8f55', road: '#585c60', canal: '#4d5a4a', lake: '#55705a' };
@@ -35,7 +35,7 @@ export function createWorld(canvas) {
   scene.add(world.rain);
 
   world.resize = () => {
-    const w = canvas.clientWidth, h = canvas.clientHeight, upright = w / h < 0.9;
+    const w = canvas.clientWidth, h = canvas.clientHeight, upright = w / h <= 0.9; // same test as the CSS sheet layout (max-aspect-ratio: 9/10)
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     // narrow screens (an upright phone): step back rather than widen the lens, so the whole ward still fits across
@@ -51,8 +51,12 @@ export function createWorld(canvas) {
     const sy = playing && upright ? pad.offsetHeight / 2 : 0;
     camera.setViewOffset(w, h, sx, sy, w, h);
     camera.updateProjectionMatrix();
+    if (playing) document.documentElement.style.setProperty('--sheet-h', `${pad.offsetHeight}px`); // the Monsoon AI message sits just above the sheet
   };
   addEventListener('resize', world.resize);
+  // the notebook grows when guesses and hints appear: re-frame so the ward never slides under it
+  const notebook = document.getElementById('notebook');
+  if (notebook) new ResizeObserver(() => world.resize()).observe(notebook);
   world.resize();
   return world;
 }

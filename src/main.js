@@ -9,6 +9,7 @@ import { DRAWABLES, interpret, SURE } from './drawables.js';
 import * as hud from './hud.js';
 import { unlock, setRain, sfx, setMuted, isMuted, onMuteChange } from './audio.js';
 import { createDiorama } from './diorama.js';
+import { createSwipe, chooseGuess } from './input.js';
 
 const { $ } = hud;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -250,10 +251,8 @@ function showGuesses(top, prefer = -1) {
       return li;
     }),
   );
-  // a traced tool first; else a real tool the AI gives at least 15% beats a 'won't help' top guess; never a tool from a later ward
-  const usable = (r) => { const d = describe(r); return d.key !== 'decoy' && !d.later; };
-  const tool = top[0].p < SURE ? top.findIndex((r) => usable(r) && r.p >= 0.15) : -1; // a confident 'cat' stays a cat
-  select(top, prefer >= 0 ? prefer : tool >= 0 ? tool : Math.max(0, top.findIndex((r) => !describe(r).later)));
+  // the picking rule lives in input.js (and is tested there)
+  select(top, chooseGuess(top, { traced: prefer, sure: SURE, info: (r) => { const d = describe(r); return { usable: d.key !== 'decoy' && !d.later, later: !!d.later }; } }));
 }
 
 function select(top, i) {
@@ -968,25 +967,17 @@ addEventListener('keydown', (e) => {
   e.preventDefault();
   stepWard(e.key === 'ArrowLeft' ? -1 : 1);
 });
-// horizontal scrolling: one sideways swipe on a trackpad (or one mouse-wheel flick) = one ward.
-// A trackpad swipe arrives as a long stream of wheel events that keeps coasting for about a second, so after a step
-// the rest of that stream is ignored until it goes quiet, or a fresh, strong swipe starts.
-let wheelAcc = 0, wheelLocked = false, wheelAt = 0, wheelQuiet = 0;
+// horizontal scrolling: one sideways swipe on a trackpad (or one mouse-wheel notch) = one ward (rule in input.js)
+const swipe = createSwipe();
+let wheelQuiet = 0;
 addEventListener('wheel', (e) => {
   if (!titleUp() || e.ctrlKey) return; // a pinch or Ctrl+wheel zooms the page as usual
   e.preventDefault();
   const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1; // Firefox reports a mouse wheel in lines
-  const d = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * unit;
   clearTimeout(wheelQuiet);
-  wheelQuiet = setTimeout(() => ((wheelAcc = 0), (wheelLocked = false)), 160); // the swipe and its coasting have stopped
-  if (wheelLocked && !(performance.now() - wheelAt > 700 && Math.abs(d) > 25)) return;
-  wheelAcc = wheelLocked ? d : wheelAcc + d;
-  if (Math.abs(wheelAcc) > 40) {
-    stepWard(Math.sign(wheelAcc));
-    wheelAcc = 0;
-    wheelLocked = true;
-    wheelAt = performance.now();
-  }
+  wheelQuiet = setTimeout(swipe.quiet, 160); // the swipe and its coasting have stopped
+  const step = swipe.feed((Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * unit);
+  if (step) stepWard(step);
 }, { passive: false });
 // on the 3D city: drag sideways to fly to the next cloud, click a cloud to pick it, click the picked one to play
 let titleDown = null;

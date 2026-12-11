@@ -124,3 +124,5 @@ for (const lv of LEVELS) {
 }
 
 console.log('sim ok');
+
+await import('./input.test.mjs'); // the input rules too, so npm test and every build check them

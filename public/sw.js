@@ -1,4 +1,4 @@
-// Offline support: cache everything the game has loaded, serve from cache first, refresh the page shell in the background.
+// Offline support: cache everything the game has loaded, serve from cache first, refresh the rest in the background.
 const CACHE = 'doodle-monsoon-v1';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
@@ -6,12 +6,17 @@ self.addEventListener('message', (e) => {
   if (e.data?.cache) e.waitUntil(caches.open(CACHE).then((c) => c.addAll(e.data.cache).catch(() => {})));
 });
 self.addEventListener('fetch', (e) => {
-  const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
-  const fresh = fetch(req).then((res) => {
+  const req = e.request, url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin) return;
+  const save = (res) => {
     if (res.ok) caches.open(CACHE).then((c) => c.put(req, res.clone()));
     return res;
-  });
-  // pages: network first so a new deploy shows up; everything else (hashed assets, model, wasm): cache first
+  };
+  // build files carry a hash in their name and never change: a cached copy needs no network at all
+  // (refreshing them every visit re-downloaded the 15 MB AI engine each time, costly on mobile data)
+  if (url.pathname.includes('/assets/')) return e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then(save)));
+  // pages: network first so a new deploy shows up; the model, sounds and fonts: cache first, refreshed in the background
+  const fresh = fetch(req).then(save);
+  fresh.catch(() => {}); // offline: the cached copy answers, no error needed
   e.respondWith(req.mode === 'navigate' ? fresh.catch(() => caches.match(req)) : caches.match(req).then((hit) => hit || fresh));
 });

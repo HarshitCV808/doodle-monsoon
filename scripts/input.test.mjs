@@ -1,0 +1,44 @@
+// Checks for src/input.js: the title's swipe rule and the guess-picking rule (both had bugs once).
+import assert from 'node:assert/strict';
+import { createSwipe, chooseGuess } from '../src/input.js';
+
+// a trackpad swipe: a short rise, then coasting that decays; `stop` cuts the coasting (a finger touching again)
+const swipe = (peak, decay, coastFrames = 200) => {
+  const ds = [0.1, 0.3, 0.7, 1, 1].map((k) => peak * k);
+  for (let v = peak * 0.9, n = 0; v > 0.5 && n < coastFrames; v *= decay, n++) ds.push(v);
+  return ds;
+};
+const steps = (s, ds) => ds.reduce((n, d) => n + Math.abs(s.feed(d)), 0);
+
+{
+  const s = createSwipe();
+  assert.equal(steps(s, swipe(40, 0.93)), 1, 'one swipe, coasting included, moves one ward');
+  s.quiet();
+  assert.equal(steps(s, swipe(110, 0.975)), 1, 'a hard flick with long, strong coasting still moves one ward');
+  s.quiet();
+  assert.equal(steps(s, swipe(40, 0.93)) + (s.quiet(), steps(s, swipe(40, 0.93))), 2, 'two swipes with a pause between: two wards');
+  s.quiet();
+  // a new swipe while the first is still coasting (the OS stops the coasting when the fingers land)
+  assert.equal(steps(s, [...swipe(60, 0.975, 40), ...swipe(50, 0.95)]), 2, 'a new swipe during coasting counts');
+  s.quiet();
+  assert.equal(steps(s, [...swipe(60, 0.975, 30), ...swipe(-50, 0.95)]), 2, 'so does a swipe back the other way');
+  s.quiet();
+  const back = createSwipe();
+  assert.equal(back.feed(-100), -1, 'a backwards mouse notch moves back');
+  // separate mouse-wheel notches (the stream goes quiet between them)
+  const m = createSwipe();
+  assert.equal([100, 100, 100].reduce((n, d) => (m.quiet(), n + Math.abs(m.feed(d))), 0), 3, 'each wheel notch is one ward');
+  assert.equal(createSwipe().feed(3 * 16), 1, 'a Firefox line-mode notch (3 lines x 16 px) is enough');
+}
+
+{
+  const info = (r) => ({ usable: r.tool && !r.later, later: !!r.later });
+  const cat = { label: 'cat', p: 0.62 }, tree = { label: 'tree', p: 0.16, tool: true };
+  assert.equal(chooseGuess([cat, tree], { sure: 0.5, info }), 0, 'a confident decoy stays the decoy');
+  assert.equal(chooseGuess([{ label: 'cat', p: 0.4 }, tree], { sure: 0.5, info }), 1, 'an unsure decoy loses to a 15% tool');
+  assert.equal(chooseGuess([{ label: 'cat', p: 0.4 }, { label: 'tree', p: 0.1, tool: true }], { sure: 0.5, info }), 0, 'below 15% the tool does not win');
+  assert.equal(chooseGuess([{ label: 'bridge', p: 0.7, tool: true, later: true }, tree], { sure: 0.5, info }), 1, 'a later-ward tool is never auto-picked');
+  assert.equal(chooseGuess([cat, tree], { traced: 1, sure: 0.5, info }), 1, 'the traced tool always wins');
+}
+
+console.log('input ok');

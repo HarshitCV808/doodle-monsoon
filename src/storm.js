@@ -4,7 +4,7 @@ import { createDirector, directorStep } from './director.js';
 
 export const TICK = 1 / 20;
 // Illustrative repair + contents cost per second per metre of water above the plinth (₹), not survey data.
-export const DAMAGE = { house: 25000, hospital: 120000 };
+const DAMAGE = { house: 25000, hospital: 120000 };
 export const PLINTH = 0.12; // m of water a building shrugs off
 export const STRANDED = 0.35; // m at a house door that traps people
 

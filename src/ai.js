@@ -89,7 +89,7 @@ async function loadGPU(onChange) {
 }
 
 let ws, pending = [];
-export function probeOpenVINO(onChange) {
+function probeOpenVINO(onChange) {
   try {
     ws = new WebSocket(OV_URL);
   } catch {

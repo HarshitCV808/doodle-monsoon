@@ -169,7 +169,7 @@ export function createDiorama(renderer, ids) {
       // the title takes the top of the screen: shift the picture down so the city fills the space under it
       if (camera.userData.w !== w || camera.userData.h !== h) {
         camera.aspect = w / h;
-        camera.setViewOffset(w, h, 0, -h * (w / h < 0.9 ? 0.04 : 0.17), w, h); // upright phones have room above the city
+        camera.setViewOffset(w, h, 0, -h * (w / h <= 0.9 ? 0.04 : 0.17), w, h); // upright phones have room above the city
         camera.userData = { w, h };
       }
       renderer.render(scene, camera);

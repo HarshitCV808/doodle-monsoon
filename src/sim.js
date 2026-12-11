@@ -46,7 +46,7 @@ export function addBlock(sim, cells, h) {
   }
 }
 
-export function lowestNeighbour(sim, i) {
+function lowestNeighbour(sim, i) {
   const x = i % N, z = (i / N) | 0;
   let best = i, bh = Infinity;
   for (const [dx, dz] of DIRS) {
