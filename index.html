@@ -146,8 +146,11 @@
           <p class="lede">Bengaluru floods every monsoon. Draw what the city needs, and an AI on this laptop builds it.</p>
           <div class="title-actions">
             <span class="offline-badge">Runs offline</span>
+            <button id="demo" class="ghost small mute" type="button">Watch a 30-second demo</button>
+            <button id="ai-test" class="ghost small mute" type="button" aria-expanded="false" aria-controls="title-ai">Test the AI</button>
             <button id="mute-title" class="ghost small mute" type="button" aria-pressed="false">Sound on</button>
           </div>
+          <section id="title-ai" class="ai-proof" aria-live="polite" hidden></section>
         </header>
         <h2 class="sr-only" id="wards-head">Pick a ward: each rain cloud is a level</h2>
         <!-- the 3D city behind is drawn on the game canvas (diorama.js); these sit on top of it -->
@@ -180,6 +183,7 @@
         <p id="result-sub" class="lede"></p>
         <p id="result-stars" class="stars"></p>
         <div class="result-stats" id="result-stats"></div>
+        <section id="result-ai" class="ai-proof" aria-live="polite"></section>
         <ul id="result-families" class="families"></ul>
         <figure class="chart">
           <figcaption>Average water at the homes and hospital (m)</figcaption>
@@ -188,6 +192,15 @@
           <table class="sr-only" id="chart-table"></table>
         </figure>
         <div id="learned" class="learned"></div>
+        <section class="takeaway" aria-labelledby="takeaway-title">
+          <h2 id="takeaway-title">What Bengaluru can do</h2>
+          <ul>
+            <li><b>Keep the drains open.</b> Report blocked rajakaluves and waterlogged roads to the BBMP helpline, <b>1533</b>.</li>
+            <li><b>Save the lakes.</b> Keres soak up storm water; every lake built over sends that water into homes and roads.</li>
+            <li><b>Catch the rain.</b> Rainwater harvesting (required on most new homes by BWSSB, the city's water board) keeps roofs from flooding the street.</li>
+            <li><b>In a flood:</b> stay out of underpasses and moving water, move to a higher floor, and wait for rescue teams.</li>
+          </ul>
+        </section>
         <div class="result-actions" id="result-actions">
           <button id="next" class="primary" type="button"></button>
           <button id="retry" class="ghost" type="button">Replay this ward</button>
@@ -196,6 +209,8 @@
     </main>
 
     <div id="page" class="page-turn" aria-hidden="true" hidden><p id="page-label"></p></div>
+
+    <div id="demo-caption" class="demo-caption" role="status" aria-live="polite" hidden><span></span><small>Press any key or tap to play this ward yourself</small></div>
 
     <div id="pause" class="screen" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
       <div class="pause-card">

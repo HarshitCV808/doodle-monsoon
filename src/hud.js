@@ -84,26 +84,27 @@ export function showInference(ms) {
 }
 
 // benchmark: { name: {median, p95, device} } -> horizontal bars, value at the tip
-export function showBenchmark(res) {
+export function showBenchmark(res, box = $('bench-out'), ink = '#f3f6f2') {
   const rows = Object.entries(res);
   const max = Math.max(...rows.map(([, r]) => r.median));
   const W = 240, rowH = 26;
   const svg = svgEl('svg', { viewBox: `0 0 ${W} ${rows.length * rowH}`, role: 'img', 'aria-label': 'Median time per drawing by backend' });
   rows.forEach(([name, r], i) => {
     const y = i * rowH;
-    const label = BACKENDS.find((b) => b.key === name)?.label || name;
+    // say 'Intel GPU' only when it really is one (a judge's own laptop may not be)
+    const label = name === 'gpu' && !/intel/i.test(r.device) ? 'GPU' : BACKENDS.find((b) => b.key === name)?.label || name;
     const w = Math.max(4, (r.median / max) * (W - 130));
-    const t = svgEl('text', { x: 0, y: y + 16, fill: '#f3f6f2', 'font-size': 12 });
+    const t = svgEl('text', { x: 0, y: y + 16, fill: ink, 'font-size': 12 });
     t.textContent = label;
-    const bar = svgEl('path', { d: `M72 ${y + 6} h${w - 4} a4 4 0 0 1 4 4 v6 a4 4 0 0 1 -4 4 h${-(w - 4)} z`, fill: '#f3f6f2' });
-    const v = svgEl('text', { x: 72 + w + 6, y: y + 16, fill: '#f3f6f2', 'font-size': 12, 'font-weight': 700 });
+    const bar = svgEl('path', { d: `M72 ${y + 6} h${w - 4} a4 4 0 0 1 4 4 v6 a4 4 0 0 1 -4 4 h${-(w - 4)} z`, fill: ink });
+    const v = svgEl('text', { x: 72 + w + 6, y: y + 16, fill: ink, 'font-size': 12, 'font-weight': 700 });
     v.textContent = `${r.median.toFixed(2)} ms`;
     const tip = svgEl('title', {});
-    tip.textContent = `${r.device}: median ${r.median.toFixed(2)} ms, 95th percentile ${r.p95.toFixed(2)} ms over 50 runs`;
+    tip.textContent = `${r.device}: median ${r.median.toFixed(2)} ms, 95th percentile ${r.p95.toFixed(2)} ms`;
     bar.append(tip);
     svg.append(t, bar, v);
   });
-  $('bench-out').replaceChildren(svg);
+  box.replaceChildren(svg);
 }
 
 // ---- status + messages ----------------------------------------------------------------------

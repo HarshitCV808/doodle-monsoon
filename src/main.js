@@ -4,12 +4,13 @@ import { idx } from './sim.js';
 import { startLevel, update, build, inkCost, lineCells, jobStatus, clearFoam, COMBOS, INK } from './game.js';
 import { createPad } from './pad.js';
 import { rasterize } from './raster.js';
-import { ai, initAI, classify, benchmark } from './ai.js';
+import { ai, initAI, classify, benchmark, LOCAL } from './ai.js';
 import { DRAWABLES, interpret, SURE } from './drawables.js';
 import * as hud from './hud.js';
 import { unlock, setRain, sfx, setMuted, isMuted, onMuteChange } from './audio.js';
 import { createDiorama } from './diorama.js';
 import { createSwipe, chooseGuess } from './input.js';
+import { sideOf, favouriteSide } from './director.js';
 
 const { $ } = hud;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -110,6 +111,105 @@ $('bench').onclick = async () => {
   $('bench').textContent = 'Compare again';
 };
 
+// The Intel showcase: the same sketch through every AI engine this laptop has, side by side.
+// Used on every result screen and by the title's 'Test the AI' button.
+async function showAIProof(box, sketch) {
+  box.hidden = false;
+  box.innerHTML = '<h2>Where your drawings ran</h2><div></div><p>Timing the sketch AI on this laptop…</p>';
+  const n = 20, res = await benchmark(rasterize(sketch?.length ? sketch : [[[0, 0], [50, 50]], [[50, 0], [0, 50]]]), n);
+  hud.showBenchmark(res, box.querySelector('div'), '#24324a');
+  const missing = [
+    ['gpu', 'Intel GPU (WebGPU)', 'not available in this browser'],
+    ['openvino', 'OpenVINO', LOCAL ? 'start the OpenVINO server to add it' : 'run the OpenVINO server from the Windows download to add it'],
+  ].filter(([k]) => !res[k]).map(([, name, why]) => `${name}: ${why}.`);
+  box.querySelector('p').textContent = `The same sketch, ${n} times on each engine (middle time shown). No drawing ever leaves this computer.${missing.length ? ` ${missing.join(' ')}` : ''}`;
+}
+$('ai-test').onclick = () => {
+  const open = $('title-ai').hidden;
+  $('ai-test').setAttribute('aria-expanded', String(open));
+  if (!open) return void ($('title-ai').hidden = true);
+  if (!aiReady) return void (($('title-ai').hidden = false), ($('title-ai').textContent = 'The sketch AI is still loading.'));
+  showAIProof($('title-ai'));
+};
+
+// ---- the 30-second demo: Ward 1 plays itself, drawing on the notebook and building with the real AI ----------------
+let demo = null;
+// a tool's trace outline as strokes in notebook pixels, so the demo draws the same shape a player would trace
+function traceStrokes(key) {
+  setTrace(key, true);
+  const box = $('pad').getBoundingClientRect().width, NS = 'http://www.w3.org/2000/svg';
+  const at = (x, y) => [(0.06 + (x / 100) * 0.88) * box, (0.06 + (y / 100) * 0.88) * box];
+  const out = [];
+  for (const el of [...$('trace').children]) {
+    if (el.tagName === 'circle') {
+      const cx = +el.getAttribute('cx'), cy = +el.getAttribute('cy'), r = +el.getAttribute('r');
+      out.push(Array.from({ length: 25 }, (_, k) => at(cx + r * Math.cos((k / 24) * 2 * Math.PI), cy + r * Math.sin((k / 24) * 2 * Math.PI))));
+      continue;
+    }
+    for (const part of el.getAttribute('d').split(/(?=M)/)) {
+      const p = document.createElementNS(NS, 'path');
+      p.setAttribute('d', part.trim());
+      $('trace').append(p);
+      const len = p.getTotalLength(), n = Math.max(2, Math.round(len / 3));
+      out.push(Array.from({ length: n + 1 }, (_, k) => { const q = p.getPointAtLength((len * k) / n); return at(q.x, q.y); }));
+      p.remove();
+    }
+  }
+  return out;
+}
+async function runDemo() {
+  if (!aiReady || demo) return;
+  const d = (demo = { stop: false });
+  const live = () => demo === d && !d.stop;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const until = async (ok, ms) => { const t0 = performance.now(); while (live() && !ok() && performance.now() - t0 < ms) await wait(100); return live() && ok(); };
+  const say = (text) => { $('demo-caption').hidden = false; $('demo-caption').querySelector('span').textContent = text; };
+  // draw a tool on the notebook, let the AI name it, then build it on the map from a to b
+  const build = async (key, a, b, text) => {
+    say(text);
+    if (!(await pad.play(traceStrokes(key), 1300, () => !live()))) return false;
+    if (!(await until(() => choice?.key === key, 3000))) return false;
+    await until(() => g.ink >= inkCost(key), 8000);
+    await wait(900);
+    if (!live()) return false;
+    const y = (p) => ({ ...p, y: groundAt(g.sim, p.x, p.z) });
+    const mid = b ? { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 } : a, at = toScreen(world, mid.x, groundAt(g.sim, mid.x, mid.z), mid.z);
+    place(y(a), b ? y(b) : null, { clientX: at.x, clientY: at.y });
+    await wait(1600);
+    return live();
+  };
+  await new Promise((r) => turnPage('Demo: Koramangala 6th Block', () => (play(0), r())));
+  await wait(700);
+  const ok =
+    (await build('drain', { x: 38, z: 32 }, { x: 51, z: 32 }, 'The power substation sits in a bowl. Draw a river: the AI turns it into a storm drain to the canal.')) &&
+    (await build('wall', { x: 36, z: 35 }, { x: 48, z: 35 }, 'Draw a fence: sandbags keep the water away from the hospital.'));
+  if (ok) {
+    say('Rain is filling the low park. Watch the families…');
+    if (!(await until(() => g.groups.some((f) => f.state === 'stranded'), 9000)) && live()) {
+      const h = g.groups[0].house; // nobody trapped yet: a cloudburst over the Reddys shows the rescue
+      burst({ x: h.x, z: h.z, r: 4, rate: 0.06, len: 6 });
+      await until(() => g.groups.some((f) => f.state === 'stranded'), 9000);
+    }
+    const f = g.groups.find((x) => x.state === 'stranded');
+    if (f && live()) await build('ladder', { x: f.house.x + 2, z: f.house.z + 1 }, null, `${f.house.family} are trapped. Draw a ladder: they climb to the roof.`);
+    if (live()) {
+      say("That's Doodle Monsoon: draw it, the AI on this laptop builds it, the rain tests it. Your turn!");
+      await wait(3500);
+    }
+  }
+  if (demo === d && !d.stop) endDemo(false);
+}
+// a key or a tap during the demo: the player takes over this ward; otherwise the demo ends on the title
+function endDemo(takeOver) {
+  if (!demo) return;
+  demo.stop = true;
+  demo = null;
+  $('demo-caption').hidden = true;
+  if (!takeOver) turnPage('Doodle Monsoon', toTitle);
+}
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, (e) => demo && e.isTrusted && endDemo(true), { capture: true });
+$('demo').onclick = runDemo;
+
 // ---- sketch pad -----------------------------------------------------------------------------
 
 const pad = createPad($('pad'), { onStrokesChanged: recognise });
@@ -197,6 +297,7 @@ function renderTraceBar(tools) {
   setTrace(null, true);
 }
 
+let lastSketch = null; // the player's last drawing: the benchmark times a real one
 async function recognise(strokes) {
   choice = null;
   kbFrom = null;
@@ -204,6 +305,7 @@ async function recognise(strokes) {
   if (!strokes.length) return showGuesses(null);
   if (!aiReady) return;
   const x = rasterize(strokes);
+  lastSketch = strokes.map((st) => st.map((p) => [...p]));
   const res = await classify(x);
   if (pad.strokes !== strokes) return; // pad changed while we were thinking
   totals.drawings++;
@@ -371,8 +473,18 @@ function drawGhostLine(a, b) {
   ghostLine.visible = true;
 }
 
+// the Monsoon AI remembers which side of the hospital you defend, across games (see director.js)
+const habits = () => { try { return JSON.parse(store.get('dm-habits')) || {}; } catch { return {}; } };
+function remember(key, at) {
+  if (['ladder', 'boat', 'decoy'].includes(key) || g.level.practice || demo) return; // rescues, the practice and the demo don't count
+  const h = habits(), hs = g.level.hospital, side = sideOf(at.x - hs.x, at.z - hs.z);
+  h[side] = (h[side] || 0) + 1;
+  store.set('dm-habits', JSON.stringify(h));
+  if (g.dir) g.dir.habits = h;
+}
 function place(a, b, e) {
   const c = choice;
+  remember(c.key, b ? { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 } : a);
   const { mesh, note } = build(g, c.key, a, b, c.strength, c.strokes);
   note.includes('Combo!') ? sfx.combo() : c.key === 'boat' || c.key === 'drain' ? sfx.splash() : sfx.build();
   const name = c.key === 'decoy' ? `Your ${c.label}` : DRAWABLES[c.key].name;
@@ -675,7 +787,10 @@ function begin(i) {
   buildRoute();
   showFoam(false);
   if (lv.blurb) hud.toast(`${lv.blurb}${lv.newTools?.length ? ` <b>New here: ${toolNames(lv.newTools).join(' and ')}.</b>` : ''}`, 7000);
-  if (lv.taunt) hud.directorMsg(`<strong>Monsoon AI:</strong> “${lv.taunt}”`, 5000);
+  if (g.dir) g.dir.habits = habits();
+  const fav = g.dir && favouriteSide(g.dir.habits);
+  const remembers = fav ? ` I remember you: you always build to the ${fav} of the hospital. I'll come from the sides you leave open.` : '';
+  if (lv.taunt) hud.directorMsg(`<strong>Monsoon AI:</strong> “${lv.taunt}${remembers}”`, fav ? 7000 : 5000);
 }
 
 function play(i) {
@@ -693,6 +808,7 @@ function play(i) {
   closePause();
   countdown = 0;
   if (i < 0) startTutorial();
+  else if (demo) g.paused = false; // the demo starts the storm at once: no job card, no countdown
   else {
     startCountdown();
     jobCard(levelAt(i));
@@ -835,6 +951,7 @@ function showResult(r) {
   $('next').textContent = last ? 'Try the endless storm' : `Next ward: ${LEVELS[levelIndex + 1].name}`;
   $('result').hidden = false;
   hud.drawChart(r.series, r.baseline, r.level.duration);
+  showAIProof($('result-ai'), lastSketch);
   // a rough ward: offer the replay first
   const retryFirst = got <= 1 && !last;
   $('retry').className = retryFirst ? 'primary' : 'ghost';
@@ -866,6 +983,7 @@ function showEndless(r) {
   $('next').textContent = 'Play again from the start';
   $('result').hidden = false;
   hud.drawChart(r.series, [], Math.max(1, secs));
+  showAIProof($('result-ai'), lastSketch);
   $('result-actions').prepend($('retry'));
   $('retry').className = 'primary';
   $('next').className = 'ghost';

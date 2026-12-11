@@ -1,6 +1,7 @@
 // Checks for src/input.js: the title's swipe rule and the guess-picking rule (both had bugs once).
 import assert from 'node:assert/strict';
 import { createSwipe, chooseGuess } from '../src/input.js';
+import { sideOf, habitBias, favouriteSide } from '../src/director.js';
 
 // a trackpad swipe: a short rise, then coasting that decays; `stop` cuts the coasting (a finger touching again)
 const swipe = (peak, decay, coastFrames = 200) => {
@@ -39,6 +40,16 @@ const steps = (s, ds) => ds.reduce((n, d) => n + Math.abs(s.feed(d)), 0);
   assert.equal(chooseGuess([{ label: 'cat', p: 0.4 }, { label: 'tree', p: 0.1, tool: true }], { sure: 0.5, info }), 0, 'below 15% the tool does not win');
   assert.equal(chooseGuess([{ label: 'bridge', p: 0.7, tool: true, later: true }, tree], { sure: 0.5, info }), 1, 'a later-ward tool is never auto-picked');
   assert.equal(chooseGuess([cat, tree], { traced: 1, sure: 0.5, info }), 1, 'the traced tool always wins');
+}
+
+{
+  assert.equal(sideOf(0, -1), 'north');
+  assert.equal(sideOf(1, 0.2), 'east');
+  assert.equal(habitBias({ north: 2, south: 1 }, 'west'), 0, 'fewer than 4 builds: the plain storm');
+  const h = { north: 8, east: 1, south: 1, west: 0 };
+  assert.ok(habitBias(h, 'west') > 0 && habitBias(h, 'north') < 0, 'favours your open side, avoids your favourite');
+  assert.equal(favouriteSide(h), 'north');
+  assert.equal(favouriteSide({ north: 2, east: 2, south: 2, west: 2 }), null, 'no favourite when builds are spread out');
 }
 
 console.log('input ok');

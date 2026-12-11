@@ -81,6 +81,41 @@ export function createPad(canvas, { onStrokesChanged }) {
     snapshot: () => canvas.toDataURL(),
     // for the tutorial and the self-test: feed strokes in pad pixel coordinates
     load(s) { strokes = s.map((st) => st.map((p) => [...p])); redraw(); onStrokesChanged(strokes); },
+    // the demo draws like a hand: the points appear over `ms`, then the AI is asked, as after a real drawing.
+    // Resolves true when drawn, false if stopped() turned true first.
+    play(list, ms, stopped = () => false) {
+      strokes = [];
+      cur = null;
+      clearTimeout(timer);
+      redraw();
+      const pts = list.flatMap((st, k) => st.map((p, j) => [k, j, p]));
+      return new Promise((done) => {
+        const t0 = performance.now();
+        let n = 0;
+        const step = (now) => {
+          if (stopped()) return done(false);
+          const want = Math.min(pts.length, Math.ceil(((now - t0) / ms) * pts.length));
+          style();
+          for (; n < want; n++) {
+            const [k, j, p] = pts[n];
+            if (j === 0) strokes.push([p]);
+            else {
+              const st = strokes[k], last = st[st.length - 1];
+              st.push(p);
+              g.beginPath();
+              g.moveTo(last[0], last[1]);
+              g.lineTo(p[0], p[1]);
+              g.stroke();
+            }
+          }
+          if (n < pts.length) return requestAnimationFrame(step);
+          redraw();
+          onStrokesChanged(strokes);
+          done(true);
+        };
+        requestAnimationFrame(step);
+      });
+    },
     fit,
   };
 }

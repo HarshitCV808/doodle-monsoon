@@ -1,6 +1,7 @@
 // The monsoon director: every few seconds it aims a cloudburst at the most exposed place,
 // and says why. It is a scoring rule (not a learned model) so its choice is explainable.
-// Used by the live game and by the "no action" baseline, so the comparison is fair.
+// It also learns your habits: dir.habits (which side of the hospital you build on, kept between games) makes it
+// favour coming from the sides you rarely defend. The "no action" baseline runs without habits.
 import { depthAt, forDisc, N, idx } from './sim.js';
 import { PLINTH } from './storm.js';
 
@@ -8,7 +9,23 @@ const EVERY = 11; // seconds between cloudbursts
 const WARN = 3; // seconds of warning before it hits
 
 export function createDirector(level, firstAt = 8) {
-  return { next: firstAt, pending: null, level };
+  return { next: firstAt, pending: null, level, habits: null };
+}
+
+// which side a direction points to (x east, z south)
+export const sideOf = (dx, dz) => (Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'east' : 'west') : dz > 0 ? 'south' : 'north');
+// how much more the director likes coming from a side: + for sides you rarely defend, - for your favourite
+// (0 until it has seen 4 builds, so a new player meets the plain storm)
+export function habitBias(habits, side) {
+  const total = habits ? ['north', 'east', 'south', 'west'].reduce((s, k) => s + (habits[k] || 0), 0) : 0;
+  return total < 4 ? 0 : 0.35 * (1 - 4 * ((habits[side] || 0) / total));
+}
+// the side you build on most, if it stands out
+export function favouriteSide(habits) {
+  const sides = ['north', 'east', 'south', 'west'], total = sides.reduce((s, k) => s + (habits?.[k] || 0), 0);
+  if (total < 4) return null;
+  const fav = sides.reduce((a, b) => ((habits[b] || 0) > (habits[a] || 0) ? b : a));
+  return habits[fav] / total >= 0.4 ? fav : null;
 }
 
 // targets: [{ name, x, z, defended: bool, weight }] currently worth protecting
@@ -35,7 +52,7 @@ export function directorStep(dir, sim, targets) {
   const dry = targets.filter((tg) => depthAt(sim, tg.x, tg.z, 2.5) < PLINTH).length / targets.length;
   const intensity = 0.7 + 0.6 * dry;
   // aim uphill of the target so the water runs down onto it, from a side your walls don't cover
-  let up = { x: best.x, z: best.z, h: -Infinity }, top = -Infinity;
+  let up = { x: best.x, z: best.z, h: -Infinity, s: -Infinity }, top = -Infinity, plain = null;
   for (let k = 0; k < 12; k++) {
     const a = (k / 12) * Math.PI * 2;
     const x = Math.round(best.x + Math.cos(a) * 8), z = Math.round(best.z + Math.sin(a) * 8);
@@ -43,11 +60,16 @@ export function directorStep(dir, sim, targets) {
     let h = 0, n = 0;
     forDisc(x, z, 2, (i) => { h += sim.ground[i]; n++; });
     top = Math.max(top, h / n);
-    if (h / n > up.h && !walled(sim, x, z, best)) up = { x, z, h: h / n };
+    if (walled(sim, x, z, best)) continue;
+    const side = sideOf(Math.cos(a), Math.sin(a)), s = h / n + habitBias(dir.habits, side); // high ground, from a side you leave open
+    if (!plain || h / n > plain.h) plain = { x, z, h: h / n };
+    if (s > up.s) up = { x, z, h: h / n, s, side };
   }
   if (up.h === -Infinity) up = { x: best.x, z: best.z, h: top }; // walled in on every side: drop it right on top
-  const around = up.h < top - 0.05; // the best slope was behind a wall, so it went around
-  const reason = around ? 'it found a way around your wall'
+  const around = !plain || plain.h < top - 0.05; // the best slope was behind a wall, so it went around
+  const fav = favouriteSide(dir.habits), learned = fav && plain && (plain.x !== up.x || plain.z !== up.z) && up.side !== fav;
+  const reason = learned ? `you usually defend the ${fav} side, so it came from the ${up.side}`
+    : around ? 'it found a way around your wall'
     : best.d > 0.15
     ? `the water there is already ${best.d.toFixed(1)} m deep`
     : best.defended ? 'it is the lowest ground left' : 'nothing is protecting it yet';
