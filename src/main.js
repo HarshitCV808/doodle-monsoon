@@ -250,7 +250,7 @@ function showGuesses(top, prefer = -1) {
   );
   // a traced tool first; else a real tool the AI gives at least 15% beats a 'won't help' top guess; never a tool from a later ward
   const usable = (r) => { const d = describe(r); return d.key !== 'decoy' && !d.later; };
-  const tool = top.findIndex((r) => usable(r) && r.p >= 0.15);
+  const tool = top[0].p < SURE ? top.findIndex((r) => usable(r) && r.p >= 0.15) : -1; // a confident 'cat' stays a cat
   select(top, prefer >= 0 ? prefer : tool >= 0 ? tool : Math.max(0, top.findIndex((r) => !describe(r).later)));
 }
 
@@ -680,6 +680,8 @@ function begin(i) {
 function play(i) {
   mode = 'play';
   $('scene').style.cursor = ''; // the title's grab/pointer cursor stays on the title
+  $('scene').tabIndex = 0;
+  $('scene').setAttribute('aria-label', '3D map of the ward. Click or drag here to place what you drew, or use the arrow keys and Enter.');
   kbAt = kbFrom = null;
   $('title').hidden = $('result').hidden = true;
   $('hud').hidden = false;
@@ -891,7 +893,6 @@ function turnPage(label, swap) {
 }
 const go = (i) => turnPage(levelAt(i).name, () => play(i));
 
-// title: the three wards with their goals and your best stars
 // the title: a 3D Bengaluru (diorama.js) with a rain cloud over each ward. Scroll sideways to fly from cloud to cloud.
 const DOODLES = {
   practice: '<path d="M30 30h140M30 50h140M50 18v46M80 18v46M110 18v46M140 18v46"/><path class="water" d="M20 66c12-5 20 5 32 0s20 5 32 0"/>',
@@ -900,7 +901,7 @@ const DOODLES = {
   bellandur: '<path d="M40 64V14h26v50M78 64V24h24v40M114 64V30h22v34"/><path d="M48 24h10M48 36h10M86 34h8M120 40h10"/><path class="water" d="M20 68c14-5 24 5 38 0s24 5 38 0 24 5 38 0 24 5 30 0"/><circle class="water" cx="160" cy="58" r="5"/>',
   endless: '<path d="M54 40c-14 0-14-20 2-18 4-14 26-14 30 0 14-6 26 6 18 18z"/><path class="water" d="M62 50l-6 14M80 50l-6 14M98 50l-6 14M116 50l-6 14M134 44l-6 14"/>',
 };
-let titleFirst = 0, picked = 0, titlePages = [];
+let picked = 0, titlePages = [];
 function renderTitle() {
   const endlessOpen = store.get(`dm-stars-${LEVELS.at(-1).id}`) != null;
   const best = +store.get('dm-best-endless') || 0;
@@ -925,8 +926,7 @@ function renderTitle() {
     }),
   );
   // open on the ward a player most likely wants: practice first time, then the first ward without 3 stars
-  titleFirst = !store.get('dm-practised') ? 0 : 1 + Math.max(0, LEVELS.findIndex((lv) => (+store.get(`dm-stars-${lv.id}`) || 0) < 3));
-  pickWard(titleFirst, true);
+  pickWard(!store.get('dm-practised') ? 0 : 1 + Math.max(0, LEVELS.findIndex((lv) => (+store.get(`dm-stars-${lv.id}`) || 0) < 3)), true);
 }
 function pickWard(k, instant) {
   picked = k;
@@ -955,7 +955,7 @@ addEventListener('keydown', (e) => {
 // horizontal scrolling: a sideways swipe on a trackpad, or the mouse wheel, flies to the next cloud
 let wheelAcc = 0, wheelAt = 0;
 addEventListener('wheel', (e) => {
-  if (!titleUp()) return;
+  if (!titleUp() || e.ctrlKey) return; // a pinch or Ctrl+wheel zooms the page as usual
   e.preventDefault();
   wheelAcc += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
   if (Math.abs(wheelAcc) > 60 && performance.now() - wheelAt > 450) {
@@ -979,10 +979,13 @@ $('scene').addEventListener('pointermove', (e) => titleUp() && ($('scene').style
 function titleFrame(dt) {
   diorama.update(dt, reduceMotion);
   diorama.render();
-  const top = $('title').querySelector('.title-head').getBoundingClientRect().bottom + 24; // a label never sits on the title text
+  // read the layout once, then write: a read after a write would force a layout per label
+  const top = $('title').querySelector('.title-head').getBoundingClientRect().bottom + 24, rect = world.renderer.domElement.getBoundingClientRect();
+  const spots = [...$('cloud-tags').children].map((_, k) => diorama.labelAt(k, rect));
   [...$('cloud-tags').children].forEach((b, k) => {
-    const at = diorama.labelAt(k);
-    b.hidden = !at || at.y < top;
+    const at = spots[k];
+    b.hidden = !at; // behind the camera
+    b.classList.toggle('under', !!at && at.y < top); // under the title text: faded out, but still reachable with Tab
     if (at) b.style.transform = `translate(${at.x}px, ${at.y}px)`;
   });
 }
@@ -1018,9 +1021,11 @@ function toTitle() {
   $('hud').hidden = $('result').hidden = $('coach').hidden = true;
   $('title').hidden = false;
   world.resize();
-  begin(0);
-  g.events = {}; // attract mode: the storm plays out silently behind the title
+  if (g) g.events = {}; // the last ward stays parked (unseen) until the next one is built; the title draws the diorama
   hud.hideMessages();
+  // the canvas shows the 3D city here: it is not a map to place things on, so keep it out of Tab order and say what it is
+  $('scene').tabIndex = -1;
+  $('scene').setAttribute('aria-label', '3D city of Bengaluru: each rain cloud is a level');
   renderTitle();
 }
 

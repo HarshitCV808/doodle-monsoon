@@ -232,10 +232,11 @@ button { font: inherit; cursor: pointer; }
 #cloud-tags button[aria-current='true'] { background: var(--auto); scale: 1.12; }
 #cloud-tags button:focus-visible { outline: 3px solid var(--auto); outline-offset: 2px; }
 #cloud-tags button[hidden] { display: none; }
+#cloud-tags button.under:not(:focus-visible) { opacity: 0; pointer-events: none; } /* under the title text: out of sight, still reachable with Tab */
 @media (hover: hover) and (pointer: fine) { #cloud-tags button:not([aria-current='true']):hover { background: #fff; } }
 .ward-pick { display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
 .ward-card {
-  pointer-events: auto; width: min(460px, 92vw); display: grid; grid-template-columns: auto 1fr; gap: 2px 16px; align-items: center;
+  pointer-events: auto; width: clamp(300px, 34vw, 560px); max-width: 92vw; display: grid; grid-template-columns: auto 1fr; gap: 2px 16px; align-items: center;
   padding: 14px 18px 14px 28px; border-radius: var(--radius-paper); color: var(--ink-text); position: relative;
   background: var(--paper) linear-gradient(var(--grid) 1px, transparent 1px) 0 10px / 100% 22px; box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45);
 }

@@ -4,12 +4,12 @@
 import * as THREE from 'three';
 
 // where each level's cloud hovers (x east, z south; the slab is about 40 x 26), how dark it is, and the camera angle onto it
-export const SPOTS = {
-  practice: { x: -3, z: -2, y: 5.5, shade: '#eef2f4', angle: -0.5, label: 'Cubbon Park' },
-  koramangala: { x: 2, z: 4, y: 6, shade: '#d3dbe0', angle: 0, label: 'Koramangala' },
-  silkboard: { x: 6, z: 8.5, y: 6, shade: '#adb8bf', angle: 0.35, label: 'Silk Board' },
-  bellandur: { x: 12.5, z: 2.5, y: 6.5, shade: '#87949c', angle: 0.7, label: 'Bellandur' },
-  endless: { x: 0, z: -7, y: 8.5, shade: '#4c5860', angle: 0, label: 'the whole city', wide: true },
+const SPOTS = {
+  practice: { x: -3, z: -2, y: 5.5, shade: '#eef2f4', angle: -0.5 }, // Cubbon Park
+  koramangala: { x: 2, z: 4, y: 6, shade: '#d3dbe0', angle: 0 },
+  silkboard: { x: 6, z: 8.5, y: 6, shade: '#adb8bf', angle: 0.35 },
+  bellandur: { x: 12.5, z: 2.5, y: 6.5, shade: '#87949c', angle: 0.7 },
+  endless: { x: 0, z: -7, y: 8.5, shade: '#4c5860', angle: 0, wide: true }, // a storm over the whole city
 };
 
 const rand = ((s) => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296))(7); // seeded, so the city looks the same every time
@@ -104,11 +104,15 @@ export function createDiorama(renderer, ids) {
     // rain streaks under the cloud: short line segments that fall and wrap round
     const count = sp.wide ? 60 : 24, pos = new Float32Array(count * 6), drops = [];
     for (let k = 0; k < count; k++) drops.push({ x: (rand() * 2 - 1) * 1.6 * big, z: (rand() * 2 - 1) * 1.2 * big, y: -rand() * sp.y, v: 7 + rand() * 4 });
-    const lines = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3)), new THREE.LineBasicMaterial({ color: '#9fd2f0', transparent: true, opacity: 0.7 }));
+    const lines = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3)), new THREE.LineBasicMaterial({ color: '#cfeaff', transparent: true, opacity: 0.95 }));
     grp.add(lines);
     grp.position.set(sp.x, sp.y, sp.z);
     city.add(grp);
-    return { id, sp, grp, mat, lines, pos, drops, phase: rand() * 6 };
+    // a ring on the ground under the cloud ties it to its place in the city
+    const ring = new THREE.Mesh(new THREE.RingGeometry(1.5 * big, 1.9 * big, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#9fd2f0', transparent: true, opacity: 0.55, depthWrite: false }));
+    ring.position.set(sp.x, 0.08, sp.z);
+    city.add(ring);
+    return { id, sp, grp, mat, lines, pos, drops, ring, phase: rand() * 6 };
   });
 
   const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 300);
@@ -140,10 +144,13 @@ export function createDiorama(renderer, ids) {
         const s = c.grp.scale.x + ((on ? 1.25 : 1) - c.grp.scale.x) * Math.min(1, dt * 6);
         c.grp.scale.setScalar(s);
         c.mat.emissive.setScalar(on ? 0.12 : 0);
+        c.ring.material.color.set(on ? '#f2c230' : '#9fd2f0');
+        c.ring.material.opacity = on ? 0.9 : 0.45;
+        c.ring.scale.setScalar(on && !reduceMotion ? 1 + Math.sin(time * 3) * 0.06 : 1);
         c.drops.forEach((d, i) => {
           d.y -= d.v * dt;
           if (d.y < -c.sp.y + 0.2) d.y = -0.6; // hit the ground: start again under the cloud
-          c.pos.set([d.x, d.y, d.z, d.x - 0.08, d.y - 0.5, d.z], i * 6);
+          c.pos.set([d.x, d.y, d.z, d.x - 0.12, d.y - 0.9, d.z], i * 6);
         });
         c.lines.geometry.attributes.position.needsUpdate = true;
       }
@@ -173,9 +180,11 @@ export function createDiorama(renderer, ids) {
       return hit ? clouds.findIndex((c) => hit.object.parent === c.grp) : -1;
     },
     // where above a cloud its label goes, in client px (null when behind the camera)
-    labelAt(k) {
-      const c = clouds[k], r = renderer.domElement.getBoundingClientRect();
-      v.copy(c.grp.position).add(new THREE.Vector3(0, (c.sp.wide ? 4 : 2.2) * c.grp.scale.x, 0)).project(camera);
+    labelAt(k, r) {
+      const c = clouds[k];
+      v.copy(c.grp.position);
+      v.y += (c.sp.wide ? 4 : 2.2) * c.grp.scale.x;
+      v.project(camera);
       return v.z > 1 ? null : { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
     },
   };
