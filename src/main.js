@@ -1047,10 +1047,10 @@ function renderTitle() {
         : `<span class="ward-stars" aria-label="${stars} of 3 stars">${starText(stars)}</span>`,
     };
   });
-  // one label per cloud; clicking a label picks that ward (or plays it if it is already picked)
+  // one label per cloud; clicking a label opens that ward
   $('cloud-tags').replaceChildren(
     ...titlePages.map((p, k) => {
-      const b = Object.assign(document.createElement('button'), { type: 'button', textContent: p.kicker, onclick: () => (picked === k ? playPicked() : pickWard(k)) });
+      const b = Object.assign(document.createElement('button'), { type: 'button', textContent: p.kicker, onclick: () => openWard(k) });
       b.setAttribute('aria-label', `${p.kicker}: ${p.name}`);
       return b;
     }),
@@ -1070,6 +1070,11 @@ function pickWard(k, instant, dir = k > picked ? 1 : -1) {
   [...$('cloud-tags').children].forEach((b, n) => b.setAttribute('aria-current', String(n === k)));
   // the card arrives from the side you moved toward, in step with the camera
   if (changed && !instant) motion($('ward-card'), [{ opacity: 0, transform: `translateX(${dir * 24}px)` }, { opacity: 1, transform: 'none' }], 180);
+}
+// clicking a cloud or its label opens that ward straight away (a locked one just shows why on its card)
+function openWard(k) {
+  if (k !== picked) pickWard(k);
+  playPicked();
 }
 function playPicked() {
   const { i, locked } = titlePages[picked];
@@ -1097,7 +1102,7 @@ addEventListener('wheel', (e) => {
   const step = swipe.feed((Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * unit);
   if (step) stepWard(step);
 }, { passive: false });
-// on the 3D city: drag sideways to fly to the next cloud, click a cloud to pick it, click the picked one to play
+// on the 3D city: drag sideways to fly to the next cloud, click a cloud to open its ward
 let titleDown = null;
 $('scene').addEventListener('pointerdown', (e) => titleUp() && (titleDown = e.clientX));
 $('scene').addEventListener('pointerup', (e) => {
@@ -1106,7 +1111,7 @@ $('scene').addEventListener('pointerup', (e) => {
   titleDown = null;
   if (Math.abs(dx) > 40) return stepWard(dx < 0 ? 1 : -1);
   const k = diorama.pick(e.clientX, e.clientY);
-  if (k >= 0) k === picked ? playPicked() : pickWard(k);
+  if (k >= 0) openWard(k);
 });
 $('scene').addEventListener('pointermove', (e) => titleUp() && ($('scene').style.cursor = diorama.pick(e.clientX, e.clientY) >= 0 ? 'pointer' : 'grab'));
 function titleFrame(dt) {
