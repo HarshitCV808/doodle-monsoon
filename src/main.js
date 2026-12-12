@@ -74,7 +74,12 @@ async function bootGuess(strokes) {
   const list = $('boot-guesses');
   if (!strokes.length) return void (list.innerHTML = '<li class="boot-wait">Draw anything you like.</li>');
   if (!aiReady) return void (list.innerHTML = '<li class="boot-wait">The AI is still waking up…</li>');
-  const res = await classify(rasterize(strokes));
+  let res;
+  try {
+    res = await classify(rasterize(strokes));
+  } catch {
+    return void (list.innerHTML = '<li class="boot-wait">The AI could not read that one. Try again.</li>');
+  }
   if (bootPad.strokes !== strokes) return; // drawn on again meanwhile
   list.innerHTML = res.ranked.slice(0, 3).filter((r, k) => k === 0 || r.p >= 0.01).map((r) => { // a 0% guess is just noise
     const key = interpret([r]).key;
@@ -82,9 +87,11 @@ async function bootGuess(strokes) {
   }).join('');
 }
 
+let bootStep = -1;
 initAI(refreshBackends, (p) => {
   $('boot').style.setProperty('--p', p);
-  bootText(`Downloading the sketch AI… ${Math.round(p * 100)}%`);
+  // the status is a live region: announce every 10%, not every 1%, so screen readers aren't flooded
+  if (Math.floor(p * 10) !== bootStep) bootText(`Downloading the sketch AI… ${(bootStep = Math.floor(p * 10)) * 10}%`);
 })
   .then(() => {
     aiReady = true;
@@ -124,6 +131,7 @@ function leaveBoot() {
   const boot = $('boot');
   if (!boot || boot.dataset.leaving) return;
   boot.dataset.leaving = '1';
+  const hadFocus = boot.contains(document.activeElement); // e.g. on 'Enter the city', which is about to disappear
   clearInterval(factTimer);
   clearTimeout(bootAuto);
   boot.style.pointerEvents = 'none';
@@ -136,6 +144,7 @@ function leaveBoot() {
     removeEventListener('pointerdown', skip, true);
     removeEventListener('keydown', skip, true);
     boot.remove();
+    if (hadFocus) document.querySelector('.title-card h1').focus({ preventScroll: true }); // keyboard and screen-reader users land on the title
   };
   const skip = () => (anims.forEach((a) => a.finish()), diorama.rise(true));
   addEventListener('pointerdown', skip, true);

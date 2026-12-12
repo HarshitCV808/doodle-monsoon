@@ -208,6 +208,7 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
 .title-head .lede { margin-inline: auto; }
 @media (max-height: 900px) { .title-head .lede { display: none; } } /* short screens: the 3D city gets the room; the tagline says it */
 .title-head .title-actions { justify-content: center; }
+.title-card h1:focus { outline: none; } /* focused only to place keyboard users after the loading page */
 .title-card h1 {
   font: 700 clamp(3rem, 6.5vw, 5.6rem)/0.9 var(--hand); margin: 0 0 12px; color: var(--paper);
   text-shadow: 3px 3px 0 var(--ink);

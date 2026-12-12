@@ -47,7 +47,7 @@ let boilClock = 0;
 export function tickLook(renderer, dt, boil = true) {
   renderer.getSize(U.uRes.value);
   if (boil) boilClock += dt;
-  U.uTime.value = Math.floor(boilClock * 8); // a new wobble 8 times a second
+  U.uTime.value = Math.floor(boilClock * 8) % 64; // a new wobble 8 times a second; wrapped so a long kiosk run keeps precision
 }
 
 const hullMats = new Map();
@@ -64,7 +64,9 @@ function hullMaterial(width, wobble) {
         `#include <project_vertex>
         vec3 n = normal;
         #ifdef USE_INSTANCING
-          n = mat3(instanceMatrix) * n;
+          // the instance's inverse-transpose (rotation times 1/scale), so stretched buildings get an even line
+          mat3 im = mat3(instanceMatrix);
+          n = im * (n / vec3(dot(im[0], im[0]), dot(im[1], im[1]), dot(im[2], im[2])));
         #endif
         vec2 dir = (projectionMatrix * vec4(normalize(normalMatrix * n), 0.0)).xy;
         dir = dir / max(length(dir), 1e-4);
