@@ -42,7 +42,7 @@ The sketch AI never leaves the computer: no cloud, no account, and drawings are 
 |---|---|---|
 | **CPU** | ONNX Runtime Web on WebAssembly | Always available; loaded first |
 | **GPU** | ONNX Runtime Web on WebGPU (Intel integrated graphics on an Intel laptop) | Loaded in the background when the browser supports WebGPU |
-| **OpenVINO** | **Intel OpenVINO**, through a small local server (`server/app.py`) on the Intel GPU or CPU | Used automatically when you play from the local server's link (below) |
+| **OpenVINO** | **Intel OpenVINO**, through a small local server (`server/app.py`): on the **NPU** of an Intel Core Ultra AI PC, else the Intel GPU, else the CPU | Used automatically when you play from the local server's link (below) |
 
 How it's measured in the game:
 - **Sketch AI panel** (bottom left): the engine in use, milliseconds per drawing, a timing graph, frame rate, and **Compare backends**, which times each engine on the same drawing.
@@ -59,7 +59,7 @@ Open https://harshitcv808.github.io/doodle-monsoon/ in Chrome or Edge. Nothing t
 1. Install **Python 3.11 or newer** from python.org, and tick **"Add python.exe to PATH"**.
 2. Download `doodle-monsoon-windows.zip` from [Releases](https://github.com/HarshitCV808/doodle-monsoon/releases/latest) and unzip it.
 3. Double-click `server\start-openvino.bat`. The first run installs OpenVINO, FastAPI and NumPy into `server\.venv` (a few minutes, needs internet once).
-4. The window prints the devices OpenVINO found (for example `['CPU', 'GPU']`) and the device the model runs on, then opens the game at **http://127.0.0.1:8765/doodle-monsoon/**. The Sketch AI panel shows **OpenVINO**.
+4. The window prints the devices OpenVINO found (for example `['CPU', 'GPU']`, or `['CPU', 'GPU', 'NPU']` on a Core Ultra AI PC) and the device the model runs on: the NPU if there is one, else the GPU, else the CPU. If a device fails to load, it moves on to the next one. It opens the game at **http://127.0.0.1:8765/doodle-monsoon/**. The Sketch AI panel shows **OpenVINO**.
 5. To pick the device: `start-openvino.bat --device CPU` (or `GPU`, `NPU`, `AUTO`). Close the window to stop the server; the game then falls back to the browser engines on its own.
 
 A full test checklist for the demo laptop is in [docs/windows-test.md](docs/windows-test.md).

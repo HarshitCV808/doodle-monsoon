@@ -30,6 +30,7 @@ Open https://harshitcv808.github.io/doodle-monsoon/
 - [ ] Draw: ______ ms (OpenVINO GPU). Compare backends: screenshot.
 - [ ] On the local link: close the server window. The game falls back to the browser engines by itself; keep playing. (The public https link never uses OpenVINO: https pages can't reach a server on your computer.)
 - [ ] Optional: `start-openvino.bat --device CPU` and note ______ ms.
+- On an Intel Core Ultra AI PC (what Intel's team uses), the same window prints `NPU` in the device list and runs the model there automatically. This laptop has no NPU, so it uses the GPU.
 
 ## 4. Kiosk (finals table)
 - [ ] F11 full screen. Leave the game alone for 90 s mid-storm: it returns to the title by itself.

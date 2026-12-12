@@ -4,7 +4,7 @@ The game (in the browser) looks for ws://127.0.0.1:8765/ws on load and switches 
 If the built game sits next to this folder (../dist), the server also serves it at
 http://127.0.0.1:8765/doodle-monsoon/ and opens it: same origin, so no browser permission prompt.
     pip install -r requirements.txt
-    python app.py                 # best Intel device: GPU (integrated graphics) if present, else CPU
+    python app.py                 # best Intel device: NPU (Core Ultra AI PCs), else GPU (integrated graphics), else CPU
     python app.py --device CPU    # or GPU, NPU, AUTO;  --no-browser to skip opening the game
 """
 import argparse
@@ -46,12 +46,31 @@ app = FastAPI()
 state = {}
 
 
+def best_order(available):
+    """NPU first (the AI chip on Intel Core Ultra), then the integrated GPU, then the CPU, keeping only what this PC has."""
+    return [d for d in ("NPU", "GPU", "CPU") if d in available] or ["CPU"]
+
+
+def first_that_loads(devices, compile_on):
+    """A device can be listed and still fail to compile (an old NPU driver, say): try the next one instead of crashing."""
+    for d in devices:
+        try:
+            return d, compile_on(d)
+        except Exception as e:  # noqa: BLE001 - any plugin error means "try the next device"
+            print(f"OpenVINO could not use {d} ({e}); trying the next device")
+    raise SystemExit("OpenVINO could not load the sketch model on any device")
+
+
+assert best_order(["CPU", "GPU", "NPU"]) == ["NPU", "GPU", "CPU"] and best_order(["CPU", "GPU"]) == ["GPU", "CPU"] and best_order([]) == ["CPU"]
+assert first_that_loads(["NPU", "CPU"], lambda d: 1 / (d != "NPU")) == ("CPU", 1.0)  # NPU fails, CPU is used
+
+
 def load(device):
-    if device == "best":
-        device = "GPU" if "GPU" in core.available_devices else "CPU"
     model = core.read_model(MODEL)
-    model.reshape([1, 1, 28, 28])  # fixed shape lets the GPU plugin plan once
-    compiled = core.compile_model(model, device, {"PERFORMANCE_HINT": "LATENCY"})
+    model.reshape([1, 1, 28, 28])  # a fixed shape: the GPU plugin plans once, and the NPU needs it
+    # a named device goes first; if it can't load (say --device NPU on a laptop without one), the best of the rest follows
+    order = list(dict.fromkeys(([] if device == "best" else [device]) + best_order(core.available_devices)))
+    device, compiled = first_that_loads(order, lambda d: core.compile_model(model, d, {"PERFORMANCE_HINT": "LATENCY"}))
     name = core.get_property(device, "FULL_DEVICE_NAME") if device in core.available_devices else device
     state.update(request=compiled.create_infer_request(), device=device, name=name)
     print(f"OpenVINO {ov.__version__}: sketch model on {device} ({name})")
