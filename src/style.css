@@ -461,3 +461,31 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
   /* gentler, not zero: fades stay, movement goes */
   *, *::before, *::after { transition-property: opacity, background-color, color !important; animation-duration: 0.01ms !important; }
 }
+
+/* ---- the title sits on a notebook page (#paper): ink on paper, all text AA or better ---- */
+#paper {
+  position: fixed; inset: 0;
+  background:
+    radial-gradient(ellipse at 50% 50%, transparent 55%, rgba(90, 70, 40, 0.14)), /* soft vignette */
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .26 0 0 0 0 .2 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"), /* grain */
+    linear-gradient(90deg, transparent calc(max(28px, 7vw) - 1px), rgba(200, 50, 59, 0.45) 0 calc(max(28px, 7vw) + 1px), transparent 0), /* red margin */
+    repeating-linear-gradient(transparent 0 29px, rgba(31, 63, 174, 0.13) 29px 30px), /* ruled lines */
+    #f4f1e8;
+}
+#doodles { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+.doodle { position: absolute; left: 0; top: 0; fill: none; stroke: rgba(31, 63, 174, 0.38); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.doodle.drop { width: 14px; height: 20px; }
+.doodle.boat { width: 80px; height: 50px; }
+.doodle.start { display: flex; flex-direction: column; align-items: center; width: 110px; font: 700 1.15rem/1 var(--hand); color: rgba(31, 63, 174, 0.7); }
+.doodle.start svg { width: 60px; height: 24px; fill: none; stroke: rgba(31, 63, 174, 0.6); stroke-width: 2.5; }
+#paper[hidden], #doodles[hidden], .doodle[hidden] { display: none; }
+#title { background: none; color: var(--ink-text); }
+.title-card h1 { color: var(--ink); text-shadow: 3px 3px 0 rgba(242, 194, 48, 0.75); }
+.tagline { color: #8a5300; text-decoration-color: rgba(138, 83, 0, 0.45); } /* amber: 5.5:1 on the page */
+#title .lede { color: var(--ink-text); }
+.offline-badge { color: var(--ink); border-color: rgba(31, 63, 174, 0.6); }
+#title .ghost { color: var(--ink); border: 1.5px solid rgba(31, 63, 174, 0.55); background: rgba(255, 255, 255, 0.55); opacity: 1; }
+.ward-nav { color: var(--ink-text); }
+.ward-arrow { color: var(--ink); background: rgba(255, 255, 255, 0.7); border-color: rgba(31, 63, 174, 0.55); }
+#cloud-tags button { border: 1.5px solid rgba(31, 63, 174, 0.35); box-shadow: 0 3px 8px rgba(60, 50, 30, 0.25); }
+@media (hover: hover) and (pointer: fine) { .ward-arrow:hover { background: #fff; } }

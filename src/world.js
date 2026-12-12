@@ -10,7 +10,9 @@ const HOUSE_PAINT = ['#e8a7b8', '#9fd8c3', '#e9c46a', '#9cc3e6', '#f1b38a', '#c7
 const GROUND = { ground: '#6f8f55', road: '#585c60', canal: '#4d5a4a', lake: '#55705a' };
 
 export function createWorld(canvas) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  // alpha: the title clears to transparent so the CSS notebook page behind the canvas shows; the wards draw their own sky
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+  renderer.setClearColor(0x000000, 0);
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;

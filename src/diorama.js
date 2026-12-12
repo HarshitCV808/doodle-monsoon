@@ -22,10 +22,10 @@ const inLake = (x, z, pad = 0.4) => LAKES.some(([lx, lz, rx, rz]) => Math.hypot(
 
 export function createDiorama(renderer, ids) {
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#25343d');
-  scene.fog = new THREE.Fog('#25343d', 45, 110);
-  scene.add(new THREE.HemisphereLight('#dfe9ef', '#3d4a3a', 1.7));
-  const sun = new THREE.DirectionalLight('#ffe2c0', 1.2);
+  // no background and no fog: the canvas is transparent and the notebook page behind it is plain CSS (#paper),
+  // so nothing on the page can ever cover the island. A warm, bright light so the model sits on the paper.
+  scene.add(new THREE.HemisphereLight('#ffffff', '#8d8068', 2.1));
+  const sun = new THREE.DirectionalLight('#ffe2c0', 1.6);
   sun.position.set(-20, 30, 15);
   scene.add(sun);
   const flash = new THREE.PointLight('#e8f0ff', 0, 60);
@@ -41,6 +41,20 @@ export function createDiorama(renderer, ids) {
   }
   const slab = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 3, bevelEnabled: false }).rotateX(Math.PI / 2), [lambert('#6f9b57'), lambert('#8a6a45')]);
   city.add(slab); // top face at y = 0
+  {
+    // a soft contact shadow on the page under the island: drawn first, writes no depth, sits below the slab
+    const sc = document.createElement('canvas'), sg = sc.getContext('2d');
+    sc.width = sc.height = 128;
+    const rg = sg.createRadialGradient(64, 64, 8, 64, 64, 64);
+    rg.addColorStop(0, 'rgba(40, 35, 25, 0.45)');
+    rg.addColorStop(1, 'rgba(40, 35, 25, 0)');
+    sg.fillStyle = rg;
+    sg.fillRect(0, 0, 128, 128);
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(RX * 2.6, RZ * 2.6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc), transparent: true, depthWrite: false }));
+    shadow.position.set(1.5, -4.5, 2.5);
+    shadow.renderOrder = -1;
+    city.add(shadow);
+  }
 
   const flat = (geo, color, y = 0.02) => { const m = new THREE.Mesh(geo.rotateX(-Math.PI / 2), lambert(color)); m.position.y = y; city.add(m); return m; };
   // Outer Ring Road: a flat ellipse ring
@@ -104,7 +118,7 @@ export function createDiorama(renderer, ids) {
     // rain streaks under the cloud: short line segments that fall and wrap round
     const count = sp.wide ? 60 : 24, pos = new Float32Array(count * 6), drops = [];
     for (let k = 0; k < count; k++) drops.push({ x: (rand() * 2 - 1) * 1.6 * big, z: (rand() * 2 - 1) * 1.2 * big, y: -rand() * sp.y, v: 7 + rand() * 4 });
-    const lines = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3)), new THREE.LineBasicMaterial({ color: '#cfeaff', transparent: true, opacity: 0.95 }));
+    const lines = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3)), new THREE.LineBasicMaterial({ color: '#3d8fd0', transparent: true, opacity: 0.8 }));
     grp.add(lines);
     grp.position.set(sp.x, sp.y, sp.z);
     city.add(grp);
@@ -151,8 +165,6 @@ export function createDiorama(renderer, ids) {
     fitD = hi * 1.04; // a little room for the slow drift and the bobbing
     camera.position.copy(DIR).multiplyScalar(fitD).add(CENTER);
     camera.lookAt(CENTER);
-    scene.fog.near = fitD * 0.8;
-    scene.fog.far = fitD * 2.4;
     camera.userData = { w, h, bandKey };
     snap = true;
   }
@@ -198,7 +210,6 @@ export function createDiorama(renderer, ids) {
           if (d.y < -c.sp.y + 0.2) d.y = -0.6; // hit the ground: start again under the cloud
           c.pos.set([d.x, d.y, d.z, d.x - 0.12, d.y - 0.9 - 0.7 * c.h, d.z], i * 6);
         });
-        c.lines.material.opacity = 0.95;
         c.lines.geometry.attributes.position.needsUpdate = true;
       }
       // the endless storm flashes now and then
@@ -212,6 +223,17 @@ export function createDiorama(renderer, ids) {
       const c = renderer.domElement, w = c.clientWidth, h = c.clientHeight;
       if (camera.userData.w !== w || camera.userData.h !== h || camera.userData.bandKey !== bandKey) refit(w, h);
       renderer.render(scene, camera);
+    },
+    // the island's rectangle on screen (client px), so the margin doodles can stay clear of it
+    islandRect(r) {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const [p, inBand] of PTS) {
+        if (inBand) continue;
+        v.copy(p).project(camera);
+        const x = r.left + ((v.x + 1) / 2) * r.width, y = r.top + ((1 - v.y) / 2) * r.height;
+        [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+      }
+      return { left: x0, top: y0, right: x1, bottom: y1 };
     },
     // which cloud is under a screen point (-1 for none)
     pick(clientX, clientY) {

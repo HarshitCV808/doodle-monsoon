@@ -57,6 +57,13 @@
       // if the game script never starts (old browser, dropped connection), say what to do instead of waiting forever
       setTimeout(() => { if (!window.__dmStarted) document.getElementById('boot-text').textContent = 'This is taking a while. Reload the page, or open it in a recent Chrome or Edge.'; }, 15000);
     </script>
+    <!-- the title's notebook page and its margin doodles: both BEHIND the canvas, so they can never cover the island -->
+    <div id="paper" aria-hidden="true"></div>
+    <div id="doodles" aria-hidden="true">
+      <svg class="doodle drop" viewBox="0 0 14 20"><path d="M7 1.5Q13.5 12 7 18.5Q.5 12 7 1.5Z"/></svg><svg class="doodle drop" viewBox="0 0 14 20"><path d="M7 1.5Q13.5 12 7 18.5Q.5 12 7 1.5Z"/></svg><svg class="doodle drop" viewBox="0 0 14 20"><path d="M7 1.5Q13.5 12 7 18.5Q.5 12 7 1.5Z"/></svg><svg class="doodle drop" viewBox="0 0 14 20"><path d="M7 1.5Q13.5 12 7 18.5Q.5 12 7 1.5Z"/></svg><svg class="doodle drop" viewBox="0 0 14 20"><path d="M7 1.5Q13.5 12 7 18.5Q.5 12 7 1.5Z"/></svg><svg class="doodle drop" viewBox="0 0 14 20"><path d="M7 1.5Q13.5 12 7 18.5Q.5 12 7 1.5Z"/></svg>
+      <svg class="doodle boat" viewBox="0 0 80 50"><path d="M8 30H72L60 44H20ZM40 30V6L60 26H40"/><path d="M2 48q5-4 10 0t10 0t10 0t10 0t10 0t10 0t10 0t10 0"/></svg>
+      <div class="doodle start">start here<svg viewBox="0 0 60 24"><path d="M2 14C18 6 34 18 52 12M44 5l9 7-10 6"/></svg></div>
+    </div>
     <canvas id="scene" tabindex="0" aria-label="3D map of the ward. Click or drag here to place what you drew, or use the arrow keys and Enter."></canvas>
 
     <div id="hud" hidden>

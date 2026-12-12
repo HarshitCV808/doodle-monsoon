@@ -897,6 +897,7 @@ function play(i) {
   $('scene').setAttribute('aria-label', '3D map of the ward. Click or drag here to place what you drew, or use the arrow keys and Enter.');
   kbAt = kbFrom = null;
   $('title').hidden = $('result').hidden = true;
+  $('paper').hidden = $('doodles').hidden = true; // the wards paint their own stormy sky
   $('hud').hidden = false;
   world.resize();
   begin(i);
@@ -1130,7 +1131,7 @@ const DOODLES = {
   bellandur: '<path d="M40 64V14h26v50M78 64V24h24v40M114 64V30h22v34"/><path d="M48 24h10M48 36h10M86 34h8M120 40h10"/><path class="water" d="M20 68c14-5 24 5 38 0s24 5 38 0 24 5 38 0 24 5 30 0"/><circle class="water" cx="160" cy="58" r="5"/>',
   endless: '<path d="M54 40c-14 0-14-20 2-18 4-14 26-14 30 0 14-6 26 6 18 18z"/><path class="water" d="M62 50l-6 14M80 50l-6 14M98 50l-6 14M116 50l-6 14M134 44l-6 14"/>',
 };
-let picked = -1, titlePages = []; // -1: nothing selected
+let picked = -1, titlePages = [], titleRec = 0; // -1: nothing selected
 function renderTitle() {
   const endlessOpen = store.get(`dm-stars-${LEVELS.at(-1).id}`) != null;
   const best = +store.get('dm-best-endless') || 0;
@@ -1160,7 +1161,8 @@ function renderTitle() {
     }),
   );
   // nothing is selected at first; the cloud a player most likely wants pulses gently
-  diorama.setPulse(recommended());
+  titleRec = recommended();
+  diorama.setPulse(titleRec);
   deselect(true);
 }
 // practice first time, then the first ward without 3 stars
@@ -1318,6 +1320,35 @@ function updateHover() {
   tags.forEach((b, n) => b.classList.toggle('hover', n === k));
   if (k >= 0 && (tagHover >= 0 || cloudHover >= 0)) sfx.hover(); // pointer hover only: Tab already has its own focus feedback
 }
+// Margin doodles (behind the canvas): each one takes the first of its spots that stays clear of the island (+24 px),
+// the cloud labels, the title and the ward card, or hides. Only re-placed when something on screen moved.
+const DOODLE_SPOTS = [[[0.035, 0.32]], [[0.035, 0.46]], [[0.035, 0.6]], [[0.035, 0.74]], [[0.95, 0.36]], [[0.95, 0.58]], [[0.9, 0.86], [0.1, 0.87], [0.93, 0.66]]];
+const DOODLE_SIZE = [[14, 20], [14, 20], [14, 20], [14, 20], [14, 20], [14, 20], [80, 50]];
+let doodleKey = '';
+function placeDoodles(island, labels, top, bottom) {
+  const start = picked < 0 ? labels[titleRec] : null;
+  const key = [island.left, island.top, island.right, island.bottom, innerWidth, innerHeight, top, bottom, start?.x, start?.y].map((n) => Math.round((n ?? -1) / 8)).join();
+  if (key === doodleKey) return;
+  doodleKey = key;
+  const keepOut = [
+    { left: island.left - 24, top: island.top - 24, right: island.right + 24, bottom: island.bottom + 24 },
+    { left: 0, top: 0, right: innerWidth, bottom: top + 4 }, // the title and its buttons
+    { left: 0, top: bottom - 4, right: innerWidth, bottom: innerHeight }, // the ward card and arrows
+    ...labels.filter(Boolean).map((l) => ({ left: l.x - l.w / 2 - 8, top: l.y - l.h - 8, right: l.x + l.w / 2 + 8, bottom: l.y + 8 })),
+  ];
+  const clear = (r) => r.left >= 0 && r.right <= innerWidth && keepOut.every((k) => r.right < k.left || r.left > k.right || r.bottom < k.top || r.top > k.bottom);
+  const els = [...$('doodles').children];
+  els.slice(0, DOODLE_SPOTS.length).forEach((el, n) => {
+    const [w, h] = DOODLE_SIZE[n];
+    const at = DOODLE_SPOTS[n].map(([fx, fy]) => ({ left: fx * innerWidth - w / 2, top: fy * innerHeight - h / 2, right: fx * innerWidth + w / 2, bottom: fy * innerHeight + h / 2 })).find(clear);
+    el.toggleAttribute('hidden', !at); // the attribute: SVG elements have no .hidden property
+    if (at) el.style.transform = `translate(${at.left}px, ${at.top}px)`;
+  });
+  // 'start here' with an arrow, to the left of the recommended cloud's label, while nothing is selected
+  const arrow = els.at(-1), r = start && { left: start.x - start.w / 2 - 126, top: start.y - start.h / 2 - 24, right: start.x - start.w / 2 - 16, bottom: start.y - start.h / 2 + 24 };
+  arrow.toggleAttribute('hidden', !(r && clear(r)));
+  if (!arrow.hasAttribute('hidden')) arrow.style.transform = `translate(${r.left}px, ${r.top}px)`;
+}
 function titleFrame(dt) {
   updateHover();
   diorama.update(dt, reduceMotion);
@@ -1343,6 +1374,7 @@ function titleFrame(dt) {
     b.hidden = !at; // behind the camera
     if (at) b.style.transform = `translate(${at.x}px, ${at.y}px)`;
   });
+  placeDoodles(diorama.islandRect(rect), spots, top, bottom);
 }
 
 // first time someone starts a ward without the practice: ask, once
@@ -1375,6 +1407,7 @@ function toTitle() {
   Object.assign(totals, { safe: 0, total: 0, saved: 0 });
   $('hud').hidden = $('result').hidden = $('coach').hidden = true;
   $('title').hidden = false;
+  $('paper').hidden = $('doodles').hidden = false;
   world.resize();
   if (g) g.events = {}; // the last ward stays parked (unseen) until the next one is built; the title draws the diorama
   hud.hideMessages();
