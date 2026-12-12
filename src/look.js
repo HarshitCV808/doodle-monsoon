@@ -36,7 +36,8 @@ RAMP.needsUpdate = true;
 export function toon(color, opts = {}) {
   const c = color === undefined ? {} : { color };
   if (OLD) return new THREE.MeshLambertMaterial({ ...c, flatShading: true, ...opts });
-  return new THREE.MeshToonMaterial({ ...c, gradientMap: RAMP, ...opts });
+  const { flatShading, ...rest } = opts; // toon shading has no flat mode: the 3 bands already read as low-poly
+  return new THREE.MeshToonMaterial({ ...c, gradientMap: RAMP, ...rest });
 }
 
 // shared by every outline: the canvas size in CSS px and the boil clock
@@ -140,4 +141,30 @@ export function rippleTexture() {
   rippleTex = new THREE.CanvasTexture(c);
   rippleTex.colorSpace = THREE.SRGBColorSpace;
   return rippleTex;
+}
+
+// ---- ground doodles: pencil grass ticks and dots on white, tiled over the ward and tinted by its colours ----
+let groundTex = null;
+export function groundTexture() {
+  if (groundTex) return groundTex;
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = c.height = 128;
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = 'rgba(40, 50, 30, 0.34)';
+  g.lineWidth = 1.6;
+  g.lineCap = 'round';
+  let s = 5;
+  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let k = 0; k < 14; k++) { // little 'v' tufts of grass
+    const x = r() * 120 + 4, y = r() * 120 + 4;
+    g.beginPath(); g.moveTo(x - 3, y - 4); g.lineTo(x, y); g.lineTo(x + 3, y - 5); g.stroke();
+  }
+  g.fillStyle = 'rgba(40, 50, 30, 0.28)';
+  for (let k = 0; k < 18; k++) { g.beginPath(); g.arc(r() * 128, r() * 128, 0.9, 0, 7); g.fill(); } // pencil dots
+  groundTex = new THREE.CanvasTexture(c);
+  groundTex.wrapS = groundTex.wrapT = THREE.RepeatWrapping;
+  groundTex.colorSpace = THREE.SRGBColorSpace;
+  groundTex.anisotropy = 4;
+  return groundTex;
 }

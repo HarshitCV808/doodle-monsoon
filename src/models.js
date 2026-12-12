@@ -2,8 +2,9 @@
 // material, so a crowd of detailed people still costs one draw call per person (and nothing new to download).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { toon } from './look.js';
 
-export const MODEL_MAT = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+export const MODEL_MAT = toon(undefined, { vertexColors: true, flatShading: true });
 
 // a primitive, moved into place and painted one colour
 function part(geo, color, [x, y, z] = [0, 0, 0], [rx, ry, rz] = [0, 0, 0]) {

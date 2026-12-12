@@ -1007,7 +1007,7 @@ function syncRoute() {
   });
 }
 
-const FOAM_MAT = new THREE.MeshLambertMaterial({ color: '#f4f6f2', flatShading: true });
+const FOAM_MAT = toon('#f4f6f2', { flatShading: true });
 const FOAM_GEO = new THREE.IcosahedronGeometry(0.9, 0);
 const foam = new THREE.Group();
 for (let k = 0; k < 7; k++) {

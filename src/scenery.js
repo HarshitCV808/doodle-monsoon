@@ -4,11 +4,12 @@
 import * as THREE from 'three';
 import { N, idx } from './sim.js';
 import { autoGeo, carGeo, MODEL_MAT } from './models.js';
+import { toon } from './look.js';
 
-const lambert = (color, extra) => new THREE.MeshLambertMaterial({ color, flatShading: true, ...extra });
+const lambert = (color, extra) => toon(color, { flatShading: true, ...extra });
 const M = {
   pole: lambert('#3b4247'), concrete: lambert('#b9b4aa'), metro: lambert('#7b4fa0'), yellow: lambert('#f2c230'),
-  trunk: lambert('#8a6a45'), palm: lambert('#4f8a3c'), tank: lambert('#25282a'), foam: lambert('#f4f6f2'),
+  trunk: lambert('#8a6a45'), palm: lambert('#4f8a3c'), tank: lambert('#25282a'), foam: lambert('#f4f6f2', { userData: { noInk: true } }), // foam floats on water: no ink
   temple: lambert('#e9c46a'), school: lambert('#e8a24a'),
   bulbOn: new THREE.MeshBasicMaterial({ color: '#ffd27a' }), bulbOff: lambert('#5a5f63'),
 };

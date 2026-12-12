@@ -1,6 +1,6 @@
 // Three.js scene: terrain, water surface, buildings, people, rain. Built from simple shapes only.
 import * as THREE from 'three';
-import { OLD } from './look.js';
+import { OLD, toon, outline, groundTexture } from './look.js';
 import { N, idx } from './sim.js';
 import { decorate, cityExtras } from './scenery.js';
 import { makePeople, busGeo, MODEL_MAT } from './models.js';
@@ -55,11 +55,15 @@ export function createWorld(canvas) {
     camera.setViewOffset(w, h, sx, sy, w, h);
     camera.updateProjectionMatrix();
     if (playing) document.documentElement.style.setProperty('--sheet-h', `${pad.offsetHeight}px`); // the Monsoon AI message sits just above the sheet
+    // the status bar wraps to two or three rows on a phone: notes and the coach start below it, never over its buttons
+    const status = document.querySelector('#hud .status');
+    if (playing && status) document.documentElement.style.setProperty('--status-h', `${status.getBoundingClientRect().bottom}px`);
   };
   addEventListener('resize', world.resize);
   // the notebook grows when guesses and hints appear: re-frame so the ward never slides under it
   const notebook = document.getElementById('notebook');
-  if (notebook) new ResizeObserver(() => world.resize()).observe(notebook);
+  const watch = new ResizeObserver(() => world.resize());
+  for (const el of [notebook, document.querySelector('#hud .status')]) if (el) watch.observe(el); // the status bar too: its height sets --status-h
   world.resize();
   return world;
 }
@@ -87,13 +91,19 @@ export function buildLevel(world, level, sim) {
       col.set([c.r, c.g, c.b], i * 3);
     }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  world.terrain = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+  world.terrain = new THREE.Mesh(geo, toon(undefined, { vertexColors: true, flatShading: true }));
   world.terrain.name = 'terrain';
+  if (!OLD) {
+    const tex = groundTexture().clone(); // a clone shares the image; only the tiling differs per ward
+    tex.repeat.set(N / 7, N / 7);
+    tex.needsUpdate = true;
+    world.terrain.material.map = tex;
+  }
   world.layer.add(world.terrain);
   syncTerrain(world, sim);
 
   // skirt so the map reads as a block of land
-  const skirt = new THREE.Mesh(new THREE.BoxGeometry(N + 1, 6, N + 1), new THREE.MeshLambertMaterial({ color: '#4a3b2c' }));
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(N + 1, 6, N + 1), toon('#4a3b2c'));
   skirt.position.set((N - 1) / 2, -3.2, (N - 1) / 2);
   world.layer.add(skirt);
 
@@ -112,6 +122,7 @@ export function buildLevel(world, level, sim) {
     world.layer.add(g);
     const people = makePeople(house.people);
     people.position.set(house.x + 1.9, groundAt(sim, house.x + 2, house.z), house.z + 1.6);
+    people.add(Object.assign(new THREE.Mesh(BLOB, blobMaterial()), { renderOrder: 1 })); // a soft shadow grounds the family
     world.layer.add(people);
     return { group: g, people };
   });
@@ -126,7 +137,28 @@ export function buildLevel(world, level, sim) {
     scatterCity(world, level, sim); // the practice valley stays bare so the lesson reads clearly
     decorate(world, level, sim);
   }
+
+  // ink: every toon-shaded thing in the ward gets a pen outline (not the ground, the water, foam or the rain)
+  if (!OLD) {
+    const inked = [];
+    world.layer.traverse((o) => o.isMesh && o !== world.terrain && o.material?.isMeshToonMaterial && !o.material.userData.noInk && inked.push(o));
+    for (const o of inked) outline(o, { width: o.isInstancedMesh ? 1.4 : 1.6 });
+  }
 }
+
+// a soft round shadow under each family
+const BLOB = new THREE.CircleGeometry(1.5, 20).rotateX(-Math.PI / 2).translate(0.1, 0.04, 0.3);
+let blobMat = null; // made on first use (Node tests import this file, and Node has no canvas)
+const blobMaterial = () => blobMat || (blobMat = (() => {
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = c.height = 64;
+  const r = g.createRadialGradient(32, 32, 4, 32, 32, 32);
+  r.addColorStop(0, 'rgba(20, 25, 35, 0.4)');
+  r.addColorStop(1, 'rgba(20, 25, 35, 0)');
+  g.fillStyle = r;
+  g.fillRect(0, 0, 64, 64);
+  return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false });
+})());
 
 export function groundAt(sim, x, z) {
   return sim.ground[idx(Math.round(Math.max(0, Math.min(N - 1, x))), Math.round(Math.max(0, Math.min(N - 1, z))))];
@@ -152,28 +184,29 @@ function scatterCity(world, level, sim) {
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const box = new THREE.BoxGeometry(1, 1, 1);
   box.translate(0, 0.5, 0);
-  const mats = HOUSE_PAINT.map((p) => new THREE.MeshLambertMaterial({ color: new THREE.Color(p).offsetHSL(0, -0.4, -0.2) }));
+  const paints = HOUSE_PAINT.map((p) => new THREE.Color(p).offsetHSL(0, -0.4, -0.2));
   const treeGeo = new THREE.ConeGeometry(0.9, 2.4, 6);
   treeGeo.translate(0, 1.9, 0);
-  const treeMat = new THREE.MeshLambertMaterial({ color: '#3f6b3a', flatShading: true });
+  // all filler buildings are one InstancedMesh and all trees another: two draws (four with their outlines), not ~150
+  const blocks = new THREE.InstancedMesh(box, toon(), 220), trees = new THREE.InstancedMesh(treeGeo, toon('#3f6b3a'), 220);
+  const m4 = new THREE.Matrix4(), q0 = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+  blocks.count = trees.count = 0;
   for (let k = 0; k < 220; k++) {
     const x = 2 + rnd() * (N - 5), z = 2 + rnd() * (N - 5);
     if (taken(Math.round(x), Math.round(z))) continue;
     const y = groundAt(sim, x, z);
     if (rnd() < 0.15) palms.push({ x, y, z, ry: rnd() * 6, sy: 0.8 + rnd() * 0.5 }); // coconut palms
     else if (rnd() < 0.4) {
-      const t = new THREE.Mesh(treeGeo, treeMat);
-      t.position.set(x, y, z);
-      t.scale.setScalar(0.7 + rnd() * 0.6);
-      world.layer.add(t);
+      trees.setMatrixAt(trees.count++, m4.compose(v.set(x, y, z), q0, sc.setScalar(0.7 + rnd() * 0.6)));
     } else if (y > 1.4) {
-      const b = new THREE.Mesh(box, mats[(rnd() * mats.length) | 0]);
-      b.position.set(x, y - 0.2, z);
-      b.scale.set(1.6 + rnd() * 1.4, 1.2 + rnd() * 3.5, 1.6 + rnd() * 1.4);
-      world.layer.add(b);
-      if (rnd() < 0.7) roofs.push({ x: x + b.scale.x * 0.2, y: y - 0.2 + b.scale.y, z: z - b.scale.z * 0.2 }); // the black Sintex tank on every roof
+      const paint = paints[(rnd() * paints.length) | 0];
+      sc.set(1.6 + rnd() * 1.4, 1.2 + rnd() * 3.5, 1.6 + rnd() * 1.4);
+      blocks.setMatrixAt(blocks.count, m4.compose(v.set(x, y - 0.2, z), q0, sc));
+      blocks.setColorAt(blocks.count++, paint);
+      if (rnd() < 0.7) roofs.push({ x: x + sc.x * 0.2, y: y - 0.2 + sc.y, z: z - sc.z * 0.2 }); // the black Sintex tank on every roof
     }
   }
+  world.layer.add(blocks, trees);
   cityExtras(world.layer, palms, roofs);
 }
 
@@ -182,7 +215,7 @@ const at = (m, p, sim) => (m.position.set(p.x, groundAt(sim, p.x, p.z), p.z), m)
 // a BESCOM substation: a fenced yellow yard with two grey transformers
 const SUB = {
   yard: new THREE.BoxGeometry(5, 0.15, 4), fence: new THREE.BoxGeometry(5.2, 1, 4.2), tx: new THREE.BoxGeometry(1.3, 1.6, 1.1),
-  yellow: new THREE.MeshLambertMaterial({ color: '#f2c230' }), grey: new THREE.MeshLambertMaterial({ color: '#8a9298' }),
+  yellow: toon('#f2c230'), grey: toon('#8a9298'),
   wire: new THREE.MeshBasicMaterial({ color: '#2b2f33', wireframe: true }),
 };
 function makeSubstation() {
@@ -201,7 +234,7 @@ function makeSubstation() {
 }
 
 // a lakeside apartment tower; the red cross on the roof marks it as waiting for medicine
-const TOWER = [new THREE.BoxGeometry(3.2, 8, 3.2), new THREE.MeshLambertMaterial({ color: '#d9d2c3' })];
+const TOWER = [new THREE.BoxGeometry(3.2, 8, 3.2), toon('#d9d2c3')];
 TOWER[0].translate(0, 4, 0);
 function makeTower() {
   return new THREE.Mesh(...TOWER);
@@ -209,12 +242,12 @@ function makeTower() {
 
 function makeHouse(paint, height) {
   const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(3, height, 3), new THREE.MeshLambertMaterial({ color: paint }));
+  const body = new THREE.Mesh(new THREE.BoxGeometry(3, height, 3), toon(paint));
   body.position.y = height / 2;
   // the black rooftop water tank every Bengaluru house has
-  const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.8, 10), new THREE.MeshLambertMaterial({ color: '#25282a' }));
+  const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.8, 10), toon('#25282a'));
   tank.position.set(0.7, height + 0.4, -0.6);
-  const door = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.1, 0.05), new THREE.MeshLambertMaterial({ color: '#6b4a2f' }));
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.1, 0.05), toon('#6b4a2f'));
   door.position.set(0.6, 0.55, 1.52);
   g.add(body, tank, door);
   g.userData.roof = height;
@@ -231,12 +264,12 @@ function makeBus() {
 
 function makeHospital(h, y) {
   const g = new THREE.Group();
-  const white = new THREE.MeshLambertMaterial({ color: '#f2f4f3' });
+  const white = toon('#f2f4f3');
   const body = new THREE.Mesh(new THREE.BoxGeometry(h.w, 4.5, h.d), white);
   body.position.y = 2.25;
   const wing = new THREE.Mesh(new THREE.BoxGeometry(h.w * 0.5, 2.6, h.d * 0.7), white);
   wing.position.set(-h.w * 0.6, 1.3, 0.4);
-  const red = new THREE.MeshLambertMaterial({ color: '#d3343e' });
+  const red = toon('#d3343e');
   const crossA = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 0.7), red);
   const crossB = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.12, 2.4), red);
   crossA.position.y = crossB.position.y = 4.56;
