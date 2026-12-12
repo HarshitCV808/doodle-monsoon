@@ -11,7 +11,7 @@ The laptop: Intel Core i5-12450H (12th gen, 8 cores), Intel UHD Graphics (Xe), n
 
 ## 1. The link (what judges see)
 Open https://harshitcv808.github.io/doodle-monsoon/
-- [ ] The title screen shows rain over the 3D ward within ~5 s, and the text says "Sketch model ready".
+- [ ] The loading page fills with water and says "Ready. The AI now runs on this computer, even offline.", then the title shows the 3D city with a rain cloud over each level.
 - [ ] Perf panel: **CPU** and **Intel GPU** are both enabled. Hover Intel GPU: the device text should mention Intel.
 - [ ] Draw a fence: top guess "Sandbag wall (fence)", and "Last drawing" shows ms. Write it down: ______ ms (CPU).
 - [ ] Switch to Intel GPU, draw again: ______ ms.
@@ -27,9 +27,8 @@ Open https://harshitcv808.github.io/doodle-monsoon/
 - [ ] Download `doodle-monsoon-windows.zip` from https://github.com/HarshitCV808/doodle-monsoon/releases/latest and unzip it.
 - [ ] Open `server/` and double-click `start-openvino.bat`. The first run installs OpenVINO (a few minutes).
 - [ ] The window prints `Devices this PC offers OpenVINO: ['CPU', 'GPU']` and `sketch model on GPU (Intel(R) UHD Graphics ...)`, then the game opens at http://127.0.0.1:8765/doodle-monsoon/ with the perf panel on **OpenVINO**, naming the Intel GPU. **Use this local link for the finals demo.**
-- [ ] Optional: also open the public link with the server running. If Chrome asks about local network access, choose Allow, and it switches to OpenVINO too.
 - [ ] Draw: ______ ms (OpenVINO GPU). Compare backends: screenshot.
-- [ ] On the public link: close the server window. The game falls back to CPU by itself; keep playing.
+- [ ] On the local link: close the server window. The game falls back to the browser engines by itself; keep playing. (The public https link never uses OpenVINO: https pages can't reach a server on your computer.)
 - [ ] Optional: `start-openvino.bat --device CPU` and note ______ ms.
 
 ## 4. Kiosk (finals table)
