@@ -51,10 +51,16 @@ export function tickLook(renderer, dt, boil = true) {
 }
 
 const hullMats = new Map();
+let inkOn = true;
+// Low quality turns every outline off at once (an invisible material is skipped: no draw call at all)
+export function setInk(on) {
+  inkOn = on;
+  for (const m of hullMats.values()) m.visible = on;
+}
 function hullMaterial(width, wobble) {
   const key = `${width}/${wobble}`;
   if (hullMats.has(key)) return hullMats.get(key);
-  const m = new THREE.MeshBasicMaterial({ color: PALETTE.ink, side: THREE.BackSide });
+  const m = new THREE.MeshBasicMaterial({ color: PALETTE.ink, side: THREE.BackSide, visible: inkOn });
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U, { uWidth: { value: width }, uWobble: { value: wobble } });
     sh.vertexShader = sh.vertexShader

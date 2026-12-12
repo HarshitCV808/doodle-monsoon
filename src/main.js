@@ -9,7 +9,7 @@ import { DRAWABLES, interpret, SURE } from './drawables.js';
 import * as hud from './hud.js';
 import { unlock, setRain, sfx, setMuted, isMuted, onMuteChange } from './audio.js';
 import { createDiorama } from './diorama.js';
-import { tickLook, OLD, toon, outline, cloudGeometry } from './look.js';
+import { tickLook, OLD, toon, outline, cloudGeometry, setInk } from './look.js';
 import { createSwipe, chooseGuess } from './input.js';
 import { sideOf, favouriteSide } from './director.js';
 import { BADGES, newBadges } from './badges.js';
@@ -1558,7 +1558,45 @@ for (const ev of ['pointerdown', 'keydown', 'pointermove']) addEventListener(ev,
 
 // ---- loop -----------------------------------------------------------------------------------
 
-let last = performance.now(), slow = 0;
+let last = performance.now();
+
+// Graphics quality. High: sharp (up to 1.5x pixels), ink outlines, line boil. Medium: 1x pixels. Low: no outlines either.
+// Auto starts at High and steps down when a 2-second average runs under 45 fps; it never steps back up (no flicker).
+const LOOKS = ['high', 'medium', 'low'];
+let quality = LOOKS.includes(store.get('dm-quality')) ? store.get('dm-quality') : 'auto', look = quality === 'auto' ? 'high' : quality;
+let frameSum = 0, frameN = 0;
+function applyLook(next) {
+  look = next;
+  world.renderer.setPixelRatio(look === 'high' ? Math.min(devicePixelRatio, 1.5) : 1);
+  setInk(look !== 'low');
+  world.resize();
+  renderQuality();
+}
+function watchFrames(dt) {
+  if (quality !== 'auto' || look === 'low' || document.hidden || !['play', 'title'].includes(mode) || dt > 0.5) return; // a long pause is not a slow GPU
+  frameSum += dt;
+  frameN++;
+  if (frameSum < 2) return;
+  if (frameSum / frameN > 1 / 45) applyLook(LOOKS[LOOKS.indexOf(look) + 1]);
+  frameSum = frameN = 0;
+}
+function renderQuality() {
+  const names = { auto: `Auto (${look[0].toUpperCase() + look.slice(1)})`, high: 'High', medium: 'Medium', low: 'Low' };
+  $('quality-seg').replaceChildren(...['auto', ...LOOKS].map((q) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: q === 'auto' && quality === 'auto' ? names.auto : names[q].split(' ')[0] });
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', String(q === quality));
+    b.onclick = () => {
+      quality = q;
+      store.set('dm-quality', q);
+      frameSum = frameN = 0;
+      applyLook(q === 'auto' ? 'high' : q);
+      $('quality-seg').querySelector('[aria-checked="true"]')?.focus();
+    };
+    return b;
+  }));
+}
+applyLook(look);
 const TAG_CLASS = { home: '', stranded: 'trapped', rising: 'trapped', safe: 'safe', roof: 'safe' };
 const place3 = (el, x, y, z) => {
   const p = toScreen(world, x, y, z);
@@ -1572,13 +1610,8 @@ function frame(now) {
   // while the loading page covers the screen, don't draw the hidden city: the download and AI setup get the whole machine.
   // Drawing starts again once the AI is ready, so shaders compile while the boat is docked, before the page turns.
   if ($('boot') && !$('boot').classList.contains('ready')) return requestAnimationFrame(frame);
-  tickLook(world.renderer, dt, !reduceMotion); // outline size and the 8-per-second line boil
-  // integrated GPUs: if we stay under ~40 fps for 3 s, render at 1x pixel ratio
-  if (mode === 'play' && !document.hidden) slow = dt > 1 / 40 ? slow + dt : Math.max(0, slow - dt);
-  if (slow > 3 && world.renderer.getPixelRatio() > 1) {
-    world.renderer.setPixelRatio(1);
-    world.resize();
-  }
+  tickLook(world.renderer, dt, !reduceMotion && look === 'high'); // outline size and the 8-per-second line boil
+  watchFrames(dt);
   idle += dt;
   if (mode === 'title') {
     titleFrame(dt);

@@ -156,6 +156,7 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
 .perf-stats dd { margin: 0; font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 #spark { width: 100%; height: 28px; display: block; }
 .perf-note { margin: 6px 0 8px; opacity: 0.85; font-size: 0.8rem; }
+.perf-label { margin: 8px 0 4px; font-size: 0.8rem; opacity: 0.85; }
 #perf .device { display: block; margin-top: 6px; opacity: 0.75; font-size: 0.78rem; }
 #bench-out svg { display: block; width: 100%; margin-top: 8px; }
 
