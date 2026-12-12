@@ -4,6 +4,7 @@ import { stormStep, freshLevel, damageTick, runBaseline, meanAssetDepth, targets
 import { createDirector, directorStep } from './director.js';
 import { buildLevel, groundAt, syncTerrain, THREE } from './world.js';
 import * as O from './objects.js';
+import { inkAll } from './look.js';
 import { DRAWABLES, DECOY_INK } from './drawables.js';
 
 const reduceMotion = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -293,6 +294,7 @@ export function build(g, key, a, b, strength, strokes) {
     for (const ch of mesh.children) ch.position.sub(c);
     mesh.position.copy(c);
   }
+  inkAll(mesh, { width: 1.8, wobble: 0.9 }); // a wobblier, hand-drawn line than the city's
   world.layer.add(mesh);
   const self = { key, x: line ? (a.x + b.x) / 2 : a.x, z: line ? (a.z + b.z) / 2 : a.z, mesh, strength, at: g.sim.time, ...extra }; // at: for the flood replay
   for (const c of COMBOS) {

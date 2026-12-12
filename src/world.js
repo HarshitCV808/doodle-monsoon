@@ -1,6 +1,6 @@
 // Three.js scene: terrain, water surface, buildings, people, rain. Built from simple shapes only.
 import * as THREE from 'three';
-import { OLD, toon, outline, groundTexture } from './look.js';
+import { OLD, toon, inkAll, groundTexture } from './look.js';
 import { N, idx } from './sim.js';
 import { decorate, cityExtras } from './scenery.js';
 import { makePeople, busGeo, MODEL_MAT } from './models.js';
@@ -139,11 +139,8 @@ export function buildLevel(world, level, sim) {
   }
 
   // ink: every toon-shaded thing in the ward gets a pen outline (not the ground, the water, foam or the rain)
-  if (!OLD) {
-    const inked = [];
-    world.layer.traverse((o) => o.isMesh && o !== world.terrain && o.material?.isMeshToonMaterial && !o.material.userData.noInk && inked.push(o));
-    for (const o of inked) outline(o, { width: o.isInstancedMesh ? 1.4 : 1.6 });
-  }
+  world.terrain.material.userData.noInk = true;
+  inkAll(world.layer, (o) => ({ width: o.isInstancedMesh ? 1.4 : 1.6 }));
 }
 
 // a soft round shadow under each family

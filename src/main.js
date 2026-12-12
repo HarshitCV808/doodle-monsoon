@@ -553,6 +553,7 @@ let dragFrom = null;
 
 const scene = $('scene');
 scene.addEventListener('pointermove', (e) => {
+  if (mode === 'play' && !dragFrom && e.pointerType === 'mouse') hoverDoodle(e);
   if (mode !== 'play' || !choice) return (ghost.visible = false);
   const p = pick(world, e.clientX, e.clientY);
   ghost.visible = !!p;
@@ -636,7 +637,8 @@ function place(a, b, e) {
   note.includes('Combo!') ? sfx.combo() : c.key === 'boat' || c.key === 'drain' ? sfx.splash() : sfx.build();
   const name = c.key === 'decoy' ? `Your ${c.label}` : DRAWABLES[c.key].name;
   hud.toast(`<b>${name}</b>: ${note}.`);
-  flyInk(e.clientX, e.clientY, mesh);
+  flyInk(e.clientX, e.clientY, mesh, pad.snapshot());
+  stickOn(g.built.at(-1), c.strokes?.length ? cropInk(c.strokes) : pad.snapshot());
   pad.clear();
   choice = null;
   kbFrom = null;
@@ -645,26 +647,30 @@ function place(a, b, e) {
   tutorialStep('placed', c);
 }
 
-// The drawing lifts off the notebook and lands where it was placed, then the 3D object grows out of it.
-function flyInk(tx, ty, mesh) {
+// The drawing lifts off the notebook and lands where it was placed, then the 3D object draws itself in (0.4 s):
+// a wall or a drain appears piece by piece along your stroke; anything else rises up out of the ground.
+function flyInk(tx, ty, mesh, src) {
   const grow = () => {
     if (reduceMotion) return;
+    const parts = mesh.children.filter((ch) => ch.isMesh || ch.isGroup), along = parts.length > 4;
     const s = mesh.scale.clone();
     let t = 0;
-    mesh.scale.multiplyScalar(0.3); // starts about the size the ink card lands at
+    if (along) parts.forEach((p) => (p.visible = false));
+    else mesh.scale.set(s.x * 0.7, s.y * 0.02, s.z * 0.7);
     world.objects.push({
       update: (dt) => {
         if (t >= 1) return;
-        t = Math.min(1, t + dt / 0.42);
-        const k = 0.3 + 0.7 * (1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2); // ease-out-back from 0.3: a small overshoot then settle
-        mesh.scale.set(s.x * k, s.y * k, s.z * k);
+        t = Math.min(1, t + dt / 0.4);
+        if (along) return parts.forEach((p, k) => (p.visible = k < Math.ceil(t * parts.length)));
+        const k = Math.max(0.02, 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2); // ease-out-back: a small overshoot then settle
+        mesh.scale.set(s.x * (0.7 + 0.3 * k), s.y * k, s.z * (0.7 + 0.3 * k));
       },
     });
   };
   if (reduceMotion) return grow();
   const r = $('pad').getBoundingClientRect();
   const img = new Image();
-  img.src = pad.snapshot();
+  img.src = src;
   img.className = 'flight';
   Object.assign(img.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
   document.body.append(img);
@@ -679,6 +685,64 @@ function flyInk(tx, ty, mesh) {
     )
     .finished.then(() => img.remove());
   setTimeout(grow, 280);
+}
+
+// Your drawing rides on what it built: a sticker above it for 3 s, then a tiny tag when you point at the object.
+const stickers = [];
+const doodleTag = Object.assign(new Image(), { className: 'doodle-sticker tag', alt: '', hidden: true });
+doodleTag.setAttribute('aria-hidden', 'true');
+document.body.append(doodleTag);
+// the strokes alone, scaled to fill a small square (the whole notebook page would make the drawing a speck)
+function cropInk(strokes) {
+  const size = 96, cv = document.createElement('canvas'), cx = cv.getContext('2d');
+  cv.width = cv.height = size;
+  const pts = strokes.flat(), xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
+  const k = (size * 0.8) / Math.max(w, h, 1), ox = (size - w * k) / 2, oy = (size - h * k) / 2;
+  cx.strokeStyle = '#1f3fae';
+  cx.lineWidth = 4;
+  cx.lineCap = cx.lineJoin = 'round';
+  for (const s of strokes) {
+    cx.beginPath();
+    s.forEach(([x, y], i) => cx[i ? 'lineTo' : 'moveTo'](ox + (x - x0) * k, oy + (y - y0) * k));
+    cx.stroke();
+  }
+  return cv.toDataURL();
+}
+function stickOn(obj, src) {
+  if (!obj) return;
+  obj.doodle = src;
+  const el = Object.assign(new Image(), { src, className: 'doodle-sticker', alt: '' });
+  el.setAttribute('aria-hidden', 'true');
+  document.body.append(el);
+  stickers.push({ el, obj, until: performance.now() + 3000 });
+}
+function tickStickers() {
+  const now = performance.now();
+  if (mode !== 'play') doodleTag.hidden = true;
+  for (let k = stickers.length - 1; k >= 0; k--) {
+    const s = stickers[k];
+    if (now > s.until || mode !== 'play' || !g?.built.includes(s.obj)) {
+      s.el.remove();
+      stickers.splice(k, 1);
+      continue;
+    }
+    const p = toScreen(world, s.obj.x, s.obj.mesh.position.y + 2.6, s.obj.z);
+    s.el.style.transform = `translate(${p.x}px, ${p.y}px)`;
+  }
+}
+const tagRay = new THREE.Raycaster(), tagAt = new THREE.Vector2();
+function hoverDoodle(e) {
+  const r = scene.getBoundingClientRect();
+  tagAt.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  tagRay.setFromCamera(tagAt, world.camera);
+  const mine = g.built.filter((o) => o.doodle && !o.broken && !stickers.some((s) => s.obj === o));
+  const hit = mine.length ? tagRay.intersectObjects(mine.map((o) => o.mesh), true)[0] : null;
+  const obj = hit && mine.find((o) => { let n = hit.object; while (n && n !== o.mesh) n = n.parent; return n; });
+  doodleTag.hidden = !obj;
+  if (!obj) return;
+  if (doodleTag.src !== obj.doodle) doodleTag.src = obj.doodle;
+  doodleTag.style.transform = `translate(${e.clientX + 22}px, ${e.clientY - 6}px)`;
 }
 
 // ---- practice ward: a tutorial that waits for you to do each thing -----------------------------
@@ -1527,6 +1591,7 @@ function frame(now) {
   if (mode === 'play' && !g.over) record();
   if (mode === 'replay') replayFrame(dt);
   syncWater(world, g.sim, dt);
+  tickStickers();
   if (mode === 'play') {
     hud.showStatus(g);
     for (const f of g.groups) {

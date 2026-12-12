@@ -1,7 +1,8 @@
 // 3D builds for each drawable, from simple shapes. Each returns a THREE.Group; `update` animates it.
 import { THREE } from './world.js';
+import { crayon } from './look.js';
 
-const M = (color) => new THREE.MeshLambertMaterial({ color, flatShading: true });
+const M = (color) => crayon(color); // your builds are coloured in with crayon
 const mats = {
   sand: M('#c9ad7a'), wood: M('#8a5a35'), orange: M('#e8742c'), white: M('#f2f2ee'), leaf: M('#3f8a3e'),
   trunk: M('#6b4a2f'), yellow: M('#f2c230'), steel: M('#7f8b93'), grate: M('#2b3136'), flower: M('#e85d9a'),

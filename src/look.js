@@ -168,3 +168,37 @@ export function groundTexture() {
   groundTex.anisotropy = 4;
   return groundTex;
 }
+
+// ---- the player's own builds: crayon. Waxy diagonal strokes with paper showing through, and a wobblier pen line ----
+let crayonTex = null;
+function crayonTexture() {
+  if (crayonTex) return crayonTex;
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = c.height = 64;
+  g.fillStyle = '#e4e4e4';
+  g.fillRect(0, 0, 64, 64);
+  let s = 11;
+  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  g.lineCap = 'round';
+  for (let k = 0; k < 40; k++) { // wax strokes, all leaning the same way like one hand colouring in
+    const x = r() * 80 - 8, y = r() * 80 - 8, l = 10 + r() * 22;
+    g.strokeStyle = `rgba(255, 255, 255, ${0.35 + r() * 0.5})`;
+    g.lineWidth = 2 + r() * 3;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + l * 0.7, y - l * 0.7); g.stroke();
+  }
+  crayonTex = new THREE.CanvasTexture(c);
+  crayonTex.wrapS = crayonTex.wrapT = THREE.RepeatWrapping;
+  crayonTex.colorSpace = THREE.SRGBColorSpace;
+  return crayonTex;
+}
+export function crayon(color) {
+  return OLD || typeof document === 'undefined' ? toon(color) : toon(color, { map: crayonTexture() }); // (Node tests have no canvas)
+}
+
+// ink every toon mesh under a group (skipping ones whose material says noInk)
+export function inkAll(group, opts) {
+  if (OLD) return;
+  const list = [];
+  group.traverse((o) => o.isMesh && o.material?.isMeshToonMaterial && !o.material.userData.noInk && list.push(o));
+  for (const o of list) outline(o, typeof opts === 'function' ? opts(o) : opts);
+}
