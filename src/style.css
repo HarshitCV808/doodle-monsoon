@@ -239,7 +239,7 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
 #cloud-tags button:focus-visible { outline: 3px solid var(--auto); outline-offset: 2px; }
 #cloud-tags button[hidden] { display: none; }
 .ward-card.gone { visibility: hidden; } /* nothing selected: keeps its space so the camera framing doesn't jump */
-.ward-pick.none .nav-hint, .ward-pick:not(.none) .pick-hint { display: none; }
+.ward-pick:not(.none) .pick-hint { display: none; } /* the card says it all once a ward is picked */
 #enter { background: rgba(15, 23, 28, 0.5); z-index: 10; } /* click it to cancel */
 .ward-card .play:disabled { cursor: not-allowed; }
 #cloud-tags button { transition: background-color 160ms, scale 160ms var(--ease-out), translate 160ms var(--ease-out), box-shadow 160ms; }
@@ -501,3 +501,9 @@ html.style-old #grain { display: none; }
 #flash.page { background: rgba(250, 248, 240, 0.55); }
 #flash svg { position: absolute; left: 0; top: 0; width: 56px; height: 168px; fill: #f2c230; stroke: #1f2a44; stroke-width: 2; stroke-linejoin: round; }
 #flash[hidden] { display: none; }
+
+/* progress stickers on the cloud labels: stars earned, a tick, or 'next' (paper stickers, slightly crooked) */
+.sticker { position: absolute; right: -10px; top: -13px; padding: 1px 6px; border: 1.5px solid var(--ink); border-radius: 6px;
+  background: #fff6cf; color: var(--ink); font: 700 11px/1.3 system-ui, sans-serif; letter-spacing: 0.02em; rotate: 6deg; pointer-events: none; white-space: nowrap; }
+.sticker.next { background: var(--ink); color: #fff6cf; rotate: -5deg; }
+.sticker.stars { color: #8a5300; }

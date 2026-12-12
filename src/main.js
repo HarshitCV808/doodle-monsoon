@@ -1191,7 +1191,8 @@ function renderTitle() {
   titlePages = [[-1, PRACTICE], ...LEVELS.map((lv, i) => [i, lv]), [LEVELS.length, ENDLESS]].map(([i, lv]) => {
     const locked = lv.endless && !endlessOpen, stars = +store.get(`dm-stars-${lv.id}`) || 0;
     return {
-      i, lv, locked,
+      i, lv, locked, stars,
+      done: i < 0 ? !!store.get('dm-practised') : !lv.endless && store.get(`dm-stars-${lv.id}`) != null,
       kicker: i < 0 ? 'Practice' : lv.endless ? 'Endless' : `Ward ${i + 1}`,
       name: i < 0 ? 'Practice ward' : lv.name,
       goal: locked ? `Locked: finish Ward ${LEVELS.length} to unlock the storm that never stops.` : i < 0 ? 'Learn the wall, drain, ladder and boat. About 2 minutes.' : lv.goal.text,
@@ -1200,21 +1201,28 @@ function renderTitle() {
         : `<span class="ward-stars" aria-label="${stars} of 3 stars">${starText(stars)}</span>`,
     };
   });
+  titleRec = recommended();
+  diorama.setDone(titlePages.map((p) => p.done)); // finished wards are dry and sunny on the map
   // one label per cloud; clicking a label selects that ward and asks to enter it. A locked one shows a padlock and why.
+  // Stickers show progress: the stars a ward earned, a tick on the practice, and 'next' on the one to play now.
+  const sticker = (p, k) => k === titleRec ? '<span class="sticker next" aria-hidden="true">next</span>'
+    : p.done && p.i >= 0 ? `<span class="sticker stars" aria-hidden="true">${starText(p.stars)}</span>`
+    : p.done ? '<span class="sticker stars" aria-hidden="true">✓</span>'
+    : p.lv.endless && best ? `<span class="sticker stars" aria-hidden="true">${Math.floor(best / 60)}:${String(best % 60).padStart(2, '0')}</span>` : '';
   const LOCK = '<svg class="lock" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="5.5" width="8" height="5.5" rx="1"/><path d="M4 5.5V4a2 2 0 0 1 4 0v1.5"/></svg>';
   $('cloud-tags').replaceChildren(
     ...titlePages.map((p, k) => {
       const b = Object.assign(document.createElement('button'), { type: 'button', onclick: () => openWard(k) });
-      b.innerHTML = p.locked ? `${LOCK}${p.kicker}<span class="lock-tip">Locked: finish Ward ${LEVELS.length}</span>` : p.kicker;
+      b.innerHTML = p.locked ? `${LOCK}${p.kicker}<span class="lock-tip">Locked: finish Ward ${LEVELS.length}</span>` : p.kicker + sticker(p, k);
       b.classList.toggle('locked', !!p.locked); // !!: undefined would flip the class instead of removing it
-      b.setAttribute('aria-label', p.locked ? `${p.kicker}: locked. Finish Ward ${LEVELS.length} to unlock it.` : `${p.kicker}: ${p.name}`);
+      const progress = k === titleRec ? ', play this next' : p.done && p.i >= 0 ? `, ${p.stars} of 3 stars` : p.done ? ', done' : '';
+      b.setAttribute('aria-label', p.locked ? `${p.kicker}: locked. Finish Ward ${LEVELS.length} to unlock it.` : `${p.kicker}: ${p.name}${progress}`);
       b.onpointerenter = () => (tagHover = k);
       b.onpointerleave = () => tagHover === k && (tagHover = -1);
       return b;
     }),
   );
   // nothing is selected at first; the cloud a player most likely wants pulses gently
-  titleRec = recommended();
   diorama.setPulse(titleRec);
   deselect(true);
 }

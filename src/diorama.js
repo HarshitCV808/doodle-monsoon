@@ -2,6 +2,7 @@
 // It has its own scene and camera but draws with the game's renderer, so the Intel GPU never holds two WebGL contexts.
 // Buildings and trees are InstancedMeshes: the whole city is a handful of draw calls.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { toon, outline, PALETTE, OLD, cloudGeometry, rippleTexture } from './look.js';
 
 // where each level's cloud hovers (x east, z south; the slab is about 40 x 26), how dark it is, and the camera angle onto it
@@ -18,6 +19,8 @@ const RX = 20, RZ = 13; // the slab's half-width and half-depth
 const edge = (a) => 1 + 0.06 * Math.sin(3 * a) + 0.04 * Math.cos(5 * a + 1); // a wobbly, hand-drawn outline
 const inside = (x, z, m = 0.9) => { const a = Math.atan2(z / RZ, x / RX); return Math.hypot(x / RX, z / RZ) < m * edge(a); };
 const LAKES = [[13, 5.2, 2.6, 1.6], [-2.5, -5.5, 1.2, 0.9], [-5, -10, 1.6, 1.0], [7.5, 6, 1.1, 0.8]]; // Bellandur, Ulsoor, Hebbal, Madiwala
+// the clearings the landmarks stand in: [x, z, radius]
+const LANDMARK_AT = [[-3, -2, 1.3], [2.2, 4, 1.6], [6, 8.5, 1.9], [12.3, 2.2, 1.2]];
 const inLake = (x, z, pad = 0.4) => LAKES.some(([lx, lz, rx, rz]) => Math.hypot((x - lx) / (rx + pad), (z - lz) / (rz + pad)) < 1);
 
 export function createDiorama(renderer, ids) {
@@ -83,7 +86,8 @@ export function createDiorama(renderer, ids) {
   for (let tries = 0; n < 520 && tries < 6000; tries++) {
     const x = (rand() * 2 - 1) * RX, z = (rand() * 2 - 1) * RZ;
     if (!inside(x, z) || inLake(x, z) || Math.abs(x) < 0.5 || Math.abs(z) < 0.5) continue; // off the slab, in a lake or on a main road
-    if (Math.hypot(x - SPOTS.practice.x, z - SPOTS.practice.z) < 2.2) continue; // Cubbon Park stays green
+    if (Math.hypot(x - SPOTS.practice.x, z - SPOTS.practice.z) < 2.2) continue; // the practice valley stays green
+    if (LANDMARK_AT.some(([lx, lz, r]) => Math.hypot(x - lx, z - lz) < r)) continue; // room for each ward's landmark
     const centre = 1 - Math.min(1, Math.hypot(x / RX, z / RZ));
     const w = 0.45 + rand() * 0.4, h = 0.3 + rand() * (0.4 + centre * 1.7);
     homes.setMatrixAt(n, m4.compose(p3.set(x, 0, z), q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rand() * 0.6), s3.set(w, h, w * (0.7 + rand() * 0.6))));
@@ -100,13 +104,47 @@ export function createDiorama(renderer, ids) {
   for (let tries = 0; t < 320 && tries < 4000; tries++) {
     const park = t < 60;
     const x = park ? SPOTS.practice.x + (rand() * 2 - 1) * 2 : (rand() * 2 - 1) * RX, z = park ? SPOTS.practice.z + (rand() * 2 - 1) * 2 : (rand() * 2 - 1) * RZ;
-    if (!inside(x, z, 0.95) || inLake(x, z, 0.1)) continue;
+    if (!inside(x, z, 0.95) || inLake(x, z, 0.1) || LANDMARK_AT.some(([lx, lz, r]) => Math.hypot(x - lx, z - lz) < r * 0.75)) continue;
     const h = 0.7 + rand() * 0.8;
     trees.setMatrixAt(t++, m4.compose(p3.set(x, 0, z), q.identity(), s3.set(h, h, h)));
   }
   trees.count = t;
   city.add(trees);
   outline(trees, { width: 1.4 });
+
+  // each ward's landmark, small, under its cloud (the same places the ward itself is built around).
+  // Built from boxes, merged into one mesh per colour so they cost a handful of draw calls.
+  {
+    const parts = {};
+    const put = (color, geo, x, y, z, ry = 0) => (parts[color] ||= []).push(geo.rotateY(ry).translate(x, y, z));
+    const blk = (color, w, h, d, x, y, z, ry) => put(color, new THREE.BoxGeometry(w, h, d).translate(0, h / 2, 0), x, y, z, ry);
+    const roof = (color, w, x, y, z) => put(color, new THREE.ConeGeometry(w * 0.75, w * 0.5, 4).rotateY(Math.PI / 4).translate(0, w * 0.25, 0), x, y, z);
+    // Practice: a valley with the hospital and two houses
+    blk('#f4f1e8', 1.1, 0.7, 0.8, -3, 0, -2.1);
+    blk('#d64545', 0.4, 0.06, 0.12, -3, 0.7, -2.1); blk('#d64545', 0.12, 0.06, 0.4, -3, 0.7, -2.1); // red cross on the roof
+    blk('#f2d27a', 0.45, 0.4, 0.45, -4.1, 0, -1.3); roof('#e86f3c', 0.45, -4.1, 0.4, -1.3);
+    blk('#9cc8ef', 0.45, 0.4, 0.45, -1.9, 0, -1.2); roof('#e86f3c', 0.45, -1.9, 0.4, -1.2);
+    // Koramangala: the park bowl, the rajakaluve canal on its east side, and the power substation
+    put('#5f8f4a', new THREE.CylinderGeometry(0.95, 0.75, 0.05, 20), 1.7, 0.03, 4.2);
+    put(PALETTE.water[1], new THREE.BoxGeometry(0.28, 0.04, 3), 3.35, 0.03, 4);
+    blk('#8a9096', 0.55, 0.35, 0.45, 2.4, 0, 2.9);
+    blk(PALETTE.hazard, 0.57, 0.06, 0.47, 2.4, 0.35, 2.9); // its yellow danger band
+    // Silk Board: the flyover on pillars, the dark underpass below it, a bus inside
+    blk('#b8bcbf', 3.6, 0.12, 0.5, 6, 0.65, 8.5, 0.55);
+    for (const t of [-1.2, 0, 1.2]) blk('#8a9096', 0.14, 0.65, 0.14, 6 + Math.cos(0.55) * t, 0, 8.5 - Math.sin(0.55) * t);
+    put('#3a3f44', new THREE.BoxGeometry(1.6, 0.03, 0.55), 6, 0.03, 8.5, -0.9);
+    blk('#d6453d', 0.75, 0.3, 0.26, 6.1, 0, 8.45, -0.9);
+    // Bellandur: tech-park towers by the lake, and the lake's toxic white foam
+    blk('#9cc8ef', 0.55, 1.6, 0.55, 12, 0, 2); blk('#c8d6b9', 0.5, 1.2, 0.5, 12.8, 0, 2.6);
+    for (const [x, z, r] of [[12.4, 4.4, 0.35], [13.3, 4.7, 0.45], [14.2, 5.3, 0.3], [12.6, 5.6, 0.4], [13.8, 6.1, 0.32]])
+      put('#ffffff', new THREE.SphereGeometry(r, 10, 6).scale(1, 0.35, 1), x, 0.06, z);
+    for (const [color, geos] of Object.entries(parts)) {
+      const m = new THREE.Mesh(mergeGeometries(geos), toon(color));
+      geos.forEach((g) => g.dispose());
+      city.add(m);
+      if (color !== PALETTE.water[1]) outline(m, { width: 1.5 }); // no ink on water
+    }
+  }
 
   // a rain cloud over each ward: darker for harder wards, raining on its streets
   const puff = new THREE.IcosahedronGeometry(1, 1);
@@ -133,11 +171,29 @@ export function createDiorama(renderer, ids) {
     grp.add(lines);
     grp.position.set(sp.x, sp.y, sp.z);
     city.add(grp);
-    // a ring on the ground under the cloud ties it to its place in the city
-    const ring = new THREE.Mesh(new THREE.RingGeometry(1.5 * big, 1.9 * big, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#9fd2f0', transparent: true, opacity: 0.55, depthWrite: false }));
-    ring.position.set(sp.x, 0.08, sp.z);
+    // the ward's ground area: a faint tint inside a dashed ink outline that marches on hover and when selected
+    // drawn over the houses (no depth test), like a pen line on the map: shown on hover, when selected, or as the suggestion
+    const ring = new THREE.Mesh(new THREE.RingGeometry(2.1 * big, 2.4 * big, 56).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, depthTest: false,
+      uniforms: { uColor: { value: new THREE.Color(PALETTE.ink) }, uOpacity: { value: 0.3 }, uMarch: { value: 0 } },
+      vertexShader: 'varying vec2 vP; void main() { vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform vec3 uColor; uniform float uOpacity, uMarch; varying vec2 vP;
+        void main() { if (fract(atan(vP.y, vP.x) / 6.2832 * 18.0 + uMarch) > 0.55) discard; gl_FragColor = vec4(uColor, uOpacity); }`,
+    }));
+    ring.position.set(sp.x, 0.09, sp.z);
+    ring.renderOrder = 3;
     city.add(ring);
-    return { id, sp, grp, mat, lines, pos, drops, ring, phase: rand() * 6, h: 0 }; // h: hover, eased 0..1
+    const area = new THREE.Mesh(new THREE.CircleGeometry(2.1 * big, 56).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: PALETTE.ink, transparent: true, opacity: 0, depthWrite: false, depthTest: false }));
+    area.renderOrder = 2;
+    area.position.set(sp.x, 0.08, sp.z);
+    city.add(area);
+    // a finished ward clears up: the sun peeks out from behind its cloud (shown by setDone)
+    const sun = new THREE.Mesh(new THREE.SphereGeometry(0.75, 16, 10), toon(PALETTE.hazard, { emissive: '#7a5a00' }));
+    sun.position.set(1.4 * big, 0.9 * big, -0.8);
+    sun.visible = false;
+    grp.add(sun);
+    outline(sun, { width: 1.5 });
+    return { id, sp, grp, mat, lines, pos, drops, ring, area, sun, shade: new THREE.Color(sp.shade), done: false, phase: rand() * 6, h: 0 }; // h: hover, eased 0..1
   });
 
   const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 300);
@@ -190,6 +246,15 @@ export function createDiorama(renderer, ids) {
     setFocus(k) { focus = k; }, // -1: nothing selected
     setHover(k) { hover = k; },
     setPulse(k) { pulse = k; },
+    // finished wards are dry and sunny: no rain, a white cloud, the sun out (the endless storm never clears)
+    setDone(flags) {
+      clouds.forEach((c, k) => {
+        c.done = !!flags[k] && !c.sp.wide;
+        c.lines.visible = !c.done;
+        c.sun.visible = c.done;
+        c.mat.color.copy(c.done ? new THREE.Color('#ffffff') : c.shade);
+      });
+    },
     rise(instant) { risen = instant ? 1 : 0; }, // the island rises out of the paper (about 1.2 s) // the cloud a new player should try first: its ring pulses while nothing is selected
     setBand(top, bottom) {
       if (band && Math.abs(band.top - top) < 20 && Math.abs(band.bottom - bottom) < 20) return; // ignore small shifts (intro animations)
@@ -217,10 +282,14 @@ export function createDiorama(renderer, ids) {
         c.grp.scale.setScalar(s);
         const glow = (on ? 0.12 : 0) + 0.2 * c.h;
         c.mat.emissive.setRGB(glow, glow * 0.95, glow * 0.75); // a warm rim of light
-        const hint = focus < 0 && k === pulse, beat = reduceMotion ? 0 : Math.sin(time * 3);
-        c.ring.material.color.set(on || hint ? '#f2c230' : '#9fd2f0');
-        c.ring.material.opacity = on ? 0.9 : hint ? 0.6 + 0.3 * beat : 0.45;
-        c.ring.scale.setScalar(on ? 1 + beat * 0.06 : hint ? 1.05 + beat * 0.1 : 1);
+        const hint = focus < 0 && k === pulse, beat = reduceMotion ? 0 : Math.sin(time * 3), u = c.ring.material.uniforms;
+        // ink dashes march round the ward on hover and when selected; the suggested ward pulses in yellow
+        u.uColor.value.set(hint && !on ? PALETTE.hazard : PALETTE.ink);
+        u.uOpacity.value = on ? 0.95 : hint ? 0.75 + 0.2 * beat : 0.9 * c.h;
+        c.ring.visible = u.uOpacity.value > 0.01;
+        if (!reduceMotion && (on || c.h > 0.05 || hint)) u.uMarch.value = (u.uMarch.value - dt * 0.8) % 1;
+        c.area.material.opacity = (on ? 0.1 : 0) + 0.08 * c.h;
+        c.ring.scale.setScalar(hint && !on ? 1.04 + beat * 0.06 : 1);
         c.drops.forEach((d, i) => {
           d.y -= d.v * (1 + 1.2 * c.h) * dt;
           if (d.y < -c.sp.y + 0.2) d.y = -0.6; // hit the ground: start again under the cloud
