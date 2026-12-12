@@ -24,7 +24,7 @@
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: var(--slate); color: var(--hud-text); font: 16px/1.45 var(--ui); }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #f4f1e8; /* the title's paper; the wards' canvas paints its own opaque sky over it */ color: var(--hud-text); font: 16px/1.45 var(--ui); }
 button { font: inherit; cursor: pointer; }
 :focus-visible { outline: 3px solid var(--auto); outline-offset: 2px; }
 /* on paper the yellow ring is only 1.5:1, so paper surfaces use ink */
@@ -476,7 +476,7 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
 .doodle { position: absolute; left: 0; top: 0; fill: none; stroke: rgba(31, 63, 174, 0.38); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .doodle.drop { width: 14px; height: 20px; }
 .doodle.boat { width: 80px; height: 50px; }
-.doodle.start { display: flex; flex-direction: column; align-items: center; width: 110px; font: 700 1.15rem/1 var(--hand); color: rgba(31, 63, 174, 0.7); }
+.doodle.start { display: flex; flex-direction: column; align-items: center; width: 110px; font: 700 1.15rem/1 var(--hand); color: var(--ink); }
 .doodle.start svg { width: 60px; height: 24px; fill: none; stroke: rgba(31, 63, 174, 0.6); stroke-width: 2.5; }
 #paper[hidden], #doodles[hidden], .doodle[hidden] { display: none; }
 #title { background: none; color: var(--ink-text); }
