@@ -1,5 +1,6 @@
 // Three.js scene: terrain, water surface, buildings, people, rain. Built from simple shapes only.
 import * as THREE from 'three';
+import { OLD } from './look.js';
 import { N, idx } from './sim.js';
 import { decorate, cityExtras } from './scenery.js';
 import { makePeople, busGeo, MODEL_MAT } from './models.js';
@@ -262,6 +263,7 @@ function makeWater() {
   const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    defines: OLD ? {} : { DOODLE: '' },
     uniforms: { uTime: { value: 0 }, uRamp: { value: ramp }, uFog: { value: new THREE.Color('#5b6f7c') } },
     vertexShader: /* glsl */ `
       attribute float depth;
@@ -279,11 +281,23 @@ function makeWater() {
       varying vec3 vPos;
       void main() {
         if (vDepth < 0.03) discard;
-        float d = clamp(vDepth / 1.2, 0.0, 1.0) * 3.0;
-        vec3 col = d < 1.0 ? mix(uRamp[0], uRamp[1], d) : d < 2.0 ? mix(uRamp[1], uRamp[2], d - 1.0) : mix(uRamp[2], uRamp[3], d - 2.0);
-        // moving ripple highlights from overlapping sine waves (cheap; no textures)
-        float r = sin(vPos.x * 2.1 + uTime * 2.3) * sin(vPos.z * 1.7 - uTime * 1.9) + sin((vPos.x + vPos.z) * 3.3 + uTime * 3.1) * 0.5;
-        col += smoothstep(0.9, 1.4, r) * 0.12;
+        #ifdef DOODLE
+          // flat toon bands by depth: ankle, knee, waist, over your head
+          vec3 col = vDepth < 0.15 ? uRamp[0] : vDepth < 0.35 ? uRamp[1] : vDepth < 0.8 ? uRamp[2] : uRamp[3];
+          // doodled ripples: short white wavy dashes drifting slowly across the water
+          float wave = vPos.z * 0.6 + sin(vPos.x * 0.9 + uTime * 0.6) * 0.18 + uTime * 0.05;
+          float stroke = 1.0 - smoothstep(0.03, 0.07, abs(fract(wave) - 0.5));
+          float dash = step(0.5, fract(vPos.x * 0.28 + floor(wave) * 0.37));
+          col = mix(col, vec3(1.0), stroke * dash * 0.75 * step(0.12, vDepth));
+          // a white foam line where the water meets the ground
+          col = mix(col, vec3(0.97), 1.0 - smoothstep(0.05, 0.1, vDepth));
+        #else
+          float d = clamp(vDepth / 1.2, 0.0, 1.0) * 3.0;
+          vec3 col = d < 1.0 ? mix(uRamp[0], uRamp[1], d) : d < 2.0 ? mix(uRamp[1], uRamp[2], d - 1.0) : mix(uRamp[2], uRamp[3], d - 2.0);
+          // moving ripple highlights from overlapping sine waves (cheap; no textures)
+          float r = sin(vPos.x * 2.1 + uTime * 2.3) * sin(vPos.z * 1.7 - uTime * 1.9) + sin((vPos.x + vPos.z) * 3.3 + uTime * 3.1) * 0.5;
+          col += smoothstep(0.9, 1.4, r) * 0.12;
+        #endif
         // dashed hatching marks water deep enough to trap people (> 0.35 m): a cue that does not rely on colour
         float hatch = step(0.35, vDepth) * step(0.82, fract((vPos.x - vPos.z) * 1.6)) * 0.10;
         col = mix(col, vec3(1.0), hatch);
@@ -327,6 +341,7 @@ function makeRain() {
   const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    defines: OLD ? {} : { DOODLE: '' },
     uniforms: { uTime: { value: 0 }, uAmount: { value: 0 } },
     vertexShader: /* glsl */ `
       attribute float seed;
@@ -338,14 +353,27 @@ function makeRain() {
         float fall = mod(p.y - uTime * (26.0 + seed * 8.0), 40.0);
         // the second vertex of each pair (odd index) is the streak's tail, a little higher and up-wind
         float tail = mod(float(gl_VertexID), 2.0);
-        p.y = fall + tail * 1.1;
-        p.x += tail * 0.25 + fall * 0.12;
-        vA = step(seed, uAmount) * 0.45;
+        #ifdef DOODLE
+          p.y = fall + tail * 0.7; // short slanted dashes, like rain drawn with a pen
+          p.x += tail * 0.32 + fall * 0.12;
+          vA = step(seed, uAmount) * 0.6;
+        #else
+          p.y = fall + tail * 1.1;
+          p.x += tail * 0.25 + fall * 0.12;
+          vA = step(seed, uAmount) * 0.45;
+        #endif
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
       }`,
     fragmentShader: /* glsl */ `
       varying float vA;
-      void main() { if (vA <= 0.0) discard; gl_FragColor = vec4(0.82, 0.9, 1.0, vA); }`,
+      void main() {
+        if (vA <= 0.0) discard;
+        #ifdef DOODLE
+          gl_FragColor = vec4(0.66, 0.8, 0.94, vA); // a pale ink-blue that still shows against the storm
+        #else
+          gl_FragColor = vec4(0.82, 0.9, 1.0, vA);
+        #endif
+      }`,
   });
   const lines = new THREE.LineSegments(geo, mat);
   lines.frustumCulled = false;

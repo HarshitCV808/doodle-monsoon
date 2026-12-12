@@ -2,7 +2,7 @@
 // It has its own scene and camera but draws with the game's renderer, so the Intel GPU never holds two WebGL contexts.
 // Buildings and trees are InstancedMeshes: the whole city is a handful of draw calls.
 import * as THREE from 'three';
-import { toon, outline, PALETTE, OLD } from './look.js';
+import { toon, outline, PALETTE, OLD, cloudGeometry, rippleTexture } from './look.js';
 
 // where each level's cloud hovers (x east, z south; the slab is about 40 x 26), how dark it is, and the camera angle onto it
 const SPOTS = {
@@ -10,7 +10,7 @@ const SPOTS = {
   koramangala: { x: 2, z: 4, y: 6, shade: '#d3dbe0', angle: 0 },
   silkboard: { x: 6, z: 8.5, y: 6, shade: '#adb8bf', angle: 0.35 },
   bellandur: { x: 12.5, z: 2.5, y: 6.5, shade: '#87949c', angle: 0.7 },
-  endless: { x: 0, z: -7, y: 8.5, shade: '#4c5860', angle: 0, wide: true }, // a storm over the whole city
+  endless: { x: -15, z: -10, y: 8, shade: '#3d474e', angle: 0, wide: true }, // a dark storm parked at the island's far corner, off the city
 };
 
 const rand = ((s) => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296))(7); // seeded, so the city looks the same every time
@@ -68,7 +68,8 @@ export function createDiorama(renderer, ids) {
   flat(new THREE.PlaneGeometry(36, 0.5), '#9aa0a3', 0.025);
   flat(new THREE.PlaneGeometry(0.5, 24), '#9aa0a3', 0.025);
   for (const [x, z, rx, rz] of LAKES) {
-    const lake = flat(new THREE.CircleGeometry(1, 24), '#4a9fd6', 0.04);
+    const lake = flat(new THREE.CircleGeometry(1, 24), OLD ? '#4a9fd6' : '#ffffff', 0.04);
+    if (!OLD) lake.material.map = rippleTexture(); // water colour with doodled white ripples
     lake.scale.set(rx, 1, rz); // the circle already lies flat, so its depth is z
     lake.position.set(x, 0.04, z);
   }
@@ -110,15 +111,20 @@ export function createDiorama(renderer, ids) {
   // a rain cloud over each ward: darker for harder wards, raining on its streets
   const puff = new THREE.IcosahedronGeometry(1, 1);
   const clouds = ids.map((id) => {
-    const sp = SPOTS[id], big = sp.wide ? 2.2 : 1;
+    const sp = SPOTS[id], big = sp.wide ? 1.45 : 1;
     const grp = new THREE.Group();
-    const mat = toon(sp.shade, { emissive: '#000000' });
-    for (const [x, y, z, r] of [[0, 0, 0, 1.3], [1.3, -0.2, 0.2, 1], [-1.3, -0.2, -0.1, 1.05], [0.5, 0.5, -0.4, 0.9], [-0.6, 0.4, 0.5, 0.85], [0, -0.3, 0.8, 0.8]]) {
-      const m = new THREE.Mesh(puff, mat);
-      m.position.set(x * big, y * big, z * big);
-      m.scale.setScalar(r * big);
+    const mat = toon(sp.shade, { emissive: '#000000', vertexColors: !OLD });
+    if (OLD) {
+      for (const [x, y, z, r] of [[0, 0, 0, 1.3], [1.3, -0.2, 0.2, 1], [-1.3, -0.2, -0.1, 1.05], [0.5, 0.5, -0.4, 0.9], [-0.6, 0.4, 0.5, 0.85], [0, -0.3, 0.8, 0.8]]) {
+        const m = new THREE.Mesh(puff, mat);
+        m.position.set(x * big, y * big, z * big);
+        m.scale.setScalar(r * big);
+        grp.add(m);
+      }
+    } else {
+      const m = new THREE.Mesh(cloudGeometry(big), mat); // one puffy marker cloud: one draw, one outline
       grp.add(m);
-      outline(m);
+      outline(m, { width: 2 });
     }
     // rain streaks under the cloud: short line segments that fall and wrap round
     const count = sp.wide ? 60 : 24, pos = new Float32Array(count * 6), drops = [];
@@ -146,9 +152,9 @@ export function createDiorama(renderer, ids) {
   const PTS = []; // [point, mustFitBand]
   for (const x of [-22, 22]) for (const z of [-14.5, 14.5]) for (const y of [0, -3]) PTS.push([new THREE.Vector3(x, y, z), false]);
   for (const c of clouds) {
-    const s = (c.sp.wide ? 2.2 : 1) * 1.4, y = c.sp.y + 0.35; // 1.4: selected (1.25) and hovered (1.12) at once
+    const s = (c.sp.wide ? 1.45 : 1) * 1.4, y = c.sp.y + 0.35; // 1.4: selected (1.25) and hovered (1.12) at once
     PTS.push([new THREE.Vector3(c.sp.x - 2.6 * s, y, c.sp.z), true], [new THREE.Vector3(c.sp.x + 2.6 * s, y, c.sp.z), true]);
-    PTS.push([new THREE.Vector3(c.sp.x, y + (c.sp.wide ? 4 : 2.2) * 1.4, c.sp.z), true]); // where its label hangs
+    PTS.push([new THREE.Vector3(c.sp.x, y + (c.sp.wide ? 2.9 : 2.2) * 1.4, c.sp.z), true]); // where its label hangs
   }
   let fitD = 60, band = null, bandKey = 0;
   function refit(w, h) {
@@ -218,16 +224,19 @@ export function createDiorama(renderer, ids) {
         c.drops.forEach((d, i) => {
           d.y -= d.v * (1 + 1.2 * c.h) * dt;
           if (d.y < -c.sp.y + 0.2) d.y = -0.6; // hit the ground: start again under the cloud
-          c.pos.set([d.x, d.y, d.z, d.x - 0.12, d.y - 0.9 - 0.7 * c.h, d.z], i * 6);
+          // short slanted dashes (the old look: long thin streaks)
+          c.pos.set(OLD ? [d.x, d.y, d.z, d.x - 0.12, d.y - 0.9 - 0.7 * c.h, d.z] : [d.x, d.y, d.z, d.x - 0.22, d.y - 0.5 - 0.35 * c.h, d.z], i * 6);
         });
         c.lines.geometry.attributes.position.needsUpdate = true;
       }
       // the endless storm flashes now and then
       const storm = clouds.find((c) => c.sp.wide);
-      if (storm && !reduceMotion && Math.random() < dt / 5) lightning = 1;
+      let struck = false;
+      if (storm && !reduceMotion && Math.random() < dt / 5) (lightning = 1), (struck = true);
       lightning = Math.max(0, lightning - dt * 3);
       flash.intensity = lightning * 40;
       if (storm) flash.position.set(storm.sp.x, storm.sp.y - 1, storm.sp.z);
+      return struck ? clouds.indexOf(storm) : -1; // which cloud a lightning bolt just came from (for the doodled bolt)
     },
     render() {
       const c = renderer.domElement, w = c.clientWidth, h = c.clientHeight;
@@ -254,10 +263,11 @@ export function createDiorama(renderer, ids) {
       return hit ? clouds.findIndex((c) => hit.object.parent === c.grp) : -1;
     },
     // where above a cloud its label goes, in client px (null when behind the camera)
-    labelAt(k, r) {
+    // where cloud k's label hangs on screen; up: height above the cloud's middle (negative: under it)
+    labelAt(k, r, up = clouds[k].sp.wide ? 2.9 : 2.2) {
       const c = clouds[k];
       c.grp.getWorldPosition(v); // world: the clouds rise with the island on the hand-off
-      v.y += (c.sp.wide ? 4 : 2.2) * c.grp.scale.x;
+      v.y += up * c.grp.scale.x;
       v.project(camera);
       return v.z > 1 ? null : { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
     },

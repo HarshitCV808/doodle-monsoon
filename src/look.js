@@ -6,11 +6,10 @@
 // the instances), and need no extra render pass, which matters on phones. A small noise varies the width like a pen;
 // with "boil" the noise changes 8 times a second, so lines wobble like a hand-drawn cartoon (off with reduced motion).
 import * as THREE from 'three';
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LOCAL } from './ai.js';
+import { mergeVertices, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ?style=old (localhost only): the previous flat-shaded look, for side-by-side comparisons
-export const OLD = LOCAL && new URLSearchParams(location.search).get('style') === 'old';
+export const OLD = typeof location !== 'undefined' && ['127.0.0.1', 'localhost'].includes(location.hostname) && new URLSearchParams(location.search).get('style') === 'old'; // (node tests have no location)
 
 // the colours the UI already uses, plus the 3D ones
 export const PALETTE = {
@@ -107,4 +106,38 @@ export function outline(mesh, { width = 1.75, wobble = 0.35 } = {}) {
   hull.raycast = () => {}; // never picked: clicks go to the model itself
   mesh.add(hull);
   return hull;
+}
+
+// ---- clouds: puffy, marker-drawn. One merged mesh of smooth spheres, lighter on top and darker underneath ----
+const PUFF = [[0, 0, 0, 1.3], [1.3, -0.2, 0.2, 1], [-1.3, -0.2, -0.1, 1.05], [0.5, 0.5, -0.4, 0.9], [-0.6, 0.4, 0.5, 0.85], [0, -0.3, 0.8, 0.8]];
+export function cloudGeometry(size = 1) {
+  const parts = PUFF.map(([x, y, z, r]) => new THREE.SphereGeometry(r * size, 14, 10).translate(x * size, y * size, z * size));
+  const g = mergeGeometries(parts);
+  parts.forEach((p) => p.dispose());
+  // shade by height: the base 75% of the colour, the top full (a marker's darker underside)
+  const pos = g.attributes.position, col = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) col.fill(0.75 + 0.25 * THREE.MathUtils.smoothstep(pos.getY(i), -1 * size, 1.2 * size), i * 3, i * 3 + 3);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+
+// ---- water lines: water colour with white wavy strokes, for the lakes drawn in the notebook (use with color '#fff') ----
+let rippleTex = null;
+export function rippleTexture() {
+  if (rippleTex) return rippleTex;
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = c.height = 128;
+  g.fillStyle = PALETTE.water[1];
+  g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+  g.lineWidth = 3;
+  g.lineCap = 'round';
+  for (const [y, x0, len] of [[34, 20, 50], [64, 60, 46], [94, 26, 40]]) {
+    g.beginPath();
+    for (let x = x0; x <= x0 + len; x += 4) g[x === x0 ? 'moveTo' : 'lineTo'](x, y + Math.sin(x / 7) * 3);
+    g.stroke();
+  }
+  rippleTex = new THREE.CanvasTexture(c);
+  rippleTex.colorSpace = THREE.SRGBColorSpace;
+  return rippleTex;
 }

@@ -9,7 +9,7 @@ import { DRAWABLES, interpret, SURE } from './drawables.js';
 import * as hud from './hud.js';
 import { unlock, setRain, sfx, setMuted, isMuted, onMuteChange } from './audio.js';
 import { createDiorama } from './diorama.js';
-import { tickLook } from './look.js';
+import { tickLook, OLD, toon, outline, cloudGeometry } from './look.js';
 import { createSwipe, chooseGuess } from './input.js';
 import { sideOf, favouriteSide } from './director.js';
 import { BADGES, newBadges } from './badges.js';
@@ -21,6 +21,7 @@ const EASE = { out: 'cubic-bezier(0.23, 1, 0.32, 1)', inOut: 'cubic-bezier(0.77,
 const IDLE_PLAY = 90, IDLE_RESULT = 45; // kiosk: back to the title when nobody touches it
 
 const world = createWorld($('scene'));
+document.documentElement.classList.toggle('style-old', OLD); // ?style=old: no grain either
 const diorama = createDiorama(world.renderer, ['practice', 'koramangala', 'silkboard', 'bellandur', 'endless']); // the title's 3D city
 let g = null, levelIndex = 0, mode = 'title', choice = null, tutorial = null, idle = 0, aiReady = false;
 const levelAt = (i) => (i < 0 ? PRACTICE : LEVELS[i] || ENDLESS); // -1 is the practice ward, 3 the endless storm
@@ -898,9 +899,11 @@ const CLOUD_MAT = new THREE.MeshLambertMaterial({ color: '#3a4650', transparent:
 const PUFFS = [0, 1, 2].map((k) => new THREE.IcosahedronGeometry(1.2 + k * 0.5, 0));
 const RING_MAT = new THREE.MeshBasicMaterial({ color: '#f2c230', transparent: true, opacity: 0.7, depthTest: false });
 
+const STORM_CLOUD = OLD ? null : [cloudGeometry(1.6), toon('#6b7781', { vertexColors: true })]; // one puffy marker cloud
 function makeCloud(w) {
   const grp = new THREE.Group();
-  for (let i = 0; i < 6; i++) {
+  if (STORM_CLOUD) outline(grp.add(new THREE.Mesh(...STORM_CLOUD)).children[0], { width: 2 });
+  else for (let i = 0; i < 6; i++) {
     const s = new THREE.Mesh(PUFFS[i % 3], CLOUD_MAT);
     s.position.set(Math.cos(i * 2.1) * 2.2, (i % 2) * 0.8, Math.sin(i * 2.1) * 1.6);
     grp.add(s);
@@ -1399,9 +1402,19 @@ function placeDoodles(island, labels, top, bottom) {
   arrow.toggleAttribute('hidden', !(r && clear(r)));
   if (!arrow.hasAttribute('hidden')) arrow.style.transform = `translate(${r.left}px, ${r.top}px)`;
 }
+// lightning, notebook style: a doodled zig-zag bolt, and in a ward a quick paper-white flash of the whole page
+function bolt(x, y, page) {
+  const el = $('flash');
+  el.hidden = false;
+  el.classList.toggle('page', !!page);
+  el.querySelector('svg').style.transform = `translate(${x - 28}px, ${y}px) rotate(${Math.random() * 16 - 8}deg)`;
+  el.getAnimations().forEach((a) => a.cancel());
+  el.animate([{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 0.4, offset: 0.35 }, { opacity: 0.9, offset: 0.5 }, { opacity: 0 }], { duration: 420, easing: 'linear' })
+    .finished.then(() => (el.hidden = true), () => {});
+}
 function titleFrame(dt) {
   updateHover();
-  diorama.update(dt, reduceMotion);
+  const struck = diorama.update(dt, reduceMotion);
   diorama.render();
   // read the layout once, then write: a read after a write would force a layout per label
   const top = $('title').querySelector('.title-head').getBoundingClientRect().bottom, bottom = $('title').querySelector('.ward-pick').getBoundingClientRect().top;
@@ -1425,6 +1438,8 @@ function titleFrame(dt) {
     if (at) b.style.transform = `translate(${at.x}px, ${at.y}px)`;
   });
   placeDoodles(diorama.islandRect(rect), spots, top, bottom);
+  const base = struck >= 0 && !OLD && diorama.labelAt(struck, rect, -1.1);
+  if (base) bolt(base.x, base.y); // the bolt leaves from under the storm cloud
 }
 
 // first time someone starts a ward without the practice: ask, once
@@ -1542,7 +1557,7 @@ function frame(now) {
     c.grp.visible = c.life > 0;
   }
   if (mode === 'play' && !g.paused && Math.random() < dt / 14) {
-    if (!reduceMotion) world.flash = 0.5; // distant lightning, about every 14 s
+    if (!reduceMotion) (world.flash = 0.5), OLD || bolt(innerWidth * (0.15 + Math.random() * 0.7), innerHeight * 0.06, true); // distant lightning, about every 14 s
     sfx.thunder(0.45, 0.5 + Math.random()); // its thunder arrives a moment later
   }
   setRain(mode === 'title' ? 0.5 : g.paused || paused ? 0.2 : Math.min(1, g.sim.rain / 0.006));
@@ -1571,4 +1586,4 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 }
 
 // dev-only handle for playtests and trailer capture (stripped from production builds)
-if (import.meta.env.DEV) window.__dm = { world, pad, get g() { return g; }, get tutorial() { return tutorial; }, build: (...a) => build(g, ...a), play, update: (dt) => update(g, dt), step: (...a) => tutorialStep(...a), pick: (label, p = 0.9) => select([{ label, p }], 0), get choice() { return choice; } };
+if (import.meta.env.DEV) window.__dm = { world, pad, bolt: (...a) => bolt(...a), get g() { return g; }, get tutorial() { return tutorial; }, build: (...a) => build(g, ...a), play, update: (dt) => update(g, dt), step: (...a) => tutorialStep(...a), pick: (label, p = 0.9) => select([{ label, p }], 0), get choice() { return choice; } };
