@@ -138,5 +138,6 @@ export const sfx = {
   page: () => burst({ freq: 500, to: 2500, Q: 0.6, gain: 0.12, attack: 0.08, decay: 0.3 }),
   hover: () => tone({ freq: 1320, type: 'sine', gain: 0.035, decay: 0.07 }), // soft: plays on every new cloud under the pointer
   select: () => tone({ freq: 660, to: 990, type: 'triangle', gain: 0.08, decay: 0.14 }),
+  locked: () => [233, 196].forEach((f, k) => tone({ freq: f, type: 'triangle', gain: 0.07, decay: 0.16, delay: k * 0.09 })), // a soft 'nope'
   confirm: () => [784, 1175].forEach((f, k) => tone({ freq: f, type: 'triangle', gain: 0.09, decay: 0.22, delay: k * 0.07 })),
 };

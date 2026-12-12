@@ -237,6 +237,10 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
 #cloud-tags button[aria-current='true']:active { scale: 1.09; } /* the picked label presses from its enlarged size */
 #cloud-tags button:focus-visible { outline: 3px solid var(--auto); outline-offset: 2px; }
 #cloud-tags button[hidden] { display: none; }
+.ward-card.gone { visibility: hidden; } /* nothing selected: keeps its space so the camera framing doesn't jump */
+.ward-pick.none .nav-hint, .ward-pick:not(.none) .pick-hint { display: none; }
+#enter { background: rgba(15, 23, 28, 0.5); z-index: 10; } /* click it to cancel */
+.ward-card .play:disabled { cursor: not-allowed; }
 #cloud-tags button { transition: background-color 160ms, scale 160ms var(--ease-out), translate 160ms var(--ease-out), box-shadow 160ms; }
 #cloud-tags button.hover { translate: -50% calc(-100% - 8px); background: #fff; box-shadow: 0 8px 18px rgba(0, 0, 0, 0.45); }
 #cloud-tags button.hover[aria-current='true'] { background: var(--auto); }
@@ -449,6 +453,7 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
   .title-card h1 { font-size: clamp(2.2rem, 11vw, 3rem); }
   .tagline { font-size: 1.05rem; }
   .ward-card { width: calc(100vw - 24px); grid-template-columns: 1fr; padding: 10px 14px 12px 26px; }
+  #cloud-tags button { font-size: 0.9rem; padding: 4px 8px; }
   .ward-card svg { display: none; } /* the cloud is the picture here */
 }
 

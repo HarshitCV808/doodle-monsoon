@@ -325,6 +325,7 @@ addEventListener('keydown', (e) => {
   if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.target.closest?.('input, textarea')) setMuted(!isMuted());
   if (e.key === 'Escape' && !$('enter').hidden) return closeEnter();
   if (e.key === 'Escape' && !$('ask').hidden) return closeAsk();
+  if (e.key === 'Escape' && titleUp() && picked >= 0) return deselect();
   if (e.key === 'Escape' && (mode === 'play' || paused)) return paused ? resume() : pause();
   if (mode !== 'play' || paused) return;
   if (e.key === 'Delete' || e.key === 'Backspace') pad.clear();
@@ -1129,7 +1130,7 @@ const DOODLES = {
   bellandur: '<path d="M40 64V14h26v50M78 64V24h24v40M114 64V30h22v34"/><path d="M48 24h10M48 36h10M86 34h8M120 40h10"/><path class="water" d="M20 68c14-5 24 5 38 0s24 5 38 0 24 5 38 0 24 5 30 0"/><circle class="water" cx="160" cy="58" r="5"/>',
   endless: '<path d="M54 40c-14 0-14-20 2-18 4-14 26-14 30 0 14-6 26 6 18 18z"/><path class="water" d="M62 50l-6 14M80 50l-6 14M98 50l-6 14M116 50l-6 14M134 44l-6 14"/>',
 };
-let picked = 0, titlePages = [];
+let picked = -1, titlePages = []; // -1: nothing selected
 function renderTitle() {
   const endlessOpen = store.get(`dm-stars-${LEVELS.at(-1).id}`) != null;
   const best = +store.get('dm-best-endless') || 0;
@@ -1139,7 +1140,7 @@ function renderTitle() {
       i, lv, locked,
       kicker: i < 0 ? 'Practice' : lv.endless ? 'Endless' : `Ward ${i + 1}`,
       name: i < 0 ? 'Practice ward' : lv.name,
-      goal: locked ? 'Finish Ward 3 to unlock the storm that never stops.' : i < 0 ? 'Learn the wall, drain, ladder and boat. About 2 minutes.' : lv.goal.text,
+      goal: locked ? `Locked: finish Ward ${LEVELS.length} to unlock the storm that never stops.` : i < 0 ? 'Learn the wall, drain, ladder and boat. About 2 minutes.' : lv.goal.text,
       foot: i < 0 ? `<span class="ward-note">${store.get('dm-practised') ? 'done before' : 'start here'}</span>`
         : lv.endless ? `<span class="ward-note">${best ? `best ${Math.floor(best / 60)}:${String(best % 60).padStart(2, '0')}` : ''}</span>`
         : `<span class="ward-stars" aria-label="${stars} of 3 stars">${starText(stars)}</span>`,
@@ -1151,34 +1152,73 @@ function renderTitle() {
     ...titlePages.map((p, k) => {
       const b = Object.assign(document.createElement('button'), { type: 'button', onclick: () => openWard(k) });
       b.innerHTML = p.locked ? `${LOCK}${p.kicker}<span class="lock-tip">Locked: finish Ward ${LEVELS.length}</span>` : p.kicker;
-      b.classList.toggle('locked', p.locked);
+      b.classList.toggle('locked', !!p.locked); // !!: undefined would flip the class instead of removing it
       b.setAttribute('aria-label', p.locked ? `${p.kicker}: locked. Finish Ward ${LEVELS.length} to unlock it.` : `${p.kicker}: ${p.name}`);
       b.onpointerenter = () => (tagHover = k);
       b.onpointerleave = () => tagHover === k && (tagHover = -1);
       return b;
     }),
   );
-  // open on the ward a player most likely wants: practice first time, then the first ward without 3 stars
-  pickWard(!store.get('dm-practised') ? 0 : 1 + Math.max(0, LEVELS.findIndex((lv) => (+store.get(`dm-stars-${lv.id}`) || 0) < 3)), true);
+  // nothing is selected at first; the cloud a player most likely wants pulses gently
+  diorama.setPulse(recommended());
+  deselect(true);
 }
+// practice first time, then the first ward without 3 stars
+const recommended = () => (!store.get('dm-practised') ? 0 : 1 + Math.max(0, LEVELS.findIndex((lv) => (+store.get(`dm-stars-${lv.id}`) || 0) < 3)));
 function pickWard(k, instant, dir = k > picked ? 1 : -1) {
-  const changed = k !== picked;
+  const changed = k !== picked, fromNone = picked < 0;
   picked = k;
-  diorama.setFocus(k, instant);
+  diorama.setFocus(k);
   const p = titlePages[k];
   $('ward-card').innerHTML = `<svg viewBox="0 0 190 76" aria-hidden="true">${DOODLES[p.lv.id]}</svg>
     <span class="kicker">${p.kicker}<small>${p.name}</small></span><span class="ward-goal">${p.goal}</span>
-    <span class="ward-foot">${p.foot}<button class="play${p.locked ? ' locked' : ''}" type="button" ${aiReady ? '' : 'disabled'}>${p.locked ? 'Locked' : 'Play'}</button></span>`;
-  $('ward-card').querySelector('.play').onclick = playPicked;
+    <span class="ward-foot">${p.foot}<button class="play${p.locked ? ' locked' : ''}" type="button" ${aiReady && !p.locked ? '' : 'disabled'}>${p.locked ? 'Locked' : 'Play'}</button></span>`;
+  $('ward-card').querySelector('.play').onclick = () => openWard(picked); // Play asks first: only 'Enter ward' starts a level
   [...$('cloud-tags').children].forEach((b, n) => b.setAttribute('aria-current', String(n === k)));
-  // the card arrives from the side you moved toward, in step with the camera
-  if (changed && !instant) motion($('ward-card'), [{ opacity: 0, transform: `translateX(${dir * 24}px)` }, { opacity: 1, transform: 'none' }], 180);
+  $('ward-card').closest('.ward-pick').classList.remove('none');
+  if (fromNone) showCard(instant);
+  // the card arrives from the side you moved toward
+  else if (changed && !instant) motion($('ward-card'), [{ opacity: 0, transform: `translateX(${dir * 24}px)` }, { opacity: 1, transform: 'none' }], 180);
+}
+// nothing selected: no card, no highlighted cloud, just the hint and the arrows
+function deselect(instant) {
+  picked = -1;
+  diorama.setFocus(-1);
+  [...$('cloud-tags').children].forEach((b) => b.setAttribute('aria-current', 'false'));
+  $('ward-card').closest('.ward-pick').classList.add('none');
+  hideCard(instant);
+}
+// the small card fades and slides instead of vanishing; it keeps its space so the camera framing never jumps
+let cardShown = true;
+function showCard(instant) {
+  cardShown = true;
+  $('ward-card').classList.remove('gone');
+  $('ward-card').removeAttribute('aria-hidden');
+  $('ward-card').querySelector('.play')?.removeAttribute('tabindex');
+  if (!instant) motion($('ward-card'), [{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], 200);
+}
+function hideCard(instant) {
+  cardShown = false;
+  $('ward-card').setAttribute('aria-hidden', 'true');
+  $('ward-card').querySelector('.play')?.setAttribute('tabindex', '-1');
+  const gone = () => !cardShown && $('ward-card').classList.add('gone');
+  if (instant) return gone();
+  motion($('ward-card'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(12px)' }], 160).finished.then(gone, () => {});
+}
+// a locked ward: select it, shake the card and the label, a soft 'nope', and no confirm card
+function lockedNudge(k) {
+  sfx.locked();
+  if (reduceMotion) return;
+  const shake = [{ transform: 'translateX(0)' }, { transform: 'translateX(-7px)' }, { transform: 'translateX(6px)' }, { transform: 'translateX(-4px)' }, { transform: 'translateX(0)' }];
+  $('ward-card').animate(shake, { duration: 320, easing: 'ease-out' });
+  $('cloud-tags').children[k]?.animate(shake, { duration: 320, easing: 'ease-out', composite: 'add' });
 }
 // clicking a cloud or its label selects that ward and opens the confirm card (a locked one just shows why)
 function openWard(k) {
   if (k !== picked) pickWard(k);
+  if (titlePages[k].locked) return lockedNudge(k);
   sfx.select();
-  if (!titlePages[k].locked && aiReady) openEnter(k);
+  if (aiReady) openEnter(k);
 }
 
 // the confirm card: name, goal, your best, the tools; Enter/Space on 'Enter ward' confirms, Esc or Cancel goes back
@@ -1193,7 +1233,9 @@ function openEnter(k) {
   $('enter-best').innerHTML = p.foot;
   $('enter-tools').textContent = toolNames(lv.tools).join(', ').replace(/^./, (c) => c.toUpperCase());
   $('enter-go').textContent = p.i < 0 ? 'Start the practice' : 'Enter ward';
-  $('title').inert = true; // Tab stays in the card
+  $('title').inert = true; // Tab stays in the card (and the keydown below wraps it)
+  hideCard(); // the small card steps aside while the confirm card is open
+  clearHover();
   $('enter').hidden = false;
   motion($('enter'), [{ opacity: 0 }, { opacity: 1 }], 180);
   motion($('enter').firstElementChild, [{ opacity: 0, transform: 'translateY(12px) scale(0.97)' }, { opacity: 1, transform: 'none' }], 240);
@@ -1201,25 +1243,36 @@ function openEnter(k) {
 }
 function closeEnter(then) {
   $('title').inert = false;
+  clearHover();
   motion($('enter'), [{ opacity: 1 }, { opacity: 0 }], 140).finished.then(() => ($('enter').hidden = true), () => {});
   $('cloud-tags').children[enterFor]?.focus({ preventScroll: true }); // back to the cloud it came from
-  then?.();
+  if (then) return then();
+  showCard(); // cancelled: the same ward is still selected
 }
+$('enter').addEventListener('click', (e) => e.target === $('enter') && closeEnter()); // the dimmed backdrop = Cancel
+$('enter').addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab') return; // keep Tab inside the card
+  const [first, last] = [$('enter-go'), $('enter-cancel')];
+  if (e.shiftKey ? document.activeElement === first : document.activeElement === last) (e.preventDefault(), (e.shiftKey ? last : first).focus());
+});
 $('enter-go').onclick = () => closeEnter(() => (sfx.confirm(), playPicked())); // playPicked keeps the practice gate for first-timers
 $('enter-cancel').onclick = () => closeEnter();
 function playPicked() {
+  if (picked < 0) return;
   const { i, locked } = titlePages[picked];
   if (locked || !aiReady) return;
   i >= 0 && !store.get('dm-practised') ? askPractice(i) : go(i);
 }
-const stepWard = (d) => pickWard((picked + d + titlePages.length) % titlePages.length, false, d);
+// with nothing selected, the first step of any kind picks the recommended ward; after that they cycle
+const stepWard = (d) => (picked < 0 ? pickWard(recommended(), false, d) : pickWard((picked + d + titlePages.length) % titlePages.length, false, d));
 $('ward-prev').onclick = () => stepWard(-1);
 $('ward-next').onclick = () => stepWard(1);
 const titleUp = () => mode === 'title' && $('ask').hidden && $('enter').hidden && !turning;
 addEventListener('keydown', (e) => {
-  if (!titleUp() || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
-  e.preventDefault();
-  stepWard(e.key === 'ArrowLeft' ? -1 : 1);
+  if (!titleUp()) return;
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') return e.preventDefault(), stepWard(e.key === 'ArrowLeft' ? -1 : 1);
+  // Enter on a selected ward asks to enter it (a focused button handles its own Enter)
+  if (e.key === 'Enter' && picked >= 0 && !(document.activeElement instanceof HTMLButtonElement)) return e.preventDefault(), openWard(picked);
 });
 // horizontal scrolling: one sideways swipe on a trackpad (or one mouse-wheel notch) = one ward (rule in input.js)
 const swipe = createSwipe();
@@ -1243,11 +1296,13 @@ $('scene').addEventListener('pointerup', (e) => {
   if (Math.abs(dx) > 40) return stepWard(dx < 0 ? 1 : -1);
   const k = diorama.pick(e.clientX, e.clientY);
   if (k >= 0) openWard(k);
+  else if (picked >= 0) deselect(); // empty map: put everything back
 });
 // hover: pointermove only notes where the pointer is; the 3D pick runs at most once a frame, in titleFrame
 let tagHover = -1, cloudHover = -1, hoverAt = null, hovered = -1;
+const clearHover = () => ((tagHover = cloudHover = -1), (hoverAt = null)); // hover never sticks across the confirm card
 $('scene').addEventListener('pointermove', (e) => titleUp() && e.pointerType === 'mouse' && (hoverAt = [e.clientX, e.clientY]));
-$('scene').addEventListener('pointerleave', () => ((hoverAt = null), (cloudHover = -1)));
+$('scene').addEventListener('pointerleave', () => ((hoverAt = null), (cloudHover = -1), ($('scene').style.cursor = '')));
 function updateHover() {
   if (hoverAt) {
     cloudHover = diorama.pick(...hoverAt);
@@ -1255,7 +1310,7 @@ function updateHover() {
     hoverAt = null;
   }
   // a label under the pointer wins, then a cloud under it, then the label keyboard focus is on
-  const tags = [...$('cloud-tags').children], focused = tags.indexOf(document.activeElement);
+  const tags = [...$('cloud-tags').children], focused = document.activeElement?.matches(':focus-visible') ? tags.indexOf(document.activeElement) : -1; // keyboard focus only: a click's focus mustn't stick as hover
   const k = !titleUp() ? -1 : tagHover >= 0 ? tagHover : cloudHover >= 0 ? cloudHover : focused;
   if (k === hovered) return;
   hovered = k;
@@ -1268,12 +1323,24 @@ function titleFrame(dt) {
   diorama.update(dt, reduceMotion);
   diorama.render();
   // read the layout once, then write: a read after a write would force a layout per label
-  const top = $('title').querySelector('.title-head').getBoundingClientRect().bottom + 24, rect = world.renderer.domElement.getBoundingClientRect();
-  const spots = [...$('cloud-tags').children].map((_, k) => diorama.labelAt(k, rect));
-  [...$('cloud-tags').children].forEach((b, k) => {
+  const top = $('title').querySelector('.title-head').getBoundingClientRect().bottom, bottom = $('title').querySelector('.ward-pick').getBoundingClientRect().top;
+  const rect = world.renderer.domElement.getBoundingClientRect(), tags = [...$('cloud-tags').children];
+  const sizes = tags.map((b) => [b.offsetWidth, b.offsetHeight]);
+  diorama.setBand(top + 44, bottom - 10); // the camera frames every cloud and label in this strip
+  // never off screen or under the title: clamp with a small margin (labels hang above their point)
+  const spots = tags.map((_, k) => {
+    const at = diorama.labelAt(k, rect), [w, h] = sizes[k];
+    return at && { x: Math.min(innerWidth - w / 2 - 8, Math.max(w / 2 + 8, at.x)), y: Math.min(innerHeight - 8, Math.max(top + h + 4, at.y)), w, h };
+  });
+  // labels never cover each other: when two overlap, the higher one moves up (a few passes settle five labels)
+  for (let pass = 0; pass < 3; pass++)
+    for (const a of spots) for (const b of spots) {
+      if (!a || !b || a === b || a.y > b.y) continue; // a is the higher one
+      if (Math.abs(a.x - b.x) < (a.w + b.w) / 2 + 2 && b.y - b.h - 2 < a.y) a.y = b.y - b.h - 2;
+    }
+  tags.forEach((b, k) => {
     const at = spots[k];
     b.hidden = !at; // behind the camera
-    b.classList.toggle('under', !!at && at.y < top); // under the title text: faded out, but still reachable with Tab
     if (at) b.style.transform = `translate(${at.x}px, ${at.y}px)`;
   });
 }

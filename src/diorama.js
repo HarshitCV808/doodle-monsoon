@@ -117,23 +117,61 @@ export function createDiorama(renderer, ids) {
 
   const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 300);
   const look = new THREE.Vector3(), lookTo = new THREE.Vector3(), camTo = new THREE.Vector3();
-  let focus = 0, hover = -1, time = 0, lightning = 0, snap = true;
+  let focus = -1, hover = -1, pulse = -1, time = 0, lightning = 0, snap = true;
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), v = new THREE.Vector3();
 
+  // The camera never flies to a cloud: it frames the whole city so every cloud and label is always on screen.
+  // `band` is the free strip of screen between the title and the ward card (client px, set by main.js); the camera
+  // distance is the smallest one at which the island fits the screen and every cloud and label fits the band.
+  const DIR = new THREE.Vector3(0, 36, 44).normalize(), CENTER = new THREE.Vector3(1, 1.5, 0);
+  const PTS = []; // [point, mustFitBand]
+  for (const x of [-22, 22]) for (const z of [-14.5, 14.5]) for (const y of [0, -3]) PTS.push([new THREE.Vector3(x, y, z), false]);
+  for (const c of clouds) {
+    const s = (c.sp.wide ? 2.2 : 1) * 1.4, y = c.sp.y + 0.35; // 1.4: selected (1.25) and hovered (1.12) at once
+    PTS.push([new THREE.Vector3(c.sp.x - 2.6 * s, y, c.sp.z), true], [new THREE.Vector3(c.sp.x + 2.6 * s, y, c.sp.z), true]);
+    PTS.push([new THREE.Vector3(c.sp.x, y + (c.sp.wide ? 4 : 2.2) * 1.4, c.sp.z), true]); // where its label hangs
+  }
+  let fitD = 60, band = null, bandKey = 0;
+  function refit(w, h) {
+    const b = band || { top: h * 0.3, bottom: h * 0.8 };
+    camera.aspect = w / h;
+    camera.setViewOffset(w, h, 0, -((b.top + b.bottom) / 2 - h / 2), w, h); // centre the picture on the free band
+    const top = 1 - (2 * b.top) / h, bottom = 1 - (2 * b.bottom) / h;
+    const fits = (d) => {
+      camera.position.copy(DIR).multiplyScalar(d).add(CENTER);
+      camera.lookAt(CENTER);
+      camera.updateMatrixWorld();
+      return PTS.every(([p, inBand]) => {
+        v.copy(p).project(camera);
+        return v.z < 1 && Math.abs(v.x) <= (inBand ? 0.9 : 0.98) && (inBand ? v.y <= top && v.y >= bottom : Math.abs(v.y) <= 0.98);
+      });
+    };
+    let lo = 10, hi = 400;
+    for (let i = 0; i < 22; i++) { const mid = (lo + hi) / 2; fits(mid) ? (hi = mid) : (lo = mid); }
+    fitD = hi * 1.04; // a little room for the slow drift and the bobbing
+    camera.position.copy(DIR).multiplyScalar(fitD).add(CENTER);
+    camera.lookAt(CENTER);
+    scene.fog.near = fitD * 0.8;
+    scene.fog.far = fitD * 2.4;
+    camera.userData = { w, h, bandKey };
+    snap = true;
+  }
   function aim() {
-    const sp = clouds[focus].sp;
-    const c = renderer.domElement, far = Math.min(1.9, Math.max(1, 1.4 / (c.clientWidth / c.clientHeight))); // step back on an upright phone
-    scene.fog.near = 45 * far;
-    scene.fog.far = 110 * far;
-    const d = (sp.wide ? 44 : 27) * far, h = (sp.wide ? 36 : 21) * far, a = sp.angle + Math.sin(time * 0.15) * 0.12; // a slow drift keeps the city alive
-    lookTo.set(sp.wide ? 1 : sp.x, sp.wide ? 2 : 1.5, sp.wide ? 0 : sp.z);
-    camTo.set(lookTo.x + Math.sin(a) * d, h, lookTo.z + Math.cos(a) * d);
+    const a = Math.sin(time * 0.15) * 0.05; // a slow drift keeps the city alive
+    lookTo.copy(CENTER);
+    camTo.set(Math.sin(a) * DIR.z * fitD, DIR.y * fitD, Math.cos(a) * DIR.z * fitD).add(CENTER);
   }
 
   return {
     scene, camera,
-    setFocus(k, instant) { focus = k; snap ||= instant; },
+    setFocus(k) { focus = k; }, // -1: nothing selected
     setHover(k) { hover = k; },
+    setPulse(k) { pulse = k; }, // the cloud a new player should try first: its ring pulses while nothing is selected
+    setBand(top, bottom) {
+      if (band && Math.abs(band.top - top) < 20 && Math.abs(band.bottom - bottom) < 20) return; // ignore small shifts (intro animations)
+      band = { top, bottom };
+      bandKey++;
+    },
     update(dt, reduceMotion) {
       time += dt;
       aim();
@@ -151,9 +189,10 @@ export function createDiorama(renderer, ids) {
         c.grp.scale.setScalar(s);
         const glow = (on ? 0.12 : 0) + 0.2 * c.h;
         c.mat.emissive.setRGB(glow, glow * 0.95, glow * 0.75); // a warm rim of light
-        c.ring.material.color.set(on ? '#f2c230' : '#9fd2f0');
-        c.ring.material.opacity = on ? 0.9 : 0.45;
-        c.ring.scale.setScalar(on && !reduceMotion ? 1 + Math.sin(time * 3) * 0.06 : 1);
+        const hint = focus < 0 && k === pulse, beat = reduceMotion ? 0 : Math.sin(time * 3);
+        c.ring.material.color.set(on || hint ? '#f2c230' : '#9fd2f0');
+        c.ring.material.opacity = on ? 0.9 : hint ? 0.6 + 0.3 * beat : 0.45;
+        c.ring.scale.setScalar(on ? 1 + beat * 0.06 : hint ? 1.05 + beat * 0.1 : 1);
         c.drops.forEach((d, i) => {
           d.y -= d.v * (1 + 1.2 * c.h) * dt;
           if (d.y < -c.sp.y + 0.2) d.y = -0.6; // hit the ground: start again under the cloud
@@ -171,12 +210,7 @@ export function createDiorama(renderer, ids) {
     },
     render() {
       const c = renderer.domElement, w = c.clientWidth, h = c.clientHeight;
-      // the title takes the top of the screen: shift the picture down so the city fills the space under it
-      if (camera.userData.w !== w || camera.userData.h !== h) {
-        camera.aspect = w / h;
-        camera.setViewOffset(w, h, 0, -h * (w / h <= 0.9 ? 0.04 : 0.17), w, h); // upright phones have room above the city
-        camera.userData = { w, h };
-      }
+      if (camera.userData.w !== w || camera.userData.h !== h || camera.userData.bandKey !== bandKey) refit(w, h);
       renderer.render(scene, camera);
     },
     // which cloud is under a screen point (-1 for none)
