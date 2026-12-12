@@ -323,6 +323,7 @@ $('pad').addEventListener('pointermove', (e) => {
 
 addEventListener('keydown', (e) => {
   if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.target.closest?.('input, textarea')) setMuted(!isMuted());
+  if (e.key === 'Escape' && !$('enter').hidden) return closeEnter();
   if (e.key === 'Escape' && !$('ask').hidden) return closeAsk();
   if (e.key === 'Escape' && (mode === 'play' || paused)) return paused ? resume() : pause();
   if (mode !== 'play' || paused) return;
@@ -1144,11 +1145,16 @@ function renderTitle() {
         : `<span class="ward-stars" aria-label="${stars} of 3 stars">${starText(stars)}</span>`,
     };
   });
-  // one label per cloud; clicking a label opens that ward
+  // one label per cloud; clicking a label selects that ward and asks to enter it. A locked one shows a padlock and why.
+  const LOCK = '<svg class="lock" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="5.5" width="8" height="5.5" rx="1"/><path d="M4 5.5V4a2 2 0 0 1 4 0v1.5"/></svg>';
   $('cloud-tags').replaceChildren(
     ...titlePages.map((p, k) => {
-      const b = Object.assign(document.createElement('button'), { type: 'button', textContent: p.kicker, onclick: () => openWard(k) });
-      b.setAttribute('aria-label', `${p.kicker}: ${p.name}`);
+      const b = Object.assign(document.createElement('button'), { type: 'button', onclick: () => openWard(k) });
+      b.innerHTML = p.locked ? `${LOCK}${p.kicker}<span class="lock-tip">Locked: finish Ward ${LEVELS.length}</span>` : p.kicker;
+      b.classList.toggle('locked', p.locked);
+      b.setAttribute('aria-label', p.locked ? `${p.kicker}: locked. Finish Ward ${LEVELS.length} to unlock it.` : `${p.kicker}: ${p.name}`);
+      b.onpointerenter = () => (tagHover = k);
+      b.onpointerleave = () => tagHover === k && (tagHover = -1);
       return b;
     }),
   );
@@ -1168,11 +1174,39 @@ function pickWard(k, instant, dir = k > picked ? 1 : -1) {
   // the card arrives from the side you moved toward, in step with the camera
   if (changed && !instant) motion($('ward-card'), [{ opacity: 0, transform: `translateX(${dir * 24}px)` }, { opacity: 1, transform: 'none' }], 180);
 }
-// clicking a cloud or its label opens that ward straight away (a locked one just shows why on its card)
+// clicking a cloud or its label selects that ward and opens the confirm card (a locked one just shows why)
 function openWard(k) {
   if (k !== picked) pickWard(k);
-  playPicked();
+  sfx.select();
+  if (!titlePages[k].locked && aiReady) openEnter(k);
 }
+
+// the confirm card: name, goal, your best, the tools; Enter/Space on 'Enter ward' confirms, Esc or Cancel goes back
+let enterFor = 0;
+function openEnter(k) {
+  const p = titlePages[k], lv = p.lv;
+  enterFor = k;
+  $('enter-doodle').innerHTML = DOODLES[lv.id];
+  $('enter-kicker').textContent = p.kicker;
+  $('enter-title').textContent = p.name;
+  $('enter-goal').textContent = p.goal;
+  $('enter-best').innerHTML = p.foot;
+  $('enter-tools').textContent = toolNames(lv.tools).join(', ').replace(/^./, (c) => c.toUpperCase());
+  $('enter-go').textContent = p.i < 0 ? 'Start the practice' : 'Enter ward';
+  $('title').inert = true; // Tab stays in the card
+  $('enter').hidden = false;
+  motion($('enter'), [{ opacity: 0 }, { opacity: 1 }], 180);
+  motion($('enter').firstElementChild, [{ opacity: 0, transform: 'translateY(12px) scale(0.97)' }, { opacity: 1, transform: 'none' }], 240);
+  $('enter-go').focus();
+}
+function closeEnter(then) {
+  $('title').inert = false;
+  motion($('enter'), [{ opacity: 1 }, { opacity: 0 }], 140).finished.then(() => ($('enter').hidden = true), () => {});
+  $('cloud-tags').children[enterFor]?.focus({ preventScroll: true }); // back to the cloud it came from
+  then?.();
+}
+$('enter-go').onclick = () => closeEnter(() => (sfx.confirm(), playPicked())); // playPicked keeps the practice gate for first-timers
+$('enter-cancel').onclick = () => closeEnter();
 function playPicked() {
   const { i, locked } = titlePages[picked];
   if (locked || !aiReady) return;
@@ -1181,7 +1215,7 @@ function playPicked() {
 const stepWard = (d) => pickWard((picked + d + titlePages.length) % titlePages.length, false, d);
 $('ward-prev').onclick = () => stepWard(-1);
 $('ward-next').onclick = () => stepWard(1);
-const titleUp = () => mode === 'title' && $('ask').hidden && !turning;
+const titleUp = () => mode === 'title' && $('ask').hidden && $('enter').hidden && !turning;
 addEventListener('keydown', (e) => {
   if (!titleUp() || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
   e.preventDefault();
@@ -1210,8 +1244,27 @@ $('scene').addEventListener('pointerup', (e) => {
   const k = diorama.pick(e.clientX, e.clientY);
   if (k >= 0) openWard(k);
 });
-$('scene').addEventListener('pointermove', (e) => titleUp() && ($('scene').style.cursor = diorama.pick(e.clientX, e.clientY) >= 0 ? 'pointer' : 'grab'));
+// hover: pointermove only notes where the pointer is; the 3D pick runs at most once a frame, in titleFrame
+let tagHover = -1, cloudHover = -1, hoverAt = null, hovered = -1;
+$('scene').addEventListener('pointermove', (e) => titleUp() && e.pointerType === 'mouse' && (hoverAt = [e.clientX, e.clientY]));
+$('scene').addEventListener('pointerleave', () => ((hoverAt = null), (cloudHover = -1)));
+function updateHover() {
+  if (hoverAt) {
+    cloudHover = diorama.pick(...hoverAt);
+    $('scene').style.cursor = cloudHover >= 0 ? 'pointer' : 'grab';
+    hoverAt = null;
+  }
+  // a label under the pointer wins, then a cloud under it, then the label keyboard focus is on
+  const tags = [...$('cloud-tags').children], focused = tags.indexOf(document.activeElement);
+  const k = !titleUp() ? -1 : tagHover >= 0 ? tagHover : cloudHover >= 0 ? cloudHover : focused;
+  if (k === hovered) return;
+  hovered = k;
+  diorama.setHover(k);
+  tags.forEach((b, n) => b.classList.toggle('hover', n === k));
+  if (k >= 0 && (tagHover >= 0 || cloudHover >= 0)) sfx.hover(); // pointer hover only: Tab already has its own focus feedback
+}
 function titleFrame(dt) {
+  updateHover();
   diorama.update(dt, reduceMotion);
   diorama.render();
   // read the layout once, then write: a read after a write would force a layout per label

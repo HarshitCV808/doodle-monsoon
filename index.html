@@ -168,6 +168,23 @@
       </div>
     </main>
 
+    <div id="enter" class="screen" role="dialog" aria-modal="true" aria-labelledby="enter-title" aria-describedby="enter-goal" hidden>
+      <div class="pause-card enter-card">
+        <svg id="enter-doodle" viewBox="0 0 190 76" aria-hidden="true"></svg>
+        <p class="enter-kicker" id="enter-kicker"></p>
+        <h1 id="enter-title"></h1>
+        <p id="enter-goal"></p>
+        <dl class="enter-facts">
+          <div><dt>Your best</dt><dd id="enter-best"></dd></div>
+          <div><dt>Tools</dt><dd id="enter-tools"></dd></div>
+        </dl>
+        <div class="result-actions">
+          <button id="enter-go" class="primary" type="button">Enter ward</button>
+          <button id="enter-cancel" class="ghost" type="button">Cancel</button>
+        </div>
+      </div>
+    </div>
+
     <div id="ask" class="screen" role="dialog" aria-modal="true" aria-labelledby="ask-title" hidden>
       <div class="pause-card">
         <h1 id="ask-title">First time here?</h1>

@@ -112,12 +112,12 @@ export function createDiorama(renderer, ids) {
     const ring = new THREE.Mesh(new THREE.RingGeometry(1.5 * big, 1.9 * big, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#9fd2f0', transparent: true, opacity: 0.55, depthWrite: false }));
     ring.position.set(sp.x, 0.08, sp.z);
     city.add(ring);
-    return { id, sp, grp, mat, lines, pos, drops, ring, phase: rand() * 6 };
+    return { id, sp, grp, mat, lines, pos, drops, ring, phase: rand() * 6, h: 0 }; // h: hover, eased 0..1
   });
 
   const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 300);
   const look = new THREE.Vector3(), lookTo = new THREE.Vector3(), camTo = new THREE.Vector3();
-  let focus = 0, time = 0, lightning = 0, snap = true;
+  let focus = 0, hover = -1, time = 0, lightning = 0, snap = true;
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), v = new THREE.Vector3();
 
   function aim() {
@@ -133,6 +133,7 @@ export function createDiorama(renderer, ids) {
   return {
     scene, camera,
     setFocus(k, instant) { focus = k; snap ||= instant; },
+    setHover(k) { hover = k; },
     update(dt, reduceMotion) {
       time += dt;
       aim();
@@ -143,18 +144,22 @@ export function createDiorama(renderer, ids) {
       camera.lookAt(look);
       for (const [k, c] of clouds.entries()) {
         const on = k === focus;
-        c.grp.position.y = c.sp.y + (reduceMotion ? 0 : Math.sin(time * 1.2 + c.phase) * 0.25);
-        const s = c.grp.scale.x + ((on ? 1.25 : 1) - c.grp.scale.x) * Math.min(1, dt * 6);
+        // hover eases in fast (about 0.1 s) and out a little slower; it grows, lifts, glows, bobs and rains harder
+        c.h += ((k === hover ? 1 : 0) - c.h) * (reduceMotion ? 1 : Math.min(1, dt * (k === hover ? 14 : 8)));
+        c.grp.position.y = c.sp.y + 0.35 * c.h + (reduceMotion ? 0 : Math.sin(time * (1.2 + 1.3 * c.h) + c.phase) * (0.25 + 0.12 * c.h));
+        const s = c.grp.scale.x + ((on ? 1.25 : 1) * (1 + 0.12 * c.h) - c.grp.scale.x) * (reduceMotion ? 1 : Math.min(1, dt * 12));
         c.grp.scale.setScalar(s);
-        c.mat.emissive.setScalar(on ? 0.12 : 0);
+        const glow = (on ? 0.12 : 0) + 0.2 * c.h;
+        c.mat.emissive.setRGB(glow, glow * 0.95, glow * 0.75); // a warm rim of light
         c.ring.material.color.set(on ? '#f2c230' : '#9fd2f0');
         c.ring.material.opacity = on ? 0.9 : 0.45;
         c.ring.scale.setScalar(on && !reduceMotion ? 1 + Math.sin(time * 3) * 0.06 : 1);
         c.drops.forEach((d, i) => {
-          d.y -= d.v * dt;
+          d.y -= d.v * (1 + 1.2 * c.h) * dt;
           if (d.y < -c.sp.y + 0.2) d.y = -0.6; // hit the ground: start again under the cloud
-          c.pos.set([d.x, d.y, d.z, d.x - 0.12, d.y - 0.9, d.z], i * 6);
+          c.pos.set([d.x, d.y, d.z, d.x - 0.12, d.y - 0.9 - 0.7 * c.h, d.z], i * 6);
         });
+        c.lines.material.opacity = 0.95;
         c.lines.geometry.attributes.position.needsUpdate = true;
       }
       // the endless storm flashes now and then

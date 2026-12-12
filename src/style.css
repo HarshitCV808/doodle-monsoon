@@ -237,6 +237,22 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
 #cloud-tags button[aria-current='true']:active { scale: 1.09; } /* the picked label presses from its enlarged size */
 #cloud-tags button:focus-visible { outline: 3px solid var(--auto); outline-offset: 2px; }
 #cloud-tags button[hidden] { display: none; }
+#cloud-tags button { transition: background-color 160ms, scale 160ms var(--ease-out), translate 160ms var(--ease-out), box-shadow 160ms; }
+#cloud-tags button.hover { translate: -50% calc(-100% - 8px); background: #fff; box-shadow: 0 8px 18px rgba(0, 0, 0, 0.45); }
+#cloud-tags button.hover[aria-current='true'] { background: var(--auto); }
+#cloud-tags .lock { width: 12px; height: 12px; margin-right: 5px; vertical-align: -1px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+#cloud-tags .lock-tip { display: none; font: 400 0.85rem/1 var(--hand); margin-left: 6px; }
+#cloud-tags button.hover .lock-tip, #cloud-tags button:focus-visible .lock-tip { display: inline; }
+#cloud-tags button.locked { color: var(--muted); }
+.enter-card { text-align: left; max-width: 420px; }
+.enter-card svg { width: 140px; height: auto; fill: none; stroke: var(--ink); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; display: block; margin: 0 0 4px; }
+.enter-card svg .water { stroke: #4a9fd6; } .enter-card svg .warm { stroke: #c0661a; }
+.enter-kicker { margin: 0; font: 700 1.1rem/1 var(--hand); color: var(--muted); }
+.enter-facts { display: grid; gap: 4px; margin: 8px 0 14px; }
+.enter-facts div { display: flex; gap: 10px; }
+.enter-facts dt { flex: none; width: 5.5em; color: var(--muted); }
+.enter-facts dd { margin: 0; color: var(--ink-text); }
+.enter-facts .ward-stars { color: var(--ink); letter-spacing: 2px; }
 #cloud-tags button.under:not(:focus-visible) { opacity: 0; pointer-events: none; } /* under the title text: out of sight, still reachable with Tab */
 @media (hover: hover) and (pointer: fine) { #cloud-tags button:not([aria-current='true']):hover { background: #fff; } }
 .ward-pick { display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }

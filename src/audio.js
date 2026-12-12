@@ -136,4 +136,7 @@ export const sfx = {
   powerDown: () => tone({ freq: 440, to: 40, type: 'sawtooth', gain: 0.12, decay: 1.2 }),
   tick: (go) => tone({ freq: go ? 880 : 520, type: 'sine', gain: 0.12, decay: go ? 0.3 : 0.12 }),
   page: () => burst({ freq: 500, to: 2500, Q: 0.6, gain: 0.12, attack: 0.08, decay: 0.3 }),
+  hover: () => tone({ freq: 1320, type: 'sine', gain: 0.035, decay: 0.07 }), // soft: plays on every new cloud under the pointer
+  select: () => tone({ freq: 660, to: 990, type: 'triangle', gain: 0.08, decay: 0.14 }),
+  confirm: () => [784, 1175].forEach((f, k) => tone({ freq: f, type: 'triangle', gain: 0.09, decay: 0.22, delay: k * 0.07 })),
 };
