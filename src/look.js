@@ -1,0 +1,108 @@
+// The "doodle diorama" look, in one place: the palette, flat toon materials and ink outlines.
+// Every 3D model should get its materials and outlines from here, so the whole game reads as one notebook.
+//
+// Outlines are inverted hulls: a back-face copy of the model pushed outward in SCREEN space, so the line is the same
+// pixel width at every zoom. They work with InstancedMesh by sharing its instance matrices (one extra draw call for all
+// the instances), and need no extra render pass, which matters on phones. A small noise varies the width like a pen;
+// with "boil" the noise changes 8 times a second, so lines wobble like a hand-drawn cartoon (off with reduced motion).
+import * as THREE from 'three';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { LOCAL } from './ai.js';
+
+// ?style=old (localhost only): the previous flat-shaded look, for side-by-side comparisons
+export const OLD = LOCAL && new URLSearchParams(location.search).get('style') === 'old';
+
+// the colours the UI already uses, plus the 3D ones
+export const PALETTE = {
+  paper: '#f4f1e8',
+  ink: '#1f2a44', // outlines: a dark blue-black, softer than pure black on paper
+  uiInk: '#1f3fae', // the blue of the UI text
+  hazard: '#f2c230',
+  water: ['#86cbe8', '#4a9fd6', '#2467b0', '#0d2f63'],
+  grass: '#7fae63',
+  soil: '#8a6a45',
+  road: '#9aa0a3',
+  tree: '#3f8a3e',
+  roof: '#e86f3c',
+  pastels: ['#efe9df', '#f2d27a', '#e86f3c', '#9cc8ef', '#f4a3a8', '#c8d6b9', '#d9b38c'],
+};
+
+// three flat steps of light: shadow, mid, lit. No smooth gradients.
+const RAMP = new THREE.DataTexture(new Uint8Array([90, 90, 90, 255, 175, 175, 175, 255, 255, 255, 255, 255]), 3, 1);
+RAMP.minFilter = RAMP.magFilter = THREE.NearestFilter;
+RAMP.generateMipmaps = false;
+RAMP.needsUpdate = true;
+
+// color may be left out when the mesh brings its own (instance or vertex colours)
+export function toon(color, opts = {}) {
+  const c = color === undefined ? {} : { color };
+  if (OLD) return new THREE.MeshLambertMaterial({ ...c, flatShading: true, ...opts });
+  return new THREE.MeshToonMaterial({ ...c, gradientMap: RAMP, ...opts });
+}
+
+// shared by every outline: the canvas size in CSS px and the boil clock
+const U = { uRes: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 } };
+let boilClock = 0;
+// call once a frame, before rendering
+export function tickLook(renderer, dt, boil = true) {
+  renderer.getSize(U.uRes.value);
+  if (boil) boilClock += dt;
+  U.uTime.value = Math.floor(boilClock * 8); // a new wobble 8 times a second
+}
+
+const hullMats = new Map();
+function hullMaterial(width, wobble) {
+  const key = `${width}/${wobble}`;
+  if (hullMats.has(key)) return hullMats.get(key);
+  const m = new THREE.MeshBasicMaterial({ color: PALETTE.ink, side: THREE.BackSide });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U, { uWidth: { value: width }, uWobble: { value: wobble } });
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform vec2 uRes; uniform float uTime, uWidth, uWobble;')
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+        vec3 n = normal;
+        #ifdef USE_INSTANCING
+          n = mat3(instanceMatrix) * n;
+        #endif
+        vec2 dir = (projectionMatrix * vec4(normalize(normalMatrix * n), 0.0)).xy;
+        dir = dir / max(length(dir), 1e-4);
+        // pen pressure: a little noise per vertex, re-rolled with the boil clock
+        float pen = fract(sin(dot(position + uTime, vec3(12.9898, 78.233, 37.719))) * 43758.5453) - 0.5;
+        float fine = clamp(uRes.x / 1200.0, 0.55, 1.0); // thinner lines on a phone, where the models are small
+        gl_Position.xy += dir * uWidth * fine * (1.0 + uWobble * pen) * gl_Position.w * 2.0 / uRes;`,
+      );
+  };
+  hullMats.set(key, m);
+  return m;
+}
+
+// outline geometry: corners welded so the pushed-out faces meet instead of splitting apart
+const hullGeos = new WeakMap();
+function hullGeometry(geo) {
+  if (!hullGeos.has(geo)) {
+    const g = geo.clone();
+    for (const name of Object.keys(g.attributes)) if (name !== 'position') g.deleteAttribute(name);
+    const welded = mergeVertices(g);
+    welded.computeVertexNormals();
+    hullGeos.set(geo, welded);
+  }
+  return hullGeos.get(geo);
+}
+
+// add an ink outline to a mesh or an InstancedMesh (it rides along as a child). width in CSS px.
+export function outline(mesh, { width = 1.75, wobble = 0.35 } = {}) {
+  if (OLD) return null;
+  const geo = hullGeometry(mesh.geometry), mat = hullMaterial(width, wobble);
+  let hull;
+  if (mesh.isInstancedMesh) {
+    hull = new THREE.InstancedMesh(geo, mat, mesh.count);
+    hull.instanceMatrix = mesh.instanceMatrix; // the same instances, one draw call
+    hull.count = mesh.count;
+  } else hull = new THREE.Mesh(geo, mat);
+  hull.frustumCulled = mesh.frustumCulled;
+  hull.raycast = () => {}; // never picked: clicks go to the model itself
+  mesh.add(hull);
+  return hull;
+}

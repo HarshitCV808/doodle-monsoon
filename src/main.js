@@ -9,6 +9,7 @@ import { DRAWABLES, interpret, SURE } from './drawables.js';
 import * as hud from './hud.js';
 import { unlock, setRain, sfx, setMuted, isMuted, onMuteChange } from './audio.js';
 import { createDiorama } from './diorama.js';
+import { tickLook } from './look.js';
 import { createSwipe, chooseGuess } from './input.js';
 import { sideOf, favouriteSide } from './director.js';
 import { BADGES, newBadges } from './badges.js';
@@ -1475,6 +1476,7 @@ function frame(now) {
   // while the loading page covers the screen, don't draw the hidden city: the download and AI setup get the whole machine.
   // Drawing starts again once the AI is ready, so shaders compile while the boat is docked, before the page turns.
   if ($('boot') && !$('boot').classList.contains('ready')) return requestAnimationFrame(frame);
+  tickLook(world.renderer, dt, !reduceMotion); // outline size and the 8-per-second line boil
   // integrated GPUs: if we stay under ~40 fps for 3 s, render at 1x pixel ratio
   if (mode === 'play' && !document.hidden) slow = dt > 1 / 40 ? slow + dt : Math.max(0, slow - dt);
   if (slow > 3 && world.renderer.getPixelRatio() > 1) {

@@ -2,6 +2,7 @@
 // It has its own scene and camera but draws with the game's renderer, so the Intel GPU never holds two WebGL contexts.
 // Buildings and trees are InstancedMeshes: the whole city is a handful of draw calls.
 import * as THREE from 'three';
+import { toon, outline, PALETTE, OLD } from './look.js';
 
 // where each level's cloud hovers (x east, z south; the slab is about 40 x 26), how dark it is, and the camera angle onto it
 const SPOTS = {
@@ -13,7 +14,6 @@ const SPOTS = {
 };
 
 const rand = ((s) => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296))(7); // seeded, so the city looks the same every time
-const lambert = (color) => new THREE.MeshLambertMaterial({ color, flatShading: true });
 const RX = 20, RZ = 13; // the slab's half-width and half-depth
 const edge = (a) => 1 + 0.06 * Math.sin(3 * a) + 0.04 * Math.cos(5 * a + 1); // a wobbly, hand-drawn outline
 const inside = (x, z, m = 0.9) => { const a = Math.atan2(z / RZ, x / RX); return Math.hypot(x / RX, z / RZ) < m * edge(a); };
@@ -24,8 +24,9 @@ export function createDiorama(renderer, ids) {
   const scene = new THREE.Scene();
   // no background and no fog: the canvas is transparent and the notebook page behind it is plain CSS (#paper),
   // so nothing on the page can ever cover the island. A warm, bright light so the model sits on the paper.
-  scene.add(new THREE.HemisphereLight('#ffffff', '#8d8068', 2.1));
-  const sun = new THREE.DirectionalLight('#ffe2c0', 1.6);
+  // toon steps only show when the direct light is strong compared to the fill
+  scene.add(new THREE.HemisphereLight('#ffffff', '#8d8068', OLD ? 2.1 : 1.15));
+  const sun = new THREE.DirectionalLight('#ffe2c0', OLD ? 1.6 : 2.6);
   sun.position.set(-20, 30, 15);
   scene.add(sun);
   const flash = new THREE.PointLight('#e8f0ff', 0, 60);
@@ -39,7 +40,8 @@ export function createDiorama(renderer, ids) {
     const a = (k / 64) * Math.PI * 2, r = edge(a);
     shape[k ? 'lineTo' : 'moveTo'](Math.cos(a) * RX * r, Math.sin(a) * RZ * r);
   }
-  const slab = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 3, bevelEnabled: false }).rotateX(Math.PI / 2), [lambert('#6f9b57'), lambert('#8a6a45')]);
+  const slab = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 3, bevelEnabled: false }).rotateX(Math.PI / 2), [toon(OLD ? '#6f9b57' : PALETTE.grass), toon(PALETTE.soil)]);
+  outline(slab, { width: 2.2 });
   city.add(slab); // top face at y = 0
   {
     // a soft contact shadow on the page under the island: drawn first, writes no depth, sits below the slab
@@ -56,7 +58,7 @@ export function createDiorama(renderer, ids) {
     city.add(shadow);
   }
 
-  const flat = (geo, color, y = 0.02) => { const m = new THREE.Mesh(geo.rotateX(-Math.PI / 2), lambert(color)); m.position.y = y; city.add(m); return m; };
+  const flat = (geo, color, y = 0.02) => { const m = new THREE.Mesh(geo.rotateX(-Math.PI / 2), toon(color)); m.position.y = y; city.add(m); return m; };
   // Outer Ring Road: a flat ellipse ring
   const ring = new THREE.Shape(), hole = new THREE.Path();
   ring.absellipse(1, 1, 12.5, 8.2, 0, Math.PI * 2);
@@ -74,7 +76,7 @@ export function createDiorama(renderer, ids) {
   // buildings: taller near the centre, painted like the ward houses
   const paints = ['#e9e6df', '#f2d27a', '#e86f3c', '#9cc8ef', '#f4a3a8', '#c8d6b9', '#d9b38c'].map((c) => new THREE.Color(c));
   const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-  const homes = new THREE.InstancedMesh(box, new THREE.MeshLambertMaterial({ flatShading: true }), 520);
+  const homes = new THREE.InstancedMesh(box, toon(), 520);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s3 = new THREE.Vector3(), p3 = new THREE.Vector3();
   let n = 0;
   for (let tries = 0; n < 520 && tries < 6000; tries++) {
@@ -88,10 +90,11 @@ export function createDiorama(renderer, ids) {
   }
   homes.count = n;
   city.add(homes);
+  outline(homes); // one extra draw call for every building's outline
 
   // trees: scattered, and a thick clump in Cubbon Park
   const cone = new THREE.ConeGeometry(0.35, 1, 6).translate(0, 0.5, 0);
-  const trees = new THREE.InstancedMesh(cone, lambert('#3f7a3a'), 320);
+  const trees = new THREE.InstancedMesh(cone, toon(OLD ? '#3f7a3a' : PALETTE.tree), 320);
   let t = 0;
   for (let tries = 0; t < 320 && tries < 4000; tries++) {
     const park = t < 60;
@@ -102,18 +105,20 @@ export function createDiorama(renderer, ids) {
   }
   trees.count = t;
   city.add(trees);
+  outline(trees, { width: 1.4 });
 
   // a rain cloud over each ward: darker for harder wards, raining on its streets
   const puff = new THREE.IcosahedronGeometry(1, 1);
   const clouds = ids.map((id) => {
     const sp = SPOTS[id], big = sp.wide ? 2.2 : 1;
     const grp = new THREE.Group();
-    const mat = new THREE.MeshLambertMaterial({ color: sp.shade, flatShading: true, emissive: '#000000' });
+    const mat = toon(sp.shade, { emissive: '#000000' });
     for (const [x, y, z, r] of [[0, 0, 0, 1.3], [1.3, -0.2, 0.2, 1], [-1.3, -0.2, -0.1, 1.05], [0.5, 0.5, -0.4, 0.9], [-0.6, 0.4, 0.5, 0.85], [0, -0.3, 0.8, 0.8]]) {
       const m = new THREE.Mesh(puff, mat);
       m.position.set(x * big, y * big, z * big);
       m.scale.setScalar(r * big);
       grp.add(m);
+      outline(m);
     }
     // rain streaks under the cloud: short line segments that fall and wrap round
     const count = sp.wide ? 60 : 24, pos = new Float32Array(count * 6), drops = [];
