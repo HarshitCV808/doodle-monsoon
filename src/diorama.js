@@ -131,7 +131,7 @@ export function createDiorama(renderer, ids) {
 
   const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 300);
   const look = new THREE.Vector3(), lookTo = new THREE.Vector3(), camTo = new THREE.Vector3();
-  let focus = -1, hover = -1, pulse = -1, time = 0, lightning = 0, snap = true;
+  let focus = -1, hover = -1, pulse = -1, time = 0, lightning = 0, snap = true, risen = 1; // risen: 0..1, the hand-off from the loading page
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), v = new THREE.Vector3();
 
   // The camera never flies to a cloud: it frames the whole city so every cloud and label is always on screen.
@@ -178,7 +178,8 @@ export function createDiorama(renderer, ids) {
     scene, camera,
     setFocus(k) { focus = k; }, // -1: nothing selected
     setHover(k) { hover = k; },
-    setPulse(k) { pulse = k; }, // the cloud a new player should try first: its ring pulses while nothing is selected
+    setPulse(k) { pulse = k; },
+    rise(instant) { risen = instant ? 1 : 0; }, // the island rises out of the paper (about 1.2 s) // the cloud a new player should try first: its ring pulses while nothing is selected
     setBand(top, bottom) {
       if (band && Math.abs(band.top - top) < 20 && Math.abs(band.bottom - bottom) < 20) return; // ignore small shifts (intro animations)
       band = { top, bottom };
@@ -186,6 +187,10 @@ export function createDiorama(renderer, ids) {
     },
     update(dt, reduceMotion) {
       time += dt;
+      if (risen < 1) {
+        risen = reduceMotion ? 1 : Math.min(1, risen + dt / 1.2);
+        city.position.y = -7 * (1 - risen) ** 3; // ease-out: quick to appear, gentle to settle
+      }
       aim();
       const f = snap || reduceMotion ? 1 : 1 - Math.exp(-dt * 5); // eases into each ward: ~0.6 s to settle, re-targets mid-flight
       snap = false;
@@ -246,7 +251,7 @@ export function createDiorama(renderer, ids) {
     // where above a cloud its label goes, in client px (null when behind the camera)
     labelAt(k, r) {
       const c = clouds[k];
-      v.copy(c.grp.position);
+      c.grp.getWorldPosition(v); // world: the clouds rise with the island on the hand-off
       v.y += (c.sp.wide ? 4 : 2.2) * c.grp.scale.x;
       v.project(camera);
       return v.z > 1 ? null : { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };

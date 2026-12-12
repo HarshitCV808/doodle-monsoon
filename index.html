@@ -12,29 +12,46 @@
       /* inline so it paints before the 600 kB game script arrives */
       @font-face { font-family: Kalam; font-weight: 700; font-display: swap; src: url(/fonts/kalam-700.woff2) format('woff2'); }
       /* the loading page: a notebook page that floods as the AI downloads */
-      #boot { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px; overflow: auto; --p: 0;
-        background: #eef3ec linear-gradient(rgba(31, 63, 174, 0.12) 1px, transparent 1px) 0 14px / 100% 28px; color: #24324a; font: 16px/1.45 system-ui, sans-serif; }
-      #boot::before { content: ''; position: fixed; top: 0; bottom: 0; left: max(24px, 7vw); width: 2px; background: rgba(200, 50, 59, 0.45); }
-      #boot .card { width: min(720px, 100%); }
-      #boot h1 { font: 700 clamp(2.6rem, 7vw, 4.6rem)/1 Kalam, 'Segoe Print', cursive; margin: 0 0 4px; color: #1f3fae; }
-      #boot .sub { margin: 0 0 18px; font: 700 1.2rem Kalam, 'Segoe Print', cursive; color: #5a6b68; }
-      #boot .card { position: relative; z-index: 2; align-self: start; margin-top: 9vh; }
-      #boot .flood { position: fixed; left: 0; right: 0; bottom: 0; height: 50vh; transform: translateY(calc((1 - var(--p)) * 100%)); transition: transform 700ms linear; will-change: transform; }
+      #boot { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; overflow: auto; --p: 0;
+        /* the same page as the title's #paper, so the hand-off is paper to paper */
+        background: repeating-linear-gradient(transparent 0 29px, rgba(31, 63, 174, 0.13) 29px 30px), #f4f1e8; color: #24324a; font: 16px/1.45 system-ui, sans-serif; }
+      #boot::before { content: ''; position: fixed; top: 0; bottom: 0; left: max(28px, 7vw); width: 2px; background: rgba(200, 50, 59, 0.45); }
+      #boot .card { position: relative; z-index: 2; width: min(760px, 100%); padding: 18px 22px 16px; border-radius: 4px; background: rgba(244, 241, 232, 0.94); box-shadow: 0 10px 30px rgba(40, 35, 25, 0.18); }
+      #boot h1 { font: 700 clamp(2.4rem, 7vw, 4.4rem)/1 Kalam, 'Segoe Print', cursive; margin: 0 0 2px; color: #1f3fae; }
+      #boot .sub { margin: 0 0 12px; font: 700 1.15rem Kalam, 'Segoe Print', cursive; color: #5a6b68; }
+      #boot .boot-row { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items: start; }
+      @media (max-width: 560px) { #boot .boot-row { grid-template-columns: 1fr; } }
+      #boot .boot-doodle { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto 1fr; column-gap: 12px; }
+      #boot .boot-prompt { grid-column: 1 / -1; margin: 0 0 6px; font: 700 1.15rem Kalam, 'Segoe Print', cursive; color: #1f3fae; }
+      #boot-pad { grid-row: 2 / span 2; width: min(190px, 42vw); aspect-ratio: 1; display: block; touch-action: none; cursor: crosshair; background: rgba(255, 255, 255, 0.7); border: 1.5px dashed rgba(31, 63, 174, 0.45); border-radius: 3px; }
+      #boot-guesses { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; align-content: start; font: 400 1.05rem/1.2 Kalam, 'Segoe Print', cursive; min-width: 120px; }
+      #boot-guesses b { color: #1f3fae; }
+      #boot-guesses .pct { font: 700 0.85rem system-ui, sans-serif; color: #5a6b68; margin-left: 4px; }
+      #boot .boot-wait { color: #5a6b68; }
+      #boot .boot-link { grid-column: 2; justify-self: start; align-self: end; margin: 8px 0 0; padding: 4px 10px; font: 700 0.9rem system-ui, sans-serif; background: none; color: #1f3fae; border: 1.5px solid rgba(31, 63, 174, 0.55); border-radius: 6px; cursor: pointer; }
+      #boot .fact { margin: 0; padding: 10px 14px; background: rgba(242, 194, 48, 0.35); border-radius: 4px; font-size: 0.95rem; min-height: 3em; }
+      #boot .fact b { color: #1f3fae; }
+      #boot-text { margin: 12px 0 0; font-size: 0.85rem; color: #5a6b68; font-variant-numeric: tabular-nums; } /* the % is for screen readers mostly: the water shows it */
+      #boot-go { margin-top: 10px; font: 700 1.25rem Kalam, 'Segoe Print', cursive; padding: 0.4em 1.2em; border-radius: 8px; border: 0; background: #f2c230; color: #1f3fae; cursor: pointer; }
+      #boot-go:focus-visible, #boot .boot-link:focus-visible { outline: 3px solid #1f3fae; outline-offset: 2px; }
+      #boot button:not(#boot-go):not(.boot-link) { margin-top: 14px; font: 700 1rem system-ui, sans-serif; padding: 0.6em 1.2em; border-radius: 8px; border: 0; background: #1f3fae; color: #eef3ec; cursor: pointer; }
+      #boot .boot-bar { display: none; height: 6px; margin-top: 12px; border-radius: 3px; background: rgba(31, 63, 174, 0.15); overflow: hidden; }
+      #boot .boot-bar span { display: block; height: 100%; background: #1f3fae; transform-origin: left; transform: scaleX(var(--p)); }
+      /* the flood: rises to 70% of the screen as the AI downloads. A transform eased on the GPU, so it stays smooth while the
+         main thread is busy compiling the AI; the long ease-out glides between the download's progress steps */
+      #boot .flood { position: fixed; left: 0; right: 0; bottom: 0; height: 70vh; transform: translateY(calc((1 - var(--p)) * 100%)); transition: transform 1200ms cubic-bezier(0.23, 1, 0.32, 1); will-change: transform; }
       #boot .flood .body { position: absolute; inset: 14px 0 0; background: linear-gradient(#4a9fd6, #2467b0); }
       #boot .flood .wave { position: absolute; left: 0; top: 0; width: 200%; height: 28px; animation: boot-slide 2.4s linear infinite;
         background: radial-gradient(circle at 20px -6px, transparent 22px, #4a9fd6 23px) 0 0 / 40px 28px repeat-x; }
-      #boot .flood .boat { position: absolute; left: 46%; top: -46px; width: 90px; animation: boot-bob 1.6s ease-in-out infinite; }
+      #boot .flood .boat { position: absolute; left: 6%; top: -46px; width: 90px; animation: boot-bob 1.6s ease-in-out infinite; }
       #boot .flood svg { display: block; width: 100%; height: auto; overflow: visible; }
-      #boot .flood path { fill: #eef3ec; stroke: #1f3fae; stroke-width: 3; stroke-linejoin: round; }
+      #boot .flood path { fill: #f4f1e8; stroke: #1f3fae; stroke-width: 3; stroke-linejoin: round; }
       @keyframes boot-slide { to { transform: translateX(-50%); } }
       @keyframes boot-bob { 50% { transform: translateY(-6px) rotate(-4deg); } }
       #boot .drop { position: fixed; top: -12vh; width: 2px; height: 9vh; border-radius: 2px; background: linear-gradient(transparent, #4a9fd6); animation: boot-fall 1.1s linear infinite; }
       @keyframes boot-fall { to { transform: translateY(120vh); } }
-      #boot-text { margin: 0; font-variant-numeric: tabular-nums; }
-      #boot .fact { margin: 18px 0 0; padding: 10px 14px; background: rgba(242, 194, 48, 0.35); border-radius: 4px; font-size: 0.95rem; min-height: 3em; }
-      #boot .fact b { color: #1f3fae; }
-      #boot button { margin-top: 14px; font: 700 1rem system-ui, sans-serif; padding: 0.6em 1.2em; border-radius: 8px; border: 0; background: #1f3fae; color: #eef3ec; cursor: pointer; }
-      @media (prefers-reduced-motion: reduce) { #boot .flood { transition: none; } #boot .wave, #boot .boat, #boot .drop { animation: none; } #boot .drop { display: none; } }
+      /* reduced motion: no flood, no rain, just a plain bar */
+      @media (prefers-reduced-motion: reduce) { #boot .flood, #boot .drop { display: none; } #boot .boot-bar { display: block; } }
     </style>
   </head>
   <body>
@@ -42,8 +59,18 @@
       <div class="card">
         <h1>Doodle Monsoon</h1>
         <p class="sub">Filling Bengaluru before the rain…</p>
+        <div class="boot-row">
+          <section class="boot-doodle" aria-labelledby="boot-prompt">
+            <p id="boot-prompt" class="boot-prompt">Draw a boat while the rain fills up</p>
+            <canvas id="boot-pad" aria-label="Doodle pad: draw here with the mouse or your finger while the AI loads"></canvas>
+            <ol id="boot-guesses" aria-live="polite"><li class="boot-wait">Draw anything you like.</li></ol>
+            <button id="boot-clear" class="boot-link" type="button">Clear</button>
+          </section>
+          <p class="fact" id="boot-fact"><b>Did you know?</b> Bengaluru's old storm-water canals are called <i>rajakaluves</i>. Many have been built over, so the rain has nowhere to go.</p>
+        </div>
+        <div class="boot-bar" aria-hidden="true"><span></span></div>
         <p id="boot-text" role="status">Opening the notebook…</p>
-        <p class="fact" id="boot-fact"><b>Did you know?</b> Bengaluru's old storm-water canals are called <i>rajakaluves</i>. Many have been built over, so the rain has nowhere to go.</p>
+        <button id="boot-go" type="button" hidden>Enter the city</button>
       </div>
       <!-- the flood rises with --p (the download, 0 to 1). Moving parts are HTML boxes animated with transform,
            which the browser runs off the busy main thread, so they stay smooth while the AI sets up. -->

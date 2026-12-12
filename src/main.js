@@ -52,12 +52,35 @@ const FACTS = [
   "Silk Board is one of the city's busiest junctions, and one of the first places to flood in a heavy downpour.",
   'Trees and rain gardens let water soak into the soil, so less of it runs down the roads into homes.',
 ];
+// a new fact every 6 s, with a soft fade out and in
 let factAt = 0;
 const factTimer = setInterval(() => {
   factAt = (factAt + 1) % FACTS.length;
-  $('boot-fact').innerHTML = `<b>Did you know?</b> ${FACTS[factAt]}`;
-}, 5000);
+  motion($('boot-fact'), [{ opacity: 1 }, { opacity: 0 }], 250).finished.then(() => {
+    $('boot-fact').innerHTML = `<b>Did you know?</b> ${FACTS[factAt]}`;
+    motion($('boot-fact'), [{ opacity: 0 }, { opacity: 1 }], 350);
+  }, () => {});
+}, 6000);
 const bootText = (t) => ($('boot-text').textContent = t);
+
+// doodle while you wait: a little notebook on the loading page. Strokes work at once; the AI guesses as soon as it is
+// ready. Touching it stops the automatic hand-off, so nobody is pulled away mid-drawing.
+let bootTouched = false, bootAuto = 0;
+const bootPad = createPad($('boot-pad'), { onStrokesChanged: bootGuess });
+$('boot-pad').addEventListener('inkstart', () => ((bootTouched = true), clearTimeout(bootAuto)));
+$('boot-clear').onclick = () => bootPad.clear();
+async function bootGuess(strokes) {
+  const list = $('boot-guesses');
+  if (!strokes.length) return void (list.innerHTML = '<li class="boot-wait">Draw anything you like.</li>');
+  if (!aiReady) return void (list.innerHTML = '<li class="boot-wait">The AI is still waking up…</li>');
+  const res = await classify(rasterize(strokes));
+  if (bootPad.strokes !== strokes) return; // drawn on again meanwhile
+  list.innerHTML = res.ranked.slice(0, 3).filter((r, k) => k === 0 || r.p >= 0.01).map((r) => { // a 0% guess is just noise
+    const key = interpret([r]).key;
+    return `<li><b>${key ? DRAWABLES[key].name : withA(r.label)}</b>${key ? ` (${r.label})` : ''}<span class="pct">${Math.round(r.p * 100)}%</span></li>`;
+  }).join('');
+}
+
 initAI(refreshBackends, (p) => {
   $('boot').style.setProperty('--p', p);
   bootText(`Downloading the sketch AI… ${Math.round(p * 100)}%`);
@@ -66,9 +89,12 @@ initAI(refreshBackends, (p) => {
     aiReady = true;
     $('boot').style.setProperty('--p', 1);
     $('boot').classList.add('ready');
-    bootText('Ready. The AI now runs on this computer, even offline.');
+    bootText('Ready');
     renderTitle();
-    setTimeout(leaveBoot, 900); // a beat to see the finished drawing and the rain start
+    bootGuess(bootPad.strokes); // guess whatever was drawn while it loaded
+    $('boot-go').hidden = false;
+    $('boot-go').onclick = leaveBoot;
+    if (!bootTouched) bootAuto = setTimeout(leaveBoot, 2000); // nobody drawing: carry on by itself
   })
   .catch((e) => {
     bootText(`The sketch AI did not load: ${e.message}.`);
@@ -91,15 +117,29 @@ function introTitle() {
   at($('cloud-tags'), [{ opacity: 0 }, { opacity: 1 }], 400, 1000);
 }
 
-// the loading page turns over like a notebook page, revealing the title
+// The hand-off (about 1.2 s): the paper boat sails off to the right while the loading page zooms gently and fades into
+// the same paper underneath, and the 3D island rises out of it. A click or key skips it; reduced motion crossfades.
 function leaveBoot() {
-  clearInterval(factTimer);
   const boot = $('boot');
-  if (!boot) return;
-  boot.style.transformOrigin = 'left center';
-  motion(boot, reduceMotion ? [{ opacity: 1 }, { opacity: 0 }] : [{ transform: 'perspective(1600px) rotateY(0)' }, { transform: 'perspective(1600px) rotateY(-100deg)', opacity: 0.6 }], 650)
-    .finished.then(() => boot.remove());
+  if (!boot || boot.dataset.leaving) return;
+  boot.dataset.leaving = '1';
+  clearInterval(factTimer);
+  clearTimeout(bootAuto);
   boot.style.pointerEvents = 'none';
+  const anims = reduceMotion ? [motion(boot, [{ opacity: 1 }, { opacity: 0 }], 400)] : [
+    boot.querySelector('.boat').animate([{ transform: 'none' }, { transform: `translateX(${innerWidth}px) rotate(4deg)` }], { duration: 1000, easing: 'cubic-bezier(0.55, 0, 0.75, 0.3)', fill: 'forwards' }),
+    boot.animate([{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(1.06)' }], { duration: 1000, delay: 200, easing: EASE.inOut, fill: 'forwards' }),
+  ];
+  diorama.rise(reduceMotion);
+  const done = () => {
+    removeEventListener('pointerdown', skip, true);
+    removeEventListener('keydown', skip, true);
+    boot.remove();
+  };
+  const skip = () => (anims.forEach((a) => a.finish()), diorama.rise(true));
+  addEventListener('pointerdown', skip, true);
+  addEventListener('keydown', skip, true);
+  Promise.all(anims.map((a) => a.finished)).then(done, done);
   introTitle();
 }
 
