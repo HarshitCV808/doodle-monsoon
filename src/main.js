@@ -10,7 +10,8 @@ import { DRAWABLES, interpret, SURE } from './drawables.js';
 import * as hud from './hud.js';
 import { unlock, setRain, sfx, setMuted, isMuted, onMuteChange } from './audio.js';
 import { createDiorama, spreadLabels } from './diorama.js';
-import { tickLook, OLD, toon, outline, cloudGeometry, setInk } from './look.js';
+import { tickLook, OLD, toon, outline, cloudGeometry } from './look.js';
+import { nextLook } from './quality.js';
 import { createSwipe, chooseGuess } from './input.js';
 import { sideOf, favouriteSide } from './director.js';
 import { BADGES, newBadges } from './badges.js';
@@ -394,6 +395,7 @@ addEventListener('keydown', (e) => {
   if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.target.closest?.('input, textarea')) setMuted(!isMuted());
   if (e.key === 'Escape' && !closed($('enter'))) return closeEnter();
   if (e.key === 'Escape' && titleUp() && picked >= 0) return deselect();
+  if (e.key === 'Escape' && mode === 'play' && !paused && cancelLine()) return; // Esc first drops a half-placed line
   if (e.key === 'Escape' && (mode === 'play' || mode === 'survive' || paused)) return paused ? resume() : pause();
   if (mode !== 'play' || paused) return;
   if (e.key === 'Delete' || e.key === 'Backspace') pad.clear();
@@ -465,8 +467,8 @@ function renderTraceBar(tools) {
 let lastSketch = null; // the player's last drawing: the benchmark times a real one
 async function recognise(strokes) {
   choice = null;
-  kbFrom = null;
-  ghostLine.visible = false;
+  kbFrom = lineFrom = null;
+  hideLine();
   if (!strokes.length) return showGuesses(null);
   if (!aiReady) return;
   const x = rasterize(strokes);
@@ -549,7 +551,7 @@ function select(top, i) {
     hint.innerHTML = `<strong>Not a flood tool.</strong> The AI thinks this is ${withA(r.label)}${r.p < SURE ? ` (only ${Math.round(r.p * 100)}% sure)` : ''}. It would just float on the water. Draw ${orList(toolNames(g.level.tools).map(withA))} instead, or drop it in for fun (${cost} ink).`;
   } else {
     const d = DRAWABLES[key];
-    const how = d.shape === 'line' ? 'Drag on the map' : 'Click the map';
+    const how = d.shape === 'line' ? LINE_HOW : 'Click the map';
     const unsure = choice.strength < 1 ? ` <strong>Only ${Math.round(r.p * 100)}% sure:</strong> it will be built wobbly at half strength. Redraw it more clearly for a solid one.` : '';
     hint.innerHTML = `<strong>${how}</strong> to build it. ${d.does} ${cost} ink.${unsure}`;
   }
@@ -560,8 +562,10 @@ function select(top, i) {
 
 // ---- placing on the map ---------------------------------------------------------------------
 
-const ghost = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.3, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#f2c230', transparent: true, opacity: 0.85, depthTest: false }));
-ghost.renderOrder = 5;
+// the placing cursor: a big yellow ring with a dark ink edge, readable on grass, road and water
+const ghost = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.7, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#f2c230', depthTest: false }));
+ghost.add(Object.assign(new THREE.Mesh(new THREE.RingGeometry(1.7, 2, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#1f2a44', depthTest: false })), { renderOrder: 5 }));
+ghost.renderOrder = 6;
 ghost.visible = false;
 world.scene.add(ghost);
 // the wall preview line: one fixed-size buffer (a line never crosses more than 2N cells), redrawn with a draw range
@@ -570,44 +574,79 @@ const ghostLine = new THREE.Line(new THREE.BufferGeometry().setAttribute('positi
 ghostLine.frustumCulled = false;
 ghostLine.renderOrder = 5;
 world.scene.add(ghostLine);
-let dragFrom = null;
+const lineLen = Object.assign(document.createElement('div'), { className: 'line-len' });
+lineLen.hidden = true;
+$('labels').append(lineLen);
+function hideLine() {
+  ghostLine.visible = false;
+  lineLen.hidden = true;
+}
+// lines (walls, drains, bridges) are built from a start to an end: drag, or click the start and then the end.
+// lineFrom: the start, after the first click. dragFrom: where the pointer went down. lastPick: the last map point
+// under the pointer while it is down, used when it is released off the map (over the notebook, off the canvas).
+let dragFrom = null, lineFrom = null, lastPick = null, secondClick = false;
+const isLineTool = () => !!choice && choice.key !== 'decoy' && DRAWABLES[choice.key].shape === 'line';
+const LINE_HOW = 'Drag on the map, or click the start and then the end';
+function cancelLine() {
+  if (!lineFrom && !kbFrom) return false;
+  lineFrom = kbFrom = null;
+  hideLine();
+  hud.toast('Line cancelled. Drag on the map, or click the start and then the end.');
+  return true;
+}
 
 const scene = $('scene');
+const onMap = (e) => document.elementFromPoint(e.clientX, e.clientY) === scene; // not over the notebook or a card
 scene.addEventListener('pointermove', (e) => {
   if (mode === 'play' && !dragFrom && e.pointerType === 'mouse') hoverDoodle(e);
   if (mode !== 'play' || !choice) return (ghost.visible = false);
-  const p = pick(world, e.clientX, e.clientY);
+  const p = onMap(e) ? pick(world, e.clientX, e.clientY) : null;
+  if (p && dragFrom) lastPick = p;
   ghost.visible = !!p;
   if (p) ghost.position.set(p.x, p.y + 0.15, p.z);
-  if (dragFrom && p) drawGhostLine(dragFrom, p);
+  const from = dragFrom && !secondClick ? dragFrom : lineFrom;
+  if (from && p && isLineTool()) drawGhostLine(from, p);
 });
 scene.addEventListener('pointerdown', (e) => {
-  if (mode !== 'play' || e.button > 0) return;
+  if (mode !== 'play') return;
+  if (e.button === 2) return cancelLine();
+  if (e.button > 0) return;
   const p = pick(world, e.clientX, e.clientY);
   if (!p || (g.sim.clog && clearFoam(g, p))) return; // clicking the foam clears the drain, whatever tool is picked
   if (!choice) return hud.toast(noToolHint()); // never a silent click
   if (g.ink < inkCost(choice.key)) return hud.toast('Not enough ink yet. It refills every second.');
   scene.setPointerCapture(e.pointerId);
-  dragFrom = p;
+  secondClick = !!lineFrom && isLineTool();
+  dragFrom = lastPick = p;
 });
+scene.addEventListener('contextmenu', (e) => mode === 'play' && e.preventDefault()); // right-click cancels a line instead
 scene.addEventListener('pointerup', (e) => {
   if (!dragFrom) return;
-  const a = dragFrom;
+  const down = dragFrom;
   dragFrom = null;
-  ghostLine.visible = false;
-  let b = pick(world, e.clientX, e.clientY) || a;
-  const isLine = choice.key !== 'decoy' && DRAWABLES[choice.key].shape === 'line';
-  if (isLine && Math.hypot(b.x - a.x, b.z - a.z) < 2) b = { x: a.x + 6, z: a.z, y: a.y }; // a click lays a short east-west line
-  place(a, isLine ? b : null, e);
+  const b = (onMap(e) && pick(world, e.clientX, e.clientY)) || lastPick || down;
+  if (!isLineTool()) return place(down, null, e);
+  const a = secondClick ? lineFrom : down;
+  if (Math.hypot(b.x - a.x, b.z - a.z) < 1.5) {
+    // a click, not a drag: this is the start. The preview follows the pointer until the second click.
+    if (!secondClick) {
+      lineFrom = a;
+      hud.toast('Now click where it ends. Esc or right-click cancels.');
+    }
+    return;
+  }
+  lineFrom = null;
+  hideLine();
+  place(a, b, e);
 });
 
-scene.addEventListener('pointercancel', () => (dragFrom = null, ghostLine.visible = false)); // a touch taken over by the browser drops the drag
+scene.addEventListener('pointercancel', () => (dragFrom = null, lineFrom || hideLine())); // a touch taken over by the browser drops the drag
 
 // keyboard placement: arrows move the ring (starting at the hospital), Enter places; lines take two Enters
 let kbAt = null, kbFrom = null;
 scene.addEventListener('keydown', (e) => {
   if (mode !== 'play' || !choice) return;
-  const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  const d = screenStep(e.key); // the arrows move the ring the way they point on screen, whatever the camera angle
   if (!d && e.key !== 'Enter' && e.key !== ' ') return;
   e.preventDefault();
   kbAt ||= { x: g.level.hospital.x, z: g.level.hospital.z };
@@ -619,15 +658,25 @@ scene.addEventListener('keydown', (e) => {
     let p = { ...kbAt, y: groundAt(g.sim, kbAt.x, kbAt.z) };
     const isLine = choice.key !== 'decoy' && DRAWABLES[choice.key].shape === 'line';
     if (isLine && !kbFrom) return (kbFrom = p, hud.toast('Now move to where the line ends and press Enter.'));
-    if (isLine && p.x === kbFrom.x && p.z === kbFrom.z) p = { ...p, x: Math.min(62, p.x + 6) }; // like a click: a short east-west line
+    if (isLine && Math.hypot(p.x - kbFrom.x, p.z - kbFrom.z) < 1.5) return hud.toast('Move the ring with the arrow keys to where the line ends, then press Enter. Esc cancels.');
     const at = toScreen(world, p.x, p.y, p.z);
     place(isLine ? kbFrom : p, isLine ? p : null, { clientX: at.x, clientY: at.y });
     kbFrom = null;
-    ghostLine.visible = false;
+    hideLine();
     return;
   }
   showKbCursor();
 });
+// an arrow key as one grid step in the direction it points on screen (up = away from the camera)
+const camDir = new THREE.Vector3();
+function screenStep(key) {
+  const k = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[key];
+  if (!k) return null;
+  world.camera.getWorldDirection(camDir);
+  const f = Math.hypot(camDir.x, camDir.z) || 1, fx = camDir.x / f, fz = camDir.z / f; // forward on the ground
+  const x = k[1] * fx - k[0] * fz, z = k[1] * fz + k[0] * fx; // right = (-fz, fx)
+  return [Math.round(x), Math.round(z)];
+}
 function showKbCursor() {
   const y = groundAt(g.sim, kbAt.x, kbAt.z);
   ghost.visible = true;
@@ -641,6 +690,11 @@ function drawGhostLine(a, b) {
   cells.forEach((c, k) => ghostPos.setXYZ(k, c.x, groundAt(g.sim, c.x, c.z) + 0.3, c.z));
   ghostPos.needsUpdate = true;
   ghostLine.geometry.setDrawRange(0, cells.length);
+  // its length (in the same metres as the build message: one cell, one metre) and its ink cost, by the line's end
+  const end = cells.at(-1), at = toScreen(world, end.x, groundAt(g.sim, end.x, end.z) + 1.2, end.z);
+  lineLen.textContent = `${cells.length} m, ${inkCost(choice.key)} ink`;
+  lineLen.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, -100%)`;
+  lineLen.hidden = false;
   ghostLine.visible = true;
 }
 
@@ -664,7 +718,8 @@ function place(a, b, e) {
   stickOn(g.built.at(-1), c.strokes?.length ? cropInk(c.strokes) : pad.snapshot());
   pad.clear();
   choice = null;
-  kbFrom = null;
+  kbFrom = lineFrom = null;
+  hideLine();
   ghost.visible = false;
   scene.classList.remove('placing');
   tutorialStep('placed', c);
@@ -834,9 +889,9 @@ function tutorialStep(what, c) {
     const sure = `${Math.round(c.p * 100)}% sure`;
     if (want === 'ladder') return coach(`A <b>ladder</b>, ${sure}. Now <b>click next to the trapped house</b>.`);
     if (want === 'boat') return coach(`A <b>boat</b>, ${sure}. <b>Click anywhere on the water</b> to launch it. It finds the family by itself.`);
-    if (want === 'drain') return coach(`A <b>river</b>, ${sure}, so it becomes a <b>storm drain</b>. <b>Drag from one yellow post to the other.</b>`);
+    if (want === 'drain') return coach(`A <b>river</b>, ${sure}, so it becomes a <b>storm drain</b>. <b>Drag from one yellow post to the other, or click one post and then the other.</b>`);
     t.step = 'place';
-    coach(`The AI is <b>${sure}</b> that's a fence, so it becomes a <b>sandbag wall</b>. Its other guesses are listed too: click one to use it instead. Now <b>drag on the map from one yellow post to the other</b>.`, 'guesses');
+    coach(`The AI is <b>${sure}</b> that's a fence, so it becomes a <b>sandbag wall</b>. Its other guesses are listed too: click one to use it instead. Now <b>drag from one yellow post to the other, or click one post and then the other</b>.`, 'guesses');
   } else if (what === 'placed' && t.step === 'place') {
     t.step = 'watch';
     posts.visible = false;
@@ -1036,7 +1091,8 @@ function play(i) {
   $('scene').style.cursor = ''; // the title's grab/pointer cursor stays on the title
   $('scene').tabIndex = 0;
   $('scene').setAttribute('aria-label', '3D map of the ward. Click or drag here to place what you drew, or use the arrow keys and Enter.');
-  kbAt = kbFrom = null;
+  kbAt = kbFrom = lineFrom = null;
+  hideLine();
   $('title').hidden = $('result').hidden = true;
   $('paper').hidden = $('doodles').hidden = true; // the wards paint their own stormy sky
   $('hud').hidden = false;
@@ -1748,45 +1804,59 @@ for (const ev of ['pointerdown', 'keydown', 'pointermove']) addEventListener(ev,
 
 let last = performance.now();
 
-// Graphics quality. High: sharp (up to 1.5x pixels), ink outlines, line boil. Medium: 1x pixels. Low: no outlines either.
-// Auto starts at High and steps down when a 2-second average runs under 45 fps; it never steps back up (no flicker).
+// Graphics quality. The ink outlines are the game's look, so they stay on at every level.
+// High: sharp (up to 1.5x pixels) and line boil. Medium: 1x pixels. Low: 1x pixels and half the rain.
+// Auto starts at High. It steps down after three slow 2-second windows in a row (most frames under 45 fps) and back
+// up after 10 s of fast frames (55 fps or more), at most twice a minute. Nothing is measured while the page loads or
+// for 3 s after a hand-off, a ward loading, a card or a page turn: those frames are always slow.
 const LOOKS = ['high', 'medium', 'low'];
 let quality = LOOKS.includes(store.get('dm-quality')) ? store.get('dm-quality') : 'auto', look = quality === 'auto' ? 'high' : quality;
-let frameSum = 0, frameN = 0, slowN = 0;
+const watch = { sum: 0, n: 0, slow: 0, notFast: 0, slowRun: 0, fastRun: 0, settle: 3, mode: '', changes: [], lastUp: -1e9, noUp: false };
 function applyLook(next) {
   look = next;
   world.renderer.setPixelRatio(look === 'high' ? Math.min(devicePixelRatio, 1.5) : 1);
-  setInk(look !== 'low');
+  world.rain.geometry.setDrawRange(0, look === 'low' ? 5000 : Infinity); // two vertices a drop: half of them
   world.resize();
   renderQuality();
 }
 function watchFrames(dt) {
-  if (quality !== 'auto' || look === 'low' || document.hidden || !['play', 'title', 'survive'].includes(mode)) return;
-  frameSum += dt;
-  frameN++;
-  if (dt > 1 / 45) slowN++;
-  if (frameSum < 2) return;
-  // most frames slow, not the mean: a few shader-compile hitches when a ward loads must not count as a slow GPU
-  if (slowN > frameN / 2) applyLook(LOOKS[LOOKS.indexOf(look) + 1]);
-  frameSum = frameN = slowN = 0;
+  if (quality !== 'auto') return;
+  const busy = document.hidden || turning || paused || g?.paused || countdown > 0 || !closed($('enter')) || !!$('boot') || mode !== watch.mode || !['play', 'title', 'survive'].includes(mode);
+  watch.mode = mode;
+  if (busy) return void Object.assign(watch, { sum: 0, n: 0, slow: 0, notFast: 0, settle: 3 });
+  if (watch.settle > 0) return void (watch.settle -= dt);
+  watch.sum += dt;
+  watch.n++;
+  if (dt > 1 / 45) watch.slow++;
+  if (dt > 1 / 55) watch.notFast++;
+  if (watch.sum < 2) return;
+  // most frames, not the mean: a stray hitch must not count as a slow GPU
+  const next = nextLook(watch, LOOKS.indexOf(look), performance.now());
+  Object.assign(watch, { sum: 0, n: 0, slow: 0, notFast: 0 });
+  if (next !== LOOKS.indexOf(look)) applyLook(LOOKS[next]);
 }
 function renderQuality() {
-  const seg = $('quality-seg'), hadFocus = seg.contains(document.activeElement);
   const names = { auto: `Auto (${look[0].toUpperCase() + look.slice(1)})`, high: 'High', medium: 'Medium', low: 'Low' };
-  seg.replaceChildren(...['auto', ...LOOKS].map((q) => {
-    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: q === 'auto' && quality === 'auto' ? names.auto : names[q].split(' ')[0] });
-    b.setAttribute('role', 'radio');
-    b.setAttribute('aria-checked', String(q === quality));
-    b.onclick = () => {
-      quality = q;
-      store.set('dm-quality', q);
-      frameSum = frameN = slowN = 0;
-      applyLook(q === 'auto' ? 'high' : q);
-    };
-    return b;
-  }));
-  if (hadFocus) seg.querySelector('[aria-checked="true"]').focus(); // rebuilding the buttons must not drop keyboard focus
+  for (const seg of document.querySelectorAll('.quality-seg')) {
+    const hadFocus = seg.contains(document.activeElement);
+    seg.replaceChildren(...['auto', ...LOOKS].map((q) => {
+      const b = Object.assign(document.createElement('button'), { type: 'button', textContent: q === 'auto' && quality === 'auto' ? names.auto : names[q] });
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(q === quality));
+      b.onclick = () => setQuality(q);
+      return b;
+    }));
+    if (hadFocus) seg.querySelector('[aria-checked="true"]').focus(); // rebuilding the buttons must not drop keyboard focus
+  }
+  $('quality-title').textContent = `Graphics: ${quality === 'auto' ? names.auto : names[quality]}`;
 }
+function setQuality(q) {
+  quality = q;
+  store.set('dm-quality', q);
+  Object.assign(watch, { sum: 0, n: 0, slow: 0, notFast: 0, slowRun: 0, fastRun: 0, changes: [], noUp: false });
+  applyLook(q === 'auto' ? 'high' : q);
+}
+$('quality-title').onclick = () => setQuality(['auto', ...LOOKS][(['auto', ...LOOKS].indexOf(quality) + 1) % 4]); // one small button on the title: each click picks the next
 applyLook(look);
 const TAG_CLASS = { home: '', stranded: 'trapped', rising: 'trapped', safe: 'safe', roof: 'safe' };
 const place3 = (el, x, y, z) => {
@@ -1901,4 +1971,4 @@ function handOver() {
 }
 
 // dev-only handle for playtests and trailer capture (stripped from production builds)
-if (import.meta.env.DEV) window.__dm = { world, pad, diorama, bolt: (...a) => bolt(...a), get g() { return g; }, get tutorial() { return tutorial; }, build: (...a) => build(g, ...a), play, update: (dt) => update(g, dt), step: (...a) => tutorialStep(...a), pick: (label, p = 0.9) => select([{ label, p }], 0), get choice() { return choice; } };
+if (import.meta.env.DEV) window.__dm = { world, pad, diorama, pickAt: (x, y) => pick(world, x, y), get look() { return look; }, get quality() { return quality; }, bolt: (...a) => bolt(...a), get g() { return g; }, get tutorial() { return tutorial; }, build: (...a) => build(g, ...a), play, update: (dt) => update(g, dt), step: (...a) => tutorialStep(...a), pick: (label, p = 0.9) => select([{ label, p }], 0), get choice() { return choice; } };

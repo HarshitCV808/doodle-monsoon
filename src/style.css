@@ -604,3 +604,13 @@ html.style-old #grain { display: none; }
 @media (pointer: coarse) {
   #cloud-tags button { min-height: 44px; box-sizing: border-box; display: inline-flex; align-items: center; padding-inline: 12px; }
 }
+
+/* the graphics setting on the pause card: the HUD's segmented control, in ink on paper */
+.pause-label { margin: 12px 0 4px; font-size: 0.85rem; font-weight: 700; color: var(--ink-text); }
+.pause-card .seg { border-color: rgba(31, 63, 174, 0.45); margin-bottom: 6px; }
+.pause-card .seg button { color: var(--ink); opacity: 1; min-height: 40px; cursor: pointer; }
+.pause-card .seg button + button { border-left-color: rgba(31, 63, 174, 0.45); }
+.pause-card .seg button[aria-checked='true'] { background: var(--ink); color: #fff; }
+
+/* the wall/drain preview: its length and ink cost by the end of the line */
+.line-len { position: absolute; left: 0; top: 0; padding: 3px 9px; border-radius: 8px; background: #1f2a44; color: #fff; font-size: 0.88rem; font-weight: 700; white-space: nowrap; pointer-events: none; }

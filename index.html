@@ -204,7 +204,7 @@
         </dl>
         <svg id="spark" viewBox="0 0 160 28" preserveAspectRatio="none" aria-hidden="true"></svg>
         <p class="perf-label" id="quality-label">Graphics</p>
-        <div class="seg" id="quality-seg" role="radiogroup" aria-labelledby="quality-label"></div>
+        <div class="seg quality-seg" role="radiogroup" aria-labelledby="quality-label"></div>
         <p class="perf-note" id="perf-note">Your drawings never leave this computer.</p>
         <button id="bench" class="ghost small" type="button">Compare backends</button>
         <div id="bench-out"></div>
@@ -236,6 +236,7 @@
             <button id="ai-test" class="ghost small mute" type="button" aria-expanded="false" aria-controls="title-ai">Test the AI</button>
             <button id="badges-btn" class="ghost small mute" type="button" aria-expanded="false" aria-controls="title-badges">Badges</button>
             <button id="mute-title" class="ghost small mute" type="button" aria-pressed="false">Sound on</button>
+            <button id="quality-title" class="ghost small mute" type="button" title="Graphics quality: click to change">Graphics: Auto</button>
           </div>
           <section id="title-ai" class="ai-proof" aria-live="polite" hidden></section>
           <section id="title-badges" class="badge-shelf" aria-label="Your badges" hidden></section>
@@ -313,10 +314,12 @@
     <div id="pause" class="screen" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
       <div class="pause-card">
         <h1 id="pause-title">Paused</h1>
-        <p class="draw-only">Draw on the notebook. Pick the AI's guess. Click the map to build it, or use the arrow keys and Enter.</p>
+        <p class="draw-only">Draw on the notebook. Pick the AI's guess. Click the map to build it. For a wall, drain or bridge, drag on the map, or click the start and then the end. The arrow keys and Enter work too.</p>
         <p class="keys draw-only">Ctrl+Z undoes a stroke. Delete clears the page. M turns sound on or off. Esc resumes.</p>
         <p class="sv-only">Reach the roof or the rescue boat, and bring your neighbours. Stay out of fast and deep water.</p>
         <p class="keys sv-only">WASD or the arrow keys walk, Shift runs, Space climbs, E helps a neighbour. M turns sound on or off. Esc resumes. On a touch screen: the joystick walks, Climb and Help do the rest, and dragging on the right turns the view.</p>
+        <p class="pause-label" id="pause-quality">Graphics</p>
+        <div class="seg quality-seg" role="radiogroup" aria-labelledby="pause-quality"></div>
         <div class="result-actions">
           <button id="resume" class="primary" type="button">Resume</button>
           <button id="restart" class="ghost" type="button">Restart this ward</button>

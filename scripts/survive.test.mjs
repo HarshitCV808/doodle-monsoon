@@ -95,3 +95,26 @@ console.log('survive ok');
     for (const b of s) if (a !== b) assert.ok(Math.abs(a.x - b.x) >= (a.w + b.w) / 2 || Math.abs(a.y - b.y) >= Math.min(a.h, b.h), 'labels apart');
   }
 }
+
+// auto graphics: three slow windows step down, five fast ones step back up, at most two changes a minute
+{
+  const { nextLook } = await import('../src/quality.js');
+  const w = { slowRun: 0, fastRun: 0, changes: [], lastUp: -1e9, noUp: false }, slow = { n: 60, slow: 50, notFast: 60 }, fast = { n: 120, slow: 0, notFast: 2 };
+  let k = 0, now = 0;
+  const win = (kind) => (k = nextLook(Object.assign(w, kind), k, (now += 2000)));
+  win(slow); win(slow);
+  assert.equal(k, 0, 'two slow windows are not enough');
+  win(fast); win(slow); win(slow);
+  assert.equal(k, 0, 'a fast window in between resets the count');
+  win(slow);
+  assert.equal(k, 1, 'three slow windows in a row step down');
+  for (let i = 0; i < 4; i++) win(fast);
+  assert.equal(k, 1, '8 s of fast frames is not enough');
+  win(fast);
+  assert.equal(k, 0, '10 s of fast frames step back up');
+  for (let i = 0; i < 6; i++) win(slow);
+  assert.equal(k, 0, 'no third change inside a minute');
+  now += 60000;
+  for (let i = 0; i < 3; i++) win(slow);
+  assert.equal(k, 1, 'steps down again once the minute has passed');
+}
