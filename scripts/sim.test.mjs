@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createSim, step, totalWater, addBlock, idx, N, depthAt } from '../src/sim.js';
 import { LEVELS, PRACTICE } from '../src/levels.js';
 import { runBaseline, freshLevel, stormStep, unclog, addSink, TICK } from '../src/storm.js';
-import { lineCells, wardStars, familyTick } from '../src/game.js';
+import { lineCells, wardStars, familyTick, snapshot, changes, undoLast } from '../src/game.js';
 import { createDirector, directorStep } from '../src/director.js';
 
 // 1. Flow conserves water (no rain, no sinks).
@@ -136,6 +136,34 @@ for (const lv of LEVELS) {
   assert.equal(ev, 'caught', 'no boat in time');
   const ward1 = { state: 'roof', house: {} };
   assert.equal(familyTick(ward1, 5, {}), null, 'no roofRisk: a roof is safe for good');
+}
+
+// Undo: a wall plus a drain's sink go back exactly, the ink comes back, and a build that moved people stays.
+{
+  const sim = createSim({ height: () => 0 });
+  const fam = { state: 'stranded' };
+  const g = { sim: Object.assign(sim, { time: 0 }), ink: 10, over: false, route: [], covered: new Set(), combos: [], pumps: [], boats: [], groups: [fam], world: { layer: { remove() {} } }, built: [] };
+  const before = snapshot(g);
+  const ground = sim.ground.slice(), sinkCap = sim.sinkCap.slice();
+  addBlock(sim, [idx(5, 5), idx(6, 5)], 0.6);
+  addSink(sim, 20, 20, 2, 0.1, 0.5);
+  g.built.push({ key: 'wall', at: 0, mesh: { userData: {} }, undo: changes(g, before) });
+  sim.sinkCap[idx(20, 20)] -= 0.2; // the sink soaked some up before the undo: that stays used
+  assert.deepEqual(undoLast(g), { ok: true, key: 'wall' });
+  assert.equal(sim.block[idx(5, 5)], 0);
+  assert.equal(sim.sink[idx(20, 20)], 0);
+  assert.equal(sim.sinkCap[idx(20, 20)], 0); // never negative
+  assert.deepEqual([...sim.ground], [...ground]);
+  assert.ok(g.ink > 10 && g.built.length === 0);
+  const b2 = snapshot(g);
+  fam.state = 'roof'; // a ladder rescued them
+  g.built.push({ key: 'ladder', at: 0, mesh: { userData: {} }, undo: changes(g, b2) });
+  assert.equal(undoLast(g).ok, false);
+  assert.equal(g.built.length, 1);
+  fam.state = 'stranded';
+  g.built[0].undo.moved = false;
+  sim.time = 11; // past the undo window
+  assert.match(undoLast(g).why, /Too late/);
 }
 
 console.log('sim ok');

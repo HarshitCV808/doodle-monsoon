@@ -228,6 +228,7 @@ export function lineCells(a, b, max = LINE_MAX) {
 export function build(g, key, a, b, strength, strokes) {
   const { sim, world } = g;
   g.ink -= inkCost(key);
+  const before = snapshot(g); // for undo
   const y = (x, z) => groundAt(sim, x, z);
   let mesh, note;
   const extra = {}; // per-tool details that combos need later
@@ -332,10 +333,63 @@ export function build(g, key, a, b, strength, strokes) {
     g.combos.push(c.name);
     note += `. <b>Combo! ${c.name}:</b> ${c.text}`;
   }
+  self.undo = changes(g, before);
   g.built.push(self);
   world.objects.push({ update: (dt, t) => mesh.userData.update?.(mesh, t, dt) });
   if (strength < 1) wobble(world, mesh);
   return { mesh, note };
+}
+
+// ---- undo the last build ----
+// What a build changed: the cells of the flood map it touched (ground, walls, drains and soak-up), the route cells a
+// footbridge covers, the families it moved and the combos it made. Undo puts the map back and refunds the ink; it is
+// refused once a build has moved people (a ladder, a bridge or a boat that picked someone up): they stay safe.
+const MAPS = ['ground', 'block', 'sink', 'sinkCap', 'rainMul'];
+export const UNDO_WINDOW = 10; // seconds: undo is for a misplaced build, not for getting a used one's ink back
+export function snapshot(g) {
+  return { clog: g.sim.clog, maps: MAPS.map((k) => g.sim[k].slice()), fams: g.groups.map((f) => f.state), covered: new Set(g.covered), combos: g.combos.length, lefts: g.pumps.map((p) => p.left) };
+}
+export function changes(g, b) {
+  const cells = [];
+  for (let i = 0; i < N * N; i++) {
+    if (!MAPS.some((k, m) => g.sim[k][i] !== b.maps[m][i])) continue;
+    const after = MAPS.map((k) => g.sim[k][i]), was = MAPS.map((k, m) => b.maps[m][i]);
+    cells.push({ i, was, capAdded: after[3] - was[3] });
+  }
+  const bonus = g.pumps.map((p, k) => [p, p.left - (b.lefts[k] ?? p.left)]).filter(([, d]) => d > 0); // pump-and-store adds 15 s to a pump
+  return { cells, clog: b.clog, covered: b.covered, combos: b.combos, bonus, moved: g.groups.some((f, k) => f.state !== b.fams[k]) };
+}
+export function undoLast(g) {
+  const o = g.built.at(-1);
+  if (!o || g.over) return { ok: false, why: 'Nothing to undo yet.' };
+  const u = o.undo;
+  if (g.sim.time - o.at > UNDO_WINDOW) return { ok: false, why: `Too late to take it back: undo works for ${UNDO_WINDOW} seconds after you build.` };
+  if (o.broken) return { ok: false, why: 'The storm already knocked it down.' };
+  if (g.sim.clog !== u.clog) return { ok: false, why: 'Foam has blocked the drains since, so it stays.' };
+  if (u.moved || (o.key === 'boat' && g.boats.find((b) => b.mesh === o.mesh)?.state !== 'search'))
+    return { ok: false, why: 'People already moved because of it, so it stays.' };
+  const { sim } = g;
+  for (const c of u.cells) {
+    const [ground, block, sink, cap, rain] = c.was;
+    sim.ground[c.i] = ground;
+    sim.block[c.i] = block;
+    sim.sink[c.i] = sink;
+    // capacity used up since the build stays used: take back only what the build added (all of it if unlimited)
+    sim.sinkCap[c.i] = Number.isFinite(c.capAdded) ? Math.max(0, sim.sinkCap[c.i] - c.capAdded) : cap;
+    sim.rainMul[c.i] = rain;
+  }
+  g.covered = u.covered;
+  if (g.route.length) g.flooded = floodedRoad(g);
+  g.combos.length = u.combos;
+  for (const [p, d] of u.bonus) p.left -= d;
+  if (o.pump) g.pumps.splice(g.pumps.indexOf(o.pump), 1);
+  if (o.key === 'boat') g.boats.splice(g.boats.findIndex((b) => b.mesh === o.mesh), 1);
+  g.built.pop();
+  o.mesh.userData.update = null; // a removed boat must not sail on
+  g.world.layer.remove(o.mesh);
+  if (o.key === 'drain' && u.cells.length) syncTerrain(g.world, sim);
+  g.ink = Math.min(INK.max, g.ink + inkCost(o.key));
+  return { ok: true, key: o.key };
 }
 
 function surfaceY(g, x, z) {

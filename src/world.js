@@ -38,6 +38,22 @@ export function createWorld(canvas) {
   scene.add(world.rain);
 
   const seen = new THREE.Vector2();
+  // the player's own view of a ward: turn (yaw, radians), zoom (1 = the whole ward) and a pan that zooming at the
+  // pointer adds. world.aim() places the camera from these and the screen fit; resetView() goes back to the default.
+  const UP = new THREE.Vector3(0, 1, 0), aimAt = new THREE.Vector3(), off = new THREE.Vector3();
+  world.fit = 1;
+  world.resetView = () => (world.view = { yaw: 0, yawTo: 0, zoom: 1, x: 0, z: 0 });
+  world.resetView();
+  world.aim = () => {
+    if (world.follow) return;
+    const v = world.view, lim = 30 * (1 - 1 / v.zoom); // the more you zoom, the further you may pan; none at 1x
+    v.x = Math.max(-lim, Math.min(lim, v.x));
+    v.z = Math.max(-lim, Math.min(lim, v.z));
+    aimAt.set(target.x + v.x, target.y, target.z + v.z);
+    off.copy(back).applyAxisAngle(UP, v.yaw).multiplyScalar(world.fit / v.zoom);
+    camera.position.copy(aimAt).add(off);
+    camera.lookAt(aimAt);
+  };
   world.resize = () => {
     const w = canvas.clientWidth, h = canvas.clientHeight, upright = w / h <= 0.9; // same test as the CSS sheet layout (max-aspect-ratio: 9/10)
     if (renderer.getSize(seen).x !== w || seen.y !== h) renderer.setSize(w, h, false); // a same-size setSize would clear the drawn frame
@@ -52,8 +68,8 @@ export function createWorld(canvas) {
     const pad = document.getElementById('notebook'), playing = pad && !document.getElementById('hud').hidden;
     const free = upright && playing ? h - pad.offsetHeight : h; // the notebook sheet covers the bottom of an upright phone
     const k = Math.min(3.4, Math.max(1, (upright ? 1.45 : 1.65) / (w / free))); // upright: the ward fills the phone's width
-    camera.position.copy(back).multiplyScalar(k).add(target);
-    camera.lookAt(target);
+    world.fit = k;
+    world.aim();
     scene.fog.near = 70 * k;
     scene.fog.far = 150 * k;
     // move the ward out from under the notebook: left of it on a laptop, above the sheet on an upright phone

@@ -2,7 +2,7 @@ import { createWorld, render, syncWater, pick, toScreen, groundAt, THREE } from 
 import { LEVELS, PRACTICE, ENDLESS, SURVIVE, wonWard } from './levels.js';
 import { startSurvive, updateSurvive, aimCamera, attachInput, stopSurvive, lagging, SLIP, STAR_LINES, safeTarget, bearing } from './survive.js';
 import { idx } from './sim.js';
-import { startLevel, update, build, inkCost, lineCells, jobStatus, liveGoals, clearFoam, COMBOS, INK } from './game.js';
+import { startLevel, update, build, undoLast, UNDO_WINDOW, inkCost, lineCells, jobStatus, liveGoals, clearFoam, COMBOS, INK } from './game.js';
 import { createPad } from './pad.js';
 import { rasterize } from './raster.js';
 import { ai, initAI, classify, benchmark, ensureGPU, LOCAL } from './ai.js';
@@ -379,6 +379,15 @@ $('demo').onclick = runDemo;
 
 const pad = createPad($('pad'), { onStrokesChanged: recognise });
 $('clear').onclick = () => pad.clear();
+// undo the last build: the map goes back and the ink comes back (not in the practice or the demo, whose steps expect each build)
+function undoBuild() {
+  if (mode !== 'play' || tutorial || demo) return;
+  const r = undoLast(g);
+  if (!r.ok) return hud.toast(r.why);
+  sfx.build();
+  hud.toast(`<b>${r.key === 'decoy' ? 'Your doodle' : DRAWABLES[r.key].name}</b> taken back. Its ink is back too.`);
+}
+$('undo-build').onclick = undoBuild;
 // sound: starts on the first click or key press (browser rule), muted state remembered
 for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, unlock, { capture: true });
 onMuteChange((m) => {
@@ -399,8 +408,15 @@ addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && mode === 'play' && !paused && cancelLine()) return; // Esc first drops a half-placed line
   if (e.key === 'Escape' && (mode === 'play' || mode === 'survive' || paused)) return paused ? resume() : pause();
   if (mode !== 'play' || paused) return;
+  if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest?.('input, textarea')) {
+    if (e.key === 'q' || e.key === 'Q') turnBy(Math.PI / 4);
+    if (e.key === 'e' || e.key === 'E') turnBy(-Math.PI / 4);
+    if (e.key === '+' || e.key === '=') zoomAt(world.view.zoom * 1.25);
+    if (e.key === '-' || e.key === '_') zoomAt(world.view.zoom / 1.25);
+    if (e.key === '0') resetView();
+  }
   if (e.key === 'Delete' || e.key === 'Backspace') pad.clear();
-  if ((e.ctrlKey || e.metaKey) && e.key === 'z') pad.undo();
+  if ((e.ctrlKey || e.metaKey) && e.key === 'z') pad.empty ? undoBuild() : pad.undo();
 });
 
 // ---- pause menu -----------------------------------------------------------------------------
@@ -599,6 +615,18 @@ function cancelLine() {
 const scene = $('scene');
 const onMap = (e) => document.elementFromPoint(e.clientX, e.clientY) === scene; // not over the notebook or a card
 scene.addEventListener('pointermove', (e) => {
+  if (turn) {
+    const dx = e.clientX - turn.x;
+    turn.moved ||= Math.abs(dx) > 4;
+    world.view.yaw = world.view.yawTo = turn.yaw + dx * 0.008;
+    return world.aim();
+  }
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && touches.size === 2) {
+    const [a, b] = [...touches.values()], d = Math.hypot(b.x - a.x, b.y - a.y);
+    world.view.yaw = world.view.yawTo = pinch.yaw - (Math.atan2(b.y - a.y, b.x - a.x) - pinch.a);
+    return zoomAt(pinch.zoom * (d / pinch.d), (a.x + b.x) / 2, (a.y + b.y) / 2);
+  }
   if (mode === 'play' && !dragFrom && e.pointerType === 'mouse') hoverDoodle(e);
   if (mode !== 'play' || !choice) return (ghost.visible = false);
   const p = onMap(e) ? pick(world, e.clientX, e.clientY) : null;
@@ -608,9 +636,48 @@ scene.addEventListener('pointermove', (e) => {
   const from = dragFrom && !secondClick ? dragFrom : lineFrom;
   if (from && p && isLineTool()) drawGhostLine(from, p);
 });
+// ---- turning and zooming the ward: right-drag or two fingers turn, the wheel or a pinch zooms (at the pointer),
+// Q / E turn by 45 degrees, + / - zoom, 0 resets; the three view buttons do the same for touch and keyboard ----------
+const touches = new Map();
+let turn = null, pinch = null;
+function zoomAt(z, x, y) {
+  const v = world.view, z0 = v.zoom, z1 = Math.min(2.6, Math.max(1, z));
+  const p = x != null && pick(world, x, y); // keep the point under the pointer where it is
+  if (p) {
+    const k = 1 - z0 / z1, t = world.target;
+    v.x += (p.x - (t.x + v.x)) * k;
+    v.z += (p.z - (t.z + v.z)) * k;
+  }
+  v.zoom = z1;
+  world.aim();
+}
+const turnBy = (a) => (world.view.yawTo += a);
+const resetView = () => { world.resetView(); world.aim(); };
+$('view-left').onclick = () => turnBy(Math.PI / 4);
+$('view-right').onclick = () => turnBy(-Math.PI / 4);
+$('view-reset').onclick = resetView;
+scene.addEventListener('wheel', (e) => {
+  if (mode !== 'play') return;
+  e.preventDefault();
+  zoomAt(world.view.zoom * Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
+}, { passive: false });
 scene.addEventListener('pointerdown', (e) => {
   if (mode !== 'play') return;
-  if (e.button === 2) return cancelLine();
+  if (e.pointerType === 'touch') {
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size === 2) {
+      // a second finger: this is a pinch or a twist, not a build
+      dragFrom = null;
+      ghost.visible = false;
+      const [a, b] = [...touches.values()];
+      pinch = { d: Math.hypot(b.x - a.x, b.y - a.y), a: Math.atan2(b.y - a.y, b.x - a.x), zoom: world.view.zoom, yaw: world.view.yaw };
+      return;
+    }
+  }
+  if (e.button === 2) {
+    scene.setPointerCapture(e.pointerId);
+    return (turn = { x: e.clientX, yaw: world.view.yaw, moved: false });
+  }
   if (e.button > 0) return;
   const p = pick(world, e.clientX, e.clientY);
   if (!p || (g.sim.clog && clearFoam(g, p))) return; // clicking the foam clears the drain, whatever tool is picked
@@ -621,7 +688,17 @@ scene.addEventListener('pointerdown', (e) => {
   dragFrom = lastPick = p;
 });
 scene.addEventListener('contextmenu', (e) => mode === 'play' && e.preventDefault()); // right-click cancels a line instead
+const endTouch = (e) => {
+  touches.delete(e.pointerId);
+  if (touches.size < 2) pinch = null;
+};
 scene.addEventListener('pointerup', (e) => {
+  endTouch(e);
+  if (turn && e.button === 2) {
+    if (!turn.moved) cancelLine(); // a right-click without a drag still cancels a half-placed line
+    turn = null;
+    return;
+  }
   if (!dragFrom) return;
   const down = dragFrom;
   dragFrom = null;
@@ -641,7 +718,7 @@ scene.addEventListener('pointerup', (e) => {
   place(a, b, e);
 });
 
-scene.addEventListener('pointercancel', () => (dragFrom = null, lineFrom || hideLine())); // a touch taken over by the browser drops the drag
+scene.addEventListener('pointercancel', (e) => (endTouch(e), (turn = null), (dragFrom = null), lineFrom || hideLine())); // a touch taken over by the browser drops the drag
 
 // keyboard placement: arrows move the ring (starting at the hospital), Enter places; lines take two Enters
 let kbAt = null, kbFrom = null;
@@ -1068,7 +1145,12 @@ const events = {
   },
   over: (r) => {
     const ward = g; // only if the player is still on this ward (not restarted or back at the title)
-    setTimeout(() => g === ward && mode === 'play' && turnPage(r.why === 'hospital' ? 'The hospital flooded' : 'The rain stops', () => showResult(r)), 600);
+    setTimeout(() => {
+      if (g !== ward || mode !== 'play') return;
+      const go = () => turnPage(r.why === 'hospital' ? 'The hospital flooded' : 'The rain stops', () => showResult(r));
+      const tip = r.level.id === LEVELS[0].id && !demo && wentWrong(r); // Ward 1: one line on the main mistake first
+      tip ? showTip(tip, r, go) : go();
+    }, 600);
   },
 };
 
@@ -1104,6 +1186,7 @@ function begin(i) {
   }
   hud.clearTags();
   const lv = levelAt(i);
+  world.resetView(); // every ward starts on the whole-ward view
   g = startLevel(world, lv, events);
   $('ward-name').textContent = lv.name;
   goalText = '';
@@ -1280,6 +1363,29 @@ function tickCountdown(dt) {
     setTimeout(() => !countdown && $('countdown').textContent === 'Go!' && showCount(''), 700);
     g.paused = false;
   } else if (Math.ceil(countdown) !== shown) showCount(String(Math.ceil(countdown))), sfx.tick();
+}
+
+// the one thing that cost the most in a ward, in a line (null for a three-star ward)
+function wentWrong(r) {
+  const lost = r.groups.find((f) => f.state === 'caught'), waiting = r.groups.find((f) => f.state === 'waiting');
+  const name = (f) => f.house.family;
+  if (r.why === 'hospital') return 'Water got into the hospital. Next time, put a wall or a drain on the uphill side of it before the rain gets heavy.';
+  if (lost) return `${name(lost)} waited too long. When a tag turns pink, draw a ladder and click right by their house straight away.`;
+  if (!r.stars[0]) return 'Fewer than half the people stayed safe. Send a ladder as soon as a family\'s tag turns pink.';
+  if (r.powerCut) return 'The substation flooded. Draw a river from its yard to the canal before the cloudburst at 0:28.';
+  if (waiting) return `${name(waiting)} were still waiting for help when the rain stopped. Send a ladder the moment a tag turns pink.`;
+  return null;
+}
+function showTip(text, r, go) {
+  hud.hideMessages();
+  $('tip-text').textContent = text;
+  $('tip-replay').hidden = !(g.rec?.length > 2);
+  $('tip').hidden = false;
+  const close = () => ($('tip').hidden = true);
+  $('tip-go').onclick = () => (close(), go());
+  $('tip-replay').onclick = () => (close(), showResult(r), startReplay());
+  $('tip').onkeydown = (e) => e.key === 'Escape' && (e.stopPropagation(), close(), go());
+  $('tip-go').focus({ preventScroll: true });
 }
 
 function showResult(r) {
@@ -1711,6 +1817,7 @@ function titleFrame(dt) {
 renderTitle();
 
 function toTitle() {
+  $('tip').hidden = true;
   mode = 'title';
   stopTutorial();
   closePause();
@@ -2045,6 +2152,11 @@ function frame(now) {
     return requestAnimationFrame(frame);
   }
   tickCountdown(dt);
+  const v = world.view; // a turn from the buttons or Q / E eases round (a drag sets yaw and yawTo together)
+  if (mode === 'play' && !trailer && v.yaw !== v.yawTo) {
+    v.yaw = reduceMotion || Math.abs(v.yawTo - v.yaw) < 0.003 ? v.yawTo : v.yaw + (v.yawTo - v.yaw) * Math.min(1, dt * 10);
+    world.aim();
+  }
   update(g, dt);
   if (mode === 'play' && !g.over) record();
   if (mode === 'replay') replayFrame(dt);
@@ -2052,6 +2164,8 @@ function frame(now) {
   tickStickers();
   if (mode === 'play') {
     hud.showStatus(g);
+    const canUndo = !tutorial && !demo && g.built.length > 0 && g.sim.time - g.built.at(-1).at <= UNDO_WINDOW;
+    if ($('undo-build').hidden === canUndo) $('undo-build').hidden = !canUndo;
     for (const f of g.groups) {
       // every family carries a tag, so players always know who they are protecting
       const name = f.house.family;
