@@ -539,7 +539,7 @@ function select(top, i) {
   if (want && key !== want) {
     // the tutorial teaches one tool per step; anything else waits for free play after it
     choice = null;
-    $('build-hint').innerHTML = want === 'none' ? '<strong>Watch the water for a moment.</strong> The next step tells you what to draw.' : `<strong>This step needs ${withA(DRAWABLES[want].name.toLowerCase())}.</strong> Every other tool opens after the practice.`;
+    $('build-hint').innerHTML = want === 'none' ? '<strong>Watch the water for a moment.</strong> The next step tells you what to draw.' : `<strong>This step needs ${withA(DRAWABLES[want].name.toLowerCase())}.</strong> Every other tool opens after ${intro ? 'this step' : 'the practice'}.`;
     $('scene').classList.remove('placing');
     return tutorialStep('recognised', { key, label: r.label, p: r.p });
   }
@@ -726,6 +726,7 @@ function place(a, b, e) {
   ghost.visible = false;
   scene.classList.remove('placing');
   tutorialStep('placed', c);
+  if (intro?.key === c.key) intro.next();
 }
 
 // The drawing lifts off the notebook and lands where it was placed, then the 3D object draws itself in (0.4 s):
@@ -873,7 +874,7 @@ function noToolHint() {
 
 // which tool the current tutorial step allows ('none' while you watch); null outside the tutorial and in free play
 const STEP_TOOL = { draw: 'wall', place: 'wall', drain: 'drain', ladder: 'ladder', boat: 'boat' };
-const tutorialWants = () => (tutorial && tutorial.step !== 'free' ? STEP_TOOL[tutorial.step] || 'none' : null);
+const tutorialWants = () => intro?.key || (tutorial && tutorial.step !== 'free' ? STEP_TOOL[tutorial.step] || 'none' : null);
 
 function tutorialStep(what, c) {
   const t = tutorial;
@@ -976,7 +977,7 @@ function burst(b) {
 
 function stopTutorial() {
   clearTimeout(tutorial?.timer); // also stops free play's interval (timeouts and intervals share ids)
-  tutorial = null;
+  tutorial = intro = null;
   $('coach').hidden = true;
   $('coach').style.cssText = ''; // a ward-start card may have moved it
   clearSpot();
@@ -1153,8 +1154,9 @@ function startCards(lv, remembers) {
     lv.blurb && `${lv.blurb}${!first && lv.newTools?.length ? ` <b>New here: ${toolNames(lv.newTools).join(' and ')}.</b>` : ''}`,
   ].filter(Boolean);
   g.paused = true;
+  const guided = first ? (lv.newTools || []).filter((k) => GUIDED.includes(k)) : [];
   const show = (k) => {
-    if (k === cards.length) return ($('coach').hidden = true), clearSpot(), fitCoach(true), startCountdown();
+    if (k === cards.length) return ($('coach').hidden = true), clearSpot(), fitCoach(true), introTool(guided, startCountdown);
     coach(cards[k], null, { label: k === cards.length - 1 ? 'Start the storm' : 'Next', run: () => show(k + 1) });
     requestAnimationFrame(() => fitCoach()); // after the tags have been placed for this frame
   };
@@ -1179,6 +1181,25 @@ function fitCoach(reset) {
   };
   const best = spots.map((css) => [cost(css), css]).sort((a, b) => a[0] - b[0])[0][1];
   el.style.cssText = best;
+}
+
+// A ward that brings in tools nobody has tried yet (Ward 3's pump and rain garden) teaches each in a short guided
+// step, as the practice does: the storm waits while you draw it and place it once. Skippable.
+const GUIDED = ['pump', 'garden'];
+let intro = null; // { key, next }: the tool this step waits for
+function introTool(keys, done) {
+  if (!keys.length) {
+    intro = null;
+    $('coach').hidden = true; // the countdown waits while a card is open
+    clearSpot();
+    setTrace(null, true);
+    return done();
+  }
+  const k = keys[0], d = DRAWABLES[k], next = () => introTool(keys.slice(1), done);
+  intro = { key: k, next };
+  g.ink = INK.max; // a free one, to learn it
+  setTrace(k, true);
+  coach(`<b>New tool: ${d.name.toLowerCase()}.</b> ${d.does} ${d.hint} on the notebook (trace the grey outline), then click the map to place it. The storm waits.`, 'pad', null, { label: 'Skip', run: () => ((intro = null), next()) });
 }
 
 // The first time you play a ward: what its job is, and what any new tool does.
