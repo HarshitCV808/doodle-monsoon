@@ -35,6 +35,9 @@ const WARDS = [
     blurb: 'Houses ring a low park that fills first. The old rajakaluve (storm-water canal) on the east is the way out.',
     duration: 60,
     rain: 0.004,
+    calm: 10, // light rain for the first 10 s: time to draw a first tool
+    oneAtATime: 30, // and one trapped family at a time for the first 30 s,
+    trapGap: 6, // then no two trapped within 6 s of each other
     unlocks: ['wall', 'drain', 'tree', 'ladder'],
     goal: { text: 'Keep the power substation dry', hint: 'Walls trap rain inside. Dig a storm drain whose end sits right beside the yellow substation.', check: (r) => !r.powerCut },
     taunt: 'Your park is a bowl, and your power station sits right at its edge.',

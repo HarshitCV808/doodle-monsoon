@@ -2,7 +2,7 @@ import { createWorld, render, syncWater, pick, toScreen, groundAt, THREE } from 
 import { LEVELS, PRACTICE, ENDLESS, SURVIVE, wonWard } from './levels.js';
 import { startSurvive, updateSurvive, aimCamera, attachInput, stopSurvive, lagging, SLIP, STAR_LINES, safeTarget, bearing } from './survive.js';
 import { idx } from './sim.js';
-import { startLevel, update, build, inkCost, lineCells, jobStatus, clearFoam, COMBOS, INK } from './game.js';
+import { startLevel, update, build, inkCost, lineCells, jobStatus, liveGoals, clearFoam, COMBOS, INK } from './game.js';
 import { createPad } from './pad.js';
 import { rasterize } from './raster.js';
 import { ai, initAI, classify, benchmark, ensureGPU, LOCAL } from './ai.js';
@@ -292,7 +292,8 @@ function endReplay() {
   $('demo-caption').querySelector('small').textContent = DEMO_HINT;
   world.resize();
   $('result').hidden = false;
-  $('replay-btn').focus();
+  $('result').scrollTop = 0; // open on the headline and stars, whatever was scrolled last time
+  $('replay-btn').focus({ preventScroll: true });
 }
 $('replay-btn').onclick = startReplay;
 
@@ -709,6 +710,8 @@ function remember(key, at) {
 }
 function place(a, b, e) {
   const c = choice;
+  const miss = practiceMiss(c.key, a, b);
+  if (miss) return (kbFrom = null), hud.toast(miss, 5000); // nothing is built, so no ink is spent: place it again
   remember(c.key, b ? { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 } : a);
   const { mesh, note } = build(g, c.key, a, b, c.strength, c.strokes);
   note.includes('Combo!') ? sfx.combo() : c.key === 'boat' || c.key === 'drain' ? sfx.splash() : sfx.build();
@@ -913,6 +916,7 @@ function tutorialStep(what, c) {
     later(4000, () => burst(g.level.hollow));
   } else if (what === 'stranded' && t.step === 'watch2') {
     t.step = 'ladder';
+    t.trapped = c.house;
     g.paused = true; // no countdown while you learn
     coach(`<b>${c.house.family} are trapped</b> by water at their door. Draw a <b>ladder</b>, then click next to their house: they'll climb to the roof.`, 'pad');
   } else if (what === 'roof' && t.step === 'ladder') {
@@ -930,6 +934,30 @@ function tutorialStep(what, c) {
       { label: 'Try the other tools', run: freePlay },
     );
   }
+}
+
+// Practice checks each tool goes where it helps before building it: the wall right across the valley, the drain
+// from the pool out over the valley side (not down onto the Lees), the ladder by the trapped house.
+function practiceMiss(key, a, b) {
+  const t = tutorial;
+  if (!t || t.step === 'free') return null;
+  if (key === 'wall' && t.step === 'place') {
+    const cells = lineCells(a, b), { from, to } = g.level.guide, cx = Math.round((from.x + to.x) / 2), cz = (from.z + to.z) / 2;
+    const xs = cells.map((c) => c.x), floor = cells.find((c) => c.x === cx); // where it crosses the valley floor
+    if (Math.min(...xs) <= cx - 4 && Math.max(...xs) >= cx + 4 && floor && Math.abs(floor.z - cz) <= 5) return null;
+    return 'Close. Drag from one yellow post to the other, so the wall crosses the whole valley.';
+  }
+  if (key === 'drain' && t.step === 'drain') {
+    const cells = lineCells(a, b), pool = g.level.drainGuide.from, ends = [cells[0], cells.at(-1)];
+    const d = (c) => Math.hypot(c.x - pool.x, c.z - pool.z), [inPool, out] = d(ends[0]) < d(ends[1]) ? ends : [ends[1], ends[0]];
+    if (d(inPool) <= 6 && Math.abs(out.x - pool.x) >= 7 && out.z < g.level.guide.from.z) return null;
+    return 'Close. Drag from one yellow post to the other: from the water behind your wall out over the side of the valley.';
+  }
+  if (key === 'ladder' && t.step === 'ladder' && t.trapped) {
+    if (Math.hypot(a.x - t.trapped.x, a.z - t.trapped.z) <= 5) return null; // as close as a ladder reaches (game.js)
+    return `Close. Click right next to ${t.trapped.family.replace(/^The /, 'the ')}' house, by their pink tag.`;
+  }
+  return null;
 }
 
 function showPosts(guide) {
@@ -950,6 +978,7 @@ function stopTutorial() {
   clearTimeout(tutorial?.timer); // also stops free play's interval (timeouts and intervals share ids)
   tutorial = null;
   $('coach').hidden = true;
+  $('coach').style.cssText = ''; // a ward-start card may have moved it
   clearSpot();
 }
 
@@ -1006,7 +1035,12 @@ const events = {
   },
   family(f, what) {
     familySound(what);
-    if (what === 'stranded') hud.toast(`<b>${f.house.family} ${isAre(f.house.family)} trapped.</b> ${f.house.note}${f.house.kind === 'bus' ? '' : ` Send ${rescuersIn(g.level)}.`}`, 5000);
+    if (what === 'stranded') {
+      hud.toast(`<b>${f.house.family} ${isAre(f.house.family)} trapped.</b> ${f.house.note}${f.house.kind === 'bus' ? '' : ` Send ${rescuersIn(g.level)}.`}`, 5000);
+      // the Monsoon AI names the one thing to do next, in its own voice
+      const k = f.house.kind === 'bus' ? 'boat' : g.level.tools.find((t) => DRAWABLES[t].rescue);
+      if (k) hud.directorMsg(`<strong>Monsoon AI:</strong> “${f.house.family} ${isAre(f.house.family) === 'are' ? 'need' : 'needs'} ${withA(DRAWABLES[k].name.toLowerCase())}. Draw one before my water reaches the roof.”`, 6000);
+    }
     if (what === 'caught') hud.toast(`<b>${f.house.family} waited too long.</b> Rescue teams will reach them after the storm.`);
     if (what === 'safe') hud.toast(`<b>${f.house.family} ${isAre(f.house.family)} safe.</b>`);
     if (what === 'roof') hud.toast(`<b>${f.house.family} climbed onto their roof.</b>${g.level.roofRisk ? ' If the water keeps rising, send a boat.' : ''}`);
@@ -1071,17 +1105,16 @@ function begin(i) {
   const lv = levelAt(i);
   g = startLevel(world, lv, events);
   $('ward-name').textContent = lv.name;
+  goalText = '';
   $('goal').textContent = lv.goal ? `Ward goal: ${lv.goal.text}` : '';
   $('goal').hidden = !lv.goal;
   pad.clear();
   renderTraceBar(lv.tools);
   buildRoute();
   showFoam(false);
-  if (lv.blurb) hud.toast(`${lv.blurb}${lv.newTools?.length ? ` <b>New here: ${toolNames(lv.newTools).join(' and ')}.</b>` : ''}`, 7000);
   if (g.dir) g.dir.habits = habits();
   const fav = g.dir && favouriteSide(g.dir.habits);
-  const remembers = fav ? ` I remember you: you always build to the ${fav} of the hospital. I'll come from the sides you leave open.` : '';
-  if (lv.taunt) hud.directorMsg(`<strong>Monsoon AI:</strong> “${lv.taunt}${remembers}”`, fav ? 7000 : 5000);
+  return fav ? ` I remember you: you always build to the ${fav} of the hospital. I'll come from the sides you leave open.` : '';
 }
 
 function play(i) {
@@ -1097,31 +1130,63 @@ function play(i) {
   $('paper').hidden = $('doodles').hidden = true; // the wards paint their own stormy sky
   $('hud').hidden = false;
   world.resize();
-  begin(i);
+  const remembers = begin(i);
   pad.fit();
   stopTutorial();
   closePause();
   countdown = 0;
   if (i < 0) startTutorial();
-  else if (demo) g.paused = false; // the demo starts the storm at once: no job card, no countdown
-  else {
-    startCountdown();
-    jobCard(levelAt(i));
-  }
+  else if (demo) {
+    g.paused = false; // the demo starts the storm at once: no cards, no countdown
+    if (levelAt(i).taunt) hud.directorMsg(`<strong>Monsoon AI:</strong> “${levelAt(i).taunt}”`, 5000);
+  } else startCards(levelAt(i), remembers);
 }
 
-// The first time you play a ward: what its job is, and what any new tool does. The countdown waits for it.
-function jobCard(lv) {
-  if (store.get(`dm-seen-${lv.id}`)) return;
+// Ward start: one message at a time, in one card placed clear of the hospital and the family tags: the Monsoon AI's
+// taunt, the job (first visit only), then the ward's story. The storm's countdown starts when the last one is closed.
+function startCards(lv, remembers) {
+  const first = !store.get(`dm-seen-${lv.id}`);
   store.set(`dm-seen-${lv.id}`, '1');
+  const cards = [
+    lv.taunt && `<b>Monsoon AI:</b> “${lv.taunt}${remembers}”`,
+    first && jobHtml(lv),
+    lv.blurb && `${lv.blurb}${!first && lv.newTools?.length ? ` <b>New here: ${toolNames(lv.newTools).join(' and ')}.</b>` : ''}`,
+  ].filter(Boolean);
+  g.paused = true;
+  const show = (k) => {
+    if (k === cards.length) return ($('coach').hidden = true), clearSpot(), fitCoach(true), startCountdown();
+    coach(cards[k], null, { label: k === cards.length - 1 ? 'Start the storm' : 'Next', run: () => show(k + 1) });
+    requestAnimationFrame(() => fitCoach()); // after the tags have been placed for this frame
+  };
+  show(0);
+}
+
+// Put the coach card where it covers the least of the hospital and the family tags (not on phones: there it sits
+// full width under the status bar).
+function fitCoach(reset) {
+  const el = $('coach');
+  el.style.cssText = '';
+  if (reset || innerWidth <= 720 || !g) return;
+  const top = $('hud').querySelector('.status').getBoundingClientRect().bottom + 8;
+  const hs = g.level.hospital, h = toScreen(world, hs.x, groundAt(g.sim, hs.x, hs.z) + 2, hs.z);
+  const avoid = [...$('labels').children].filter((t) => !t.hidden).map((t) => t.getBoundingClientRect())
+    .concat({ left: h.x - 70, right: h.x + 70, top: h.y - 60, bottom: h.y + 60 });
+  const spots = ['', 'left: 16px; right: auto;', `top: ${top}px; bottom: auto;`, `left: 16px; right: auto; top: ${top}px; bottom: auto;`];
+  const cost = (css) => {
+    el.style.cssText = css;
+    const r = el.getBoundingClientRect();
+    return avoid.reduce((s, a) => s + Math.max(0, Math.min(r.right, a.right) - Math.max(r.left, a.left)) * Math.max(0, Math.min(r.bottom, a.bottom) - Math.max(r.top, a.top)), 0);
+  };
+  const best = spots.map((css) => [cost(css), css]).sort((a, b) => a[0] - b[0])[0][1];
+  el.style.cssText = best;
+}
+
+// The first time you play a ward: what its job is, and what any new tool does.
+function jobHtml(lv) {
   const tools = (lv.newTools || []).map((k) => `<li><b>${DRAWABLES[k].name}</b> (${DRAWABLES[k].hint.toLowerCase()}): ${DRAWABLES[k].does}</li>`).join('');
   const combo = COMBOS.find((c) => (lv.newTools || []).some((k) => k === c.a || k === c.b) && lv.tools.includes(c.a) && lv.tools.includes(c.b));
   const name = (k) => DRAWABLES[k].name.toLowerCase();
-  coach(
-    `<b>Your job here:</b> ${lv.goal.text.replace(/^./, (c) => c.toLowerCase())}. ${lv.goal.hint}${tools ? `</p><p><b>New here:</b></p><ul class="coach-tools">${tools}</ul><p>` : ''}${combo ? ` <b>Combo to try:</b> a ${name(combo.a)} next to a ${name(combo.b)}.` : ''}`,
-    null,
-    { label: 'Got it', run: () => ($('coach').hidden = true, clearSpot(), countdown && showCount(String(Math.ceil(countdown)))) },
-  );
+  return `<b>Your job here:</b> ${lv.goal.text.replace(/^./, (c) => c.toLowerCase())}. ${lv.goal.hint}${tools ? `</p><p><b>New here:</b></p><ul class="coach-tools">${tools}</ul><p>` : ''}${combo ? ` <b>Combo to try:</b> a ${name(combo.a)} next to a ${name(combo.b)}.` : ''}`;
 }
 
 // ---- ward jobs on the map: the ambulance road, the clogging foam --------------------------------
@@ -1215,7 +1280,7 @@ function showResult(r) {
   const key = `dm-stars-${r.level.id}`;
   const best = got > (+store.get(key) || 0); // read before it is overwritten
   store.set(key, Math.max(got, +store.get(key) || 0));
-  const starLines = ['The hospital stayed open', 'Nobody was left behind', r.level.goal.text];
+  const starLines = ['The hospital stayed open and half the people were safe', 'Nobody was left behind', r.level.goal.text];
   const starSpans = [0, 1, 2].map((k) => `<span class="star${k < got ? ' got' : ''}" style="--d:${200 + k * 140}ms">${k < got ? '★' : '☆'}</span>`).join('');
   $('result-stars').innerHTML = `<span aria-hidden="true">${starSpans}</span><span class="sr-only">${got} of 3 stars.</span>
     <small>You vs the Monsoon AI: ${r.stars.map((ok, k) => `${ok ? '✓' : '✗'} ${starLines[k]}`).join(' · ')}</small>`;
@@ -1229,6 +1294,8 @@ function showResult(r) {
   $('result-sub').textContent =
     r.why === 'hospital'
       ? 'Patients had to be moved out in the rain. Protect the hospital first: walls and drains upstream of it work best.'
+      : !r.stars[0]
+        ? `Fewer than half the people were safe, so the ward is not won yet. When a family's tag turns pink, send ${rescuersIn(r.level)} right away.`
       : last
         ? `Across all three wards you kept ${totals.safe} of ${totals.total} people safe and avoided about ${hud.rupees(totals.saved)} of damage.`
         : !r.stars[1]
@@ -1247,6 +1314,7 @@ function showResult(r) {
     : '<p>Next time, try drawing a fence in front of the houses, or a river to dig a drain.</p>';
   $('next').textContent = last ? 'Try the endless storm' : `Next ward: ${LEVELS[levelIndex + 1].name}`;
   $('result').hidden = false;
+  $('result').scrollTop = 0; // open on the headline and stars, whatever was scrolled last time
   $('replay-btn').hidden = !(g.rec?.length > 2);
   hud.drawChart(r.series, r.baseline, r.level.duration);
   showAIProof($('result-ai'), lastSketch);
@@ -1255,7 +1323,7 @@ function showResult(r) {
   $('retry').className = retryFirst ? 'primary' : 'ghost';
   $('next').className = retryFirst ? 'ghost' : 'primary';
   $('result-actions').prepend(retryFirst ? $('retry') : $('next'));
-  (retryFirst ? $('retry') : $('next')).focus();
+  (retryFirst ? $('retry') : $('next')).focus({ preventScroll: true });
 }
 $('next').onclick = () => {
   if (levelIndex === SECRET) return turnPage('Doodle Monsoon', toTitle);
@@ -1280,13 +1348,14 @@ function showEndless(r) {
   $('learned').innerHTML = '';
   $('next').textContent = 'Play again from the start';
   $('result').hidden = false;
+  $('result').scrollTop = 0; // open on the headline and stars, whatever was scrolled last time
   $('replay-btn').hidden = !(g.rec?.length > 2);
   hud.drawChart(r.series, [], Math.max(1, secs));
   showAIProof($('result-ai'), lastSketch);
   $('result-actions').prepend($('retry'));
   $('retry').className = 'primary';
   $('next').className = 'ghost';
-  $('retry').focus();
+  $('retry').focus({ preventScroll: true });
 }
 $('retry').onclick = () => go(levelIndex);
 
@@ -1358,11 +1427,14 @@ function renderTitle() {
     };
   });
   titleRec = recommended();
-  diorama.setDone(titlePages.map((p) => p.done)); // finished wards are dry and sunny on the map
+  diorama.setDone(titlePages.map((p) => p.done && (p.i < 0 || p.stars >= 1))); // won wards are dry and sunny on the map; a lost one stays rainy
   diorama.setSecret(secretOpen() && !!store.get('dm-secret-seen')); // a first unlock is revealed by revealSecret()
   // one label per cloud; clicking a label selects that ward and asks to enter it. A locked one shows a padlock and why.
-  // Stickers show progress: the stars a ward earned, a tick on the practice, and 'next' on the one to play now.
-  const sticker = (p, k) => k === titleRec ? '<span class="sticker next" aria-hidden="true">next</span>'
+  // Stickers show progress: 'try again' on a ward played but not won, the stars a ward earned, a tick on the practice,
+  // and 'next' on the one to play now.
+  const lost = (p) => p.done && p.i >= 0 && !p.lv.endless && !p.stars;
+  const sticker = (p, k) => lost(p) ? '<span class="sticker retry" aria-hidden="true">try again</span>'
+    : k === titleRec ? '<span class="sticker next" aria-hidden="true">next</span>'
     : p.done && p.i >= 0 ? `<span class="sticker stars" aria-hidden="true">${starText(p.stars)}</span>`
     : p.done ? '<span class="sticker stars" aria-hidden="true">✓</span>'
     : p.lv.endless && best ? `<span class="sticker stars" aria-hidden="true">${Math.floor(best / 60)}:${String(best % 60).padStart(2, '0')}</span>` : '';
@@ -1373,7 +1445,7 @@ function renderTitle() {
       b.innerHTML = p.locked ? `${LOCK}${p.kicker}<span class="lock-tip">Locked: win Ward ${LEVELS.length}</span>` : (p.label ?? p.kicker) + sticker(p, k);
       if (p.lv.survive) b.classList.add('secret');
       b.classList.toggle('locked', !!p.locked); // !!: undefined would flip the class instead of removing it
-      const progress = k === titleRec ? ', play this next' : p.done && p.i >= 0 ? `, ${p.stars} of 3 stars` : p.done ? ', done' : '';
+      const progress = lost(p) ? ', not won yet: try again' : k === titleRec ? ', play this next' : p.done && p.i >= 0 ? `, ${p.stars} of 3 stars` : p.done ? ', done' : '';
       b.setAttribute('aria-label', p.locked ? `${p.kicker}: locked. Win Ward ${LEVELS.length} with at least 1 star to unlock it.` : `${p.kicker}: ${p.label === '???' ? 'not played yet' : p.name}${progress}`);
       b.onpointerenter = () => (tagHover = k);
       b.onpointerleave = () => tagHover === k && (tagHover = -1);
@@ -1788,6 +1860,7 @@ function showSurvive(r) {
     : '<p><b>No slips.</b> The rule you followed: never walk through moving water, and go up, not through.</p>';
   $('next').textContent = 'Back to the map';
   $('result').hidden = false;
+  $('result').scrollTop = 0; // open on the headline and stars, whatever was scrolled last time
   $('replay-btn').hidden = true;
   // a timeout puts Play again first; a win puts the way back first
   const [first, second] = r.reached ? [$('next'), $('retry')] : [$('retry'), $('next')];
@@ -1795,7 +1868,7 @@ function showSurvive(r) {
   first.className = 'primary';
   second.className = 'ghost';
   if (r.reached) sfx.combo();
-  first.focus();
+  first.focus({ preventScroll: true });
 }
 
 for (const ev of ['pointerdown', 'keydown', 'pointermove']) addEventListener(ev, () => (idle = 0), { passive: true });
@@ -1865,6 +1938,16 @@ const place3 = (el, x, y, z) => {
   el.style.transform = `translate(${Math.min(innerWidth - half, Math.max(half, p.x))}px, ${p.y}px) translate(-50%, -100%)`; // never off the screen edge
 };
 let goalText = '';
+// the three stars as goals during play, each filled while it is being met (the endless storm has its one goal)
+const GOAL_LINES = ['Hospital open, half the people safe', 'Nobody left behind'];
+function showGoals() {
+  const job = jobStatus(g), stars = g.level.endless ? null : liveGoals(g);
+  const lines = stars ? [...GOAL_LINES, `${g.level.goal.text}${job ? ` (${job})` : ''}`].map((t, k) => [t, stars[k]]) : [[`${g.level.goal.text} (${job})`, true]];
+  const html = lines.map(([t, ok]) => `<span class="${ok ? 'ok' : ''}"><i aria-hidden="true">${ok ? '★' : '☆'}</i> ${t}</span>`).join('');
+  if (html === goalText) return;
+  $('goal').innerHTML = goalText = html;
+  $('goal').setAttribute('aria-label', `Goals: ${lines.map(([t, ok]) => `${t}, ${ok ? 'on track' : 'not yet'}`).join('; ')}`);
+}
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
@@ -1925,9 +2008,7 @@ function frame(now) {
       place3(hud.tag('foam', 'Foam! Click to clear', 'trapped'), c.x, groundAt(g.sim, c.x, c.z) + 2.4, Math.min(c.z, 61));
     }
     if (road.length) syncRoute();
-    const job = jobStatus(g);
-    const gt = `Ward goal: ${g.level.goal?.text || ''}${job ? ` (${job})` : ''}`;
-    if (g.level.goal && gt !== goalText) $('goal').textContent = goalText = gt;
+    if (g.level.goal) showGoals();
     if (idle > IDLE_PLAY) toTitle();
   } else if (mode === 'result' && idle > IDLE_RESULT) toTitle();
   for (const c of clouds) {

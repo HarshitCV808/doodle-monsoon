@@ -80,8 +80,12 @@ function tick(g) {
   for (const fam of g.groups) {
     if (fam.state !== 'home' && fam.state !== 'stranded') continue;
     const d = depthAt(sim, fam.house.x, fam.house.z);
-    if (fam.state === 'home' && d > STRANDED) {
+    // a first ward traps one family at a time at the start, so a new player is never asked for four rescues at once
+    // (and after that, no two within `trapGap` seconds)
+    const queued = (g.sim.time < (level.oneAtATime || 0) && g.groups.some((o) => o.state === 'stranded')) || g.sim.time - (g.lastTrap ?? -1e9) < (level.trapGap || 0);
+    if (fam.state === 'home' && d > STRANDED && !queued) {
       fam.state = 'stranded';
+      g.lastTrap = g.sim.time;
       fam.wait = fam.house.wait ?? RESCUE_WAIT;
       g.events.family?.(fam, 'stranded');
     } else if (fam.state === 'stranded') {
@@ -138,9 +142,23 @@ function finish(g, why) {
     routeOpen: !floodedRoad(g).length,
     delivered: g.towers.filter((t) => t.done).length,
   };
-  // You vs the Monsoon AI: one star each for the hospital, for losing nobody, and for the ward's own goal
-  r.stars = [why === 'time', !g.groups.some((f) => f.state === 'caught'), !!g.level.goal?.check(r)];
+  r.stars = wardStars({ hospitalOpen: why === 'time', safe, total, caught: g.groups.some((f) => f.state === 'caught'), goalMet: !!g.level.goal?.check(r) });
   g.events.over?.(r);
+}
+
+// You vs the Monsoon AI. The first star is the win itself: the hospital stayed open and at least half the people
+// are safe. The other two (nobody left behind, the ward's own job) only count in a won ward.
+export function wardStars({ hospitalOpen, safe, total, caught, goalMet }) {
+  const won = hospitalOpen && safe * 2 >= total;
+  return [won, won && !caught, won && goalMet];
+}
+
+// the three goals while the storm is still on, each on its own (the final stars also need the win), for the HUD
+export function liveGoals(g) {
+  const safe = g.groups.filter((f) => SAFE.includes(f.state)).reduce((s, f) => s + f.n, 0);
+  const total = g.groups.reduce((s, f) => s + f.n, 0);
+  const facts = { powerCut: g.powerCut, routeOpen: !floodedRoad(g).length, delivered: g.towers.filter((t) => t.done).length };
+  return [g.hospital < 100 && safe * 2 >= total, !g.groups.some((f) => f.state === 'caught'), !!g.level.goal?.check(facts)];
 }
 
 // Two tools that work better side by side. Placing the second within reach of the first triggers it.

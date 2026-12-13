@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createSim, step, totalWater, addBlock, idx, N, depthAt } from '../src/sim.js';
 import { LEVELS, PRACTICE } from '../src/levels.js';
 import { runBaseline, freshLevel, stormStep, unclog, addSink, TICK } from '../src/storm.js';
-import { lineCells } from '../src/game.js';
+import { lineCells, wardStars } from '../src/game.js';
 import { createDirector, directorStep } from '../src/director.js';
 
 // 1. Flow conserves water (no rain, no sinks).
@@ -126,3 +126,11 @@ for (const lv of LEVELS) {
 console.log('sim ok');
 
 await import('./input.test.mjs'); // the input rules too, so npm test and every build check them
+
+// Stars: a ward is won only with the hospital open and at least half the people safe; the other stars need the win.
+assert.deepEqual(wardStars({ hospitalOpen: true, safe: 0, total: 20, caught: false, goalMet: true }), [false, false, false], 'nobody safe: no stars, even with the job done');
+assert.deepEqual(wardStars({ hospitalOpen: true, safe: 10, total: 20, caught: false, goalMet: true }), [true, true, true]);
+assert.deepEqual(wardStars({ hospitalOpen: true, safe: 9, total: 20, caught: false, goalMet: true }), [false, false, false], 'under half');
+assert.deepEqual(wardStars({ hospitalOpen: false, safe: 20, total: 20, caught: false, goalMet: true }), [false, false, false], 'hospital flooded');
+assert.deepEqual(wardStars({ hospitalOpen: true, safe: 15, total: 20, caught: true, goalMet: false }), [true, false, false]);
+console.log('stars ok');
