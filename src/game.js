@@ -78,30 +78,12 @@ function tick(g) {
   }
 
   for (const fam of g.groups) {
-    if (fam.state !== 'home' && fam.state !== 'stranded') continue;
-    const d = depthAt(sim, fam.house.x, fam.house.z);
     // a first ward traps one family at a time at the start, so a new player is never asked for four rescues at once
     // (and after that, no two within `trapGap` seconds)
     const queued = (g.sim.time < (level.oneAtATime || 0) && g.groups.some((o) => o.state === 'stranded')) || g.sim.time - (g.lastTrap ?? -1e9) < (level.trapGap || 0);
-    if (fam.state === 'home' && d > STRANDED && !queued) {
-      fam.state = 'stranded';
-      g.lastTrap = g.sim.time;
-      fam.wait = fam.house.wait ?? RESCUE_WAIT;
-      g.events.family?.(fam, 'stranded');
-    } else if (fam.state === 'stranded') {
-      fam.wait -= TICK;
-      if (d < STRANDED * 0.6) { fam.state = 'home'; g.events.family?.(fam, 'dry'); }
-      else if (fam.wait <= 0) { fam.state = 'caught'; g.events.family?.(fam, 'caught'); }
-    } else if (fam.state === 'roof' && d > (level.roofRisk ?? Infinity)) {
-      // a ladder only buys time: if the water keeps climbing, the family needs a boat
-      fam.state = 'rising';
-      fam.wait = ROOF_WAIT;
-      g.events.family?.(fam, 'rising');
-    } else if (fam.state === 'rising') {
-      fam.wait -= TICK;
-      if (d < level.roofRisk * 0.85) fam.state = 'roof';
-      else if (fam.wait <= 0) { fam.state = 'caught'; g.events.family?.(fam, 'caught'); }
-    }
+    const ev = familyTick(fam, depthAt(sim, fam.house.x, fam.house.z), level, queued);
+    if (ev === 'stranded') g.lastTrap = g.sim.time;
+    if (ev) g.events.family?.(fam, ev);
   }
 
   const s = level.substation;
@@ -171,6 +153,30 @@ export const COMBOS = [
     apply: (g, p) => (p.pump.left += 15) },
 ];
 
+// one tick of a family's state as the water at its door (d, m) changes; returns the event to announce, if any.
+// home -> stranded -> (rescued, dry again, or caught); roof -> rising (needs a boat) -> roof again or caught
+export function familyTick(fam, d, level, queued = false) {
+  if (fam.state === 'home' && d > STRANDED && !queued) {
+    fam.state = 'stranded';
+    fam.wait = fam.house.wait ?? RESCUE_WAIT;
+    return 'stranded';
+  }
+  if (fam.state === 'stranded') {
+    fam.wait -= TICK;
+    if (d < STRANDED * 0.6) return (fam.state = 'home'), 'dry';
+    if (fam.wait <= 0) return (fam.state = 'caught'), 'caught';
+  } else if (fam.state === 'roof' && d > (level.roofRisk ?? Infinity)) {
+    // a ladder only buys time: if the water keeps climbing, the family needs a boat
+    fam.state = 'rising';
+    fam.wait = ROOF_WAIT;
+    return 'rising';
+  } else if (fam.state === 'rising') {
+    fam.wait -= TICK;
+    if (d < level.roofRisk * 0.85) fam.state = 'roof';
+    else if (fam.wait <= 0) return (fam.state = 'caught'), 'caught';
+  }
+  return null;
+}
 export const SAFE = ['home', 'safe', 'roof']; // a family riding out the storm on its roof counts as safe
 
 function floodedRoad(g) {

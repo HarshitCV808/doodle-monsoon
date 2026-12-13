@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createSim, step, totalWater, addBlock, idx, N, depthAt } from '../src/sim.js';
 import { LEVELS, PRACTICE } from '../src/levels.js';
 import { runBaseline, freshLevel, stormStep, unclog, addSink, TICK } from '../src/storm.js';
-import { lineCells, wardStars } from '../src/game.js';
+import { lineCells, wardStars, familyTick } from '../src/game.js';
 import { createDirector, directorStep } from '../src/director.js';
 
 // 1. Flow conserves water (no rain, no sinks).
@@ -121,6 +121,21 @@ for (const lv of LEVELS) {
   const second = directorStep(createDirector(L, 0), sim, target).warn;
   assert.ok(second.x !== first.x || second.z !== first.z, 'it picks another side');
   assert.equal(second.reason, 'it found a way around your wall');
+}
+
+// a family on its roof needs a boat once the water passes the ward's roofRisk, and is caught if none comes
+{
+  const lv = { roofRisk: 0.5 }, fam = { state: 'roof', house: {} };
+  assert.equal(familyTick(fam, 0.4, lv), null, 'shallow: stays on the roof');
+  assert.equal(familyTick(fam, 0.6, lv), 'rising', 'deep: needs a boat');
+  familyTick(fam, 0.3, lv);
+  assert.equal(fam.state, 'roof', 'the water drops back: safe on the roof again');
+  familyTick(fam, 0.6, lv);
+  let ev = null;
+  for (let k = 0; k < 2000 && !ev; k++) ev = familyTick(fam, 0.6, lv);
+  assert.equal(ev, 'caught', 'no boat in time');
+  const ward1 = { state: 'roof', house: {} };
+  assert.equal(familyTick(ward1, 5, {}), null, 'no roofRisk: a roof is safe for good');
 }
 
 console.log('sim ok');
