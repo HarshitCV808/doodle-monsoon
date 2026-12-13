@@ -1,5 +1,6 @@
 import { createWorld, render, syncWater, pick, toScreen, groundAt, THREE } from './world.js';
-import { LEVELS, PRACTICE, ENDLESS } from './levels.js';
+import { LEVELS, PRACTICE, ENDLESS, SURVIVE } from './levels.js';
+import { startSurvive, updateSurvive, aimCamera, attachInput } from './survive.js';
 import { idx } from './sim.js';
 import { startLevel, update, build, inkCost, lineCells, jobStatus, clearFoam, COMBOS, INK } from './game.js';
 import { createPad } from './pad.js';
@@ -22,9 +23,15 @@ const IDLE_PLAY = 90, IDLE_RESULT = 45; // kiosk: back to the title when nobody 
 
 const world = createWorld($('scene'));
 document.documentElement.classList.toggle('style-old', OLD); // ?style=old: no grain either
-const diorama = createDiorama(world.renderer, ['practice', 'koramangala', 'silkboard', 'bellandur', 'endless']); // the title's 3D city
+const diorama = createDiorama(world.renderer, ['practice', 'koramangala', 'silkboard', 'bellandur', 'endless', 'survive']); // the title's 3D city
 let g = null, levelIndex = 0, mode = 'title', choice = null, tutorial = null, idle = 0, aiReady = false;
-const levelAt = (i) => (i < 0 ? PRACTICE : LEVELS[i] || ENDLESS); // -1 is the practice ward, 3 the endless storm
+const SECRET = LEVELS.length + 1; // the secret ward's index, after the endless storm
+const levelAt = (i) => (i === SECRET ? SURVIVE : i < 0 ? PRACTICE : LEVELS[i] || ENDLESS); // -1 is the practice ward, 3 the endless storm
+// finishing the last ward opens both the endless storm and the secret ward
+const wardsDone = () => store.get(`dm-stars-${LEVELS.at(-1).id}`) != null;
+// dev only: ?dev=1&unlock=secret on localhost opens the secret ward without finishing Ward 3
+const DEV = ['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).get('dev') === '1';
+const secretOpen = () => wardsDone() || (DEV && new URLSearchParams(location.search).get('unlock') === 'secret');
 const starText = (n) => '★'.repeat(n) + '☆'.repeat(3 - n);
 // grammar for data we don't control: AI labels ('umbrella') and the bus ('Bus 500D is trapped')
 const withA = (label) => (/^the /i.test(label) ? label : `${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${label}`);
@@ -145,6 +152,7 @@ function leaveBoot() {
     removeEventListener('pointerdown', skip, true);
     removeEventListener('keydown', skip, true);
     boot.remove();
+    revealSecret();
     if (hadFocus) document.querySelector('.title-card h1').focus({ preventScroll: true }); // keyboard and screen-reader users land on the title
   };
   const skip = () => (anims.forEach((a) => a.finish()), diorama.rise(true));
@@ -377,7 +385,7 @@ addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !$('enter').hidden) return closeEnter();
   if (e.key === 'Escape' && !$('ask').hidden) return closeAsk();
   if (e.key === 'Escape' && titleUp() && picked >= 0) return deselect();
-  if (e.key === 'Escape' && (mode === 'play' || paused)) return paused ? resume() : pause();
+  if (e.key === 'Escape' && (mode === 'play' || mode === 'survive' || paused)) return paused ? resume() : pause();
   if (mode !== 'play' || paused) return;
   if (e.key === 'Delete' || e.key === 'Backspace') pad.clear();
   if ((e.ctrlKey || e.metaKey) && e.key === 'z') pad.undo();
@@ -387,7 +395,7 @@ addEventListener('keydown', (e) => {
 
 let paused = false, wasPaused = false, focusBefore = null;
 function pause() {
-  if (mode !== 'play' || paused || g.over) return;
+  if ((mode !== 'play' && mode !== 'survive') || paused || g.over) return;
   paused = true;
   $('hud').inert = true; // a real modal: Tab can't reach the notebook behind it
   wasPaused = g.paused; // the tutorial and the countdown pause the storm too; put back what they had
@@ -1007,6 +1015,7 @@ function begin(i) {
 }
 
 function play(i) {
+  if (levelAt(i).survive) return playSurvive(i);
   mode = 'play';
   trailer = false;
   $('scene').style.cursor = ''; // the title's grab/pointer cursor stays on the title
@@ -1177,6 +1186,7 @@ function showResult(r) {
   (retryFirst ? $('retry') : $('next')).focus();
 }
 $('next').onclick = () => {
+  if (levelIndex === SECRET) return turnPage('Doodle Monsoon', toTitle);
   if (levelIndex === LEVELS.length) {
     Object.assign(totals, { safe: 0, total: 0, saved: 0 });
     go(0);
@@ -1246,14 +1256,24 @@ const DOODLES = {
   koramangala: '<rect x="62" y="22" width="76" height="40" rx="3"/><path class="warm" d="M104 14l-14 24h14l-10 22"/><path class="water" d="M30 66c14-5 24 5 38 0s24 5 38 0 24 5 38 0"/>',
   silkboard: '<rect x="40" y="20" width="110" height="34" rx="6"/><path d="M50 30h20M80 30h20M110 30h20"/><circle cx="62" cy="58" r="6"/><circle cx="128" cy="58" r="6"/><path class="water" d="M20 66c14-5 24 5 38 0s24 5 38 0 24 5 38 0 24 5 30 0"/>',
   bellandur: '<path d="M40 64V14h26v50M78 64V24h24v40M114 64V30h22v34"/><path d="M48 24h10M48 36h10M86 34h8M120 40h10"/><path class="water" d="M20 68c14-5 24 5 38 0s24 5 38 0 24 5 38 0 24 5 30 0"/><circle class="water" cx="160" cy="58" r="5"/>',
+  survive: '<path d="M40 64V30h20v34M118 64V18h30v46"/><path d="M124 28h6M136 28h6M124 40h6M136 40h6"/><circle cx="86" cy="34" r="5"/><path d="M86 39v14l-6 10M86 53l6 10M86 44l-8 6M86 44l9-4"/><path class="water" d="M20 62c14-5 24 5 38 0s24 5 38 0 24 5 38 0 24 5 30 0"/>',
   endless: '<path d="M54 40c-14 0-14-20 2-18 4-14 26-14 30 0 14-6 26 6 18 18z"/><path class="water" d="M62 50l-6 14M80 50l-6 14M98 50l-6 14M116 50l-6 14M134 44l-6 14"/>',
 };
 let picked = -1, titlePages = [], titleRec = 0; // -1: nothing selected
 function renderTitle() {
-  const endlessOpen = store.get(`dm-stars-${LEVELS.at(-1).id}`) != null;
+  const endlessOpen = wardsDone();
   const best = +store.get('dm-best-endless') || 0;
-  titlePages = [[-1, PRACTICE], ...LEVELS.map((lv, i) => [i, lv]), [LEVELS.length, ENDLESS]].map(([i, lv]) => {
+  // the secret ward is not on the map at all until it is unlocked: no cloud, no label, no padlock
+  titlePages = [[-1, PRACTICE], ...LEVELS.map((lv, i) => [i, lv]), [LEVELS.length, ENDLESS], ...(secretOpen() ? [[SECRET, SURVIVE]] : [])].map(([i, lv]) => {
     const locked = lv.endless && !endlessOpen, stars = +store.get(`dm-stars-${lv.id}`) || 0;
+    if (lv.survive) {
+      const played = !!store.get('dm-survive-played');
+      return {
+        i, lv, locked: false, stars, done: store.get(`dm-stars-${lv.id}`) != null,
+        kicker: 'Secret ward', label: played ? lv.name : '???', name: lv.name, goal: lv.goal.text,
+        foot: `<span class="ward-stars" aria-label="${stars} of 3 stars">${starText(stars)}</span>`,
+      };
+    }
     return {
       i, lv, locked, stars,
       done: i < 0 ? !!store.get('dm-practised') : !lv.endless && store.get(`dm-stars-${lv.id}`) != null,
@@ -1267,6 +1287,7 @@ function renderTitle() {
   });
   titleRec = recommended();
   diorama.setDone(titlePages.map((p) => p.done)); // finished wards are dry and sunny on the map
+  diorama.setSecret(secretOpen() && !!store.get('dm-secret-seen')); // a first unlock is revealed by revealSecret()
   // one label per cloud; clicking a label selects that ward and asks to enter it. A locked one shows a padlock and why.
   // Stickers show progress: the stars a ward earned, a tick on the practice, and 'next' on the one to play now.
   const sticker = (p, k) => k === titleRec ? '<span class="sticker next" aria-hidden="true">next</span>'
@@ -1277,10 +1298,11 @@ function renderTitle() {
   $('cloud-tags').replaceChildren(
     ...titlePages.map((p, k) => {
       const b = Object.assign(document.createElement('button'), { type: 'button', onclick: () => openWard(k) });
-      b.innerHTML = p.locked ? `${LOCK}${p.kicker}<span class="lock-tip">Locked: finish Ward ${LEVELS.length}</span>` : p.kicker + sticker(p, k);
+      b.innerHTML = p.locked ? `${LOCK}${p.kicker}<span class="lock-tip">Locked: finish Ward ${LEVELS.length}</span>` : (p.label ?? p.kicker) + sticker(p, k);
+      if (p.lv.survive) b.classList.add('secret');
       b.classList.toggle('locked', !!p.locked); // !!: undefined would flip the class instead of removing it
       const progress = k === titleRec ? ', play this next' : p.done && p.i >= 0 ? `, ${p.stars} of 3 stars` : p.done ? ', done' : '';
-      b.setAttribute('aria-label', p.locked ? `${p.kicker}: locked. Finish Ward ${LEVELS.length} to unlock it.` : `${p.kicker}: ${p.name}${progress}`);
+      b.setAttribute('aria-label', p.locked ? `${p.kicker}: locked. Finish Ward ${LEVELS.length} to unlock it.` : `${p.kicker}: ${p.label === '???' ? 'not played yet' : p.name}${progress}`);
       b.onpointerenter = () => (tagHover = k);
       b.onpointerleave = () => tagHover === k && (tagHover = -1);
       return b;
@@ -1358,7 +1380,10 @@ function openEnter(k) {
   $('enter-title').textContent = p.name;
   $('enter-goal').textContent = p.goal;
   $('enter-best').innerHTML = p.foot;
-  $('enter-tools').textContent = toolNames(lv.tools).join(', ').replace(/^./, (c) => c.toUpperCase());
+  $('enter-tools-label').textContent = lv.survive ? 'Controls' : 'Tools';
+  $('enter-tools').textContent = !lv.survive ? toolNames(lv.tools).join(', ').replace(/^./, (c) => c.toUpperCase())
+    : matchMedia('(pointer: coarse)').matches ? 'Joystick to move, buttons to climb and help'
+    : 'WASD / arrow keys to move, Shift to run, Space to climb, E to help';
   $('enter-go').textContent = p.i < 0 ? 'Start the practice' : 'Enter ward';
   $('title').inert = true; // Tab stays in the card (and the keydown below wraps it)
   hideCard(); // the small card steps aside while the confirm card is open
@@ -1388,7 +1413,7 @@ function playPicked() {
   if (picked < 0) return;
   const { i, locked } = titlePages[picked];
   if (locked || !aiReady) return;
-  i >= 0 && !store.get('dm-practised') ? askPractice(i) : go(i);
+  i >= 0 && i !== SECRET && !store.get('dm-practised') ? askPractice(i) : go(i); // no drawing in the secret ward: no practice needed
 }
 // with nothing selected, the first step of any kind picks the recommended ward; after that they cycle
 const stepWard = (d) => (picked < 0 ? pickWard(recommended(), false, d) : pickWard((picked + d + titlePages.length) % titlePages.length, false, d));
@@ -1506,7 +1531,7 @@ function titleFrame(dt) {
     }
   tags.forEach((b, k) => {
     const at = spots[k];
-    b.hidden = !at; // behind the camera
+    b.hidden = !at || (titlePages[k]?.lv.survive && diorama.revealing); // behind the camera, or the secret cloud still rolling in
     if (at) b.style.transform = `translate(${at.x}px, ${at.y}px)`;
   });
   placeDoodles(diorama.islandRect(rect), spots, top, bottom);
@@ -1551,7 +1576,100 @@ function toTitle() {
   // the canvas shows the 3D city here: it is not a map to place things on, so keep it out of Tab order and say what it is
   $('scene').tabIndex = -1;
   $('scene').setAttribute('aria-label', '3D city of Bengaluru: each rain cloud is a level');
+  world.follow = false;
+  $('hud').classList.remove('survive');
+  detachSurvive();
   renderTitle();
+  if (!$('boot')) revealSecret();
+}
+
+// The first time the map shows after the secret ward unlocks: thunder, a dark storm with a purple edge rolls in at the
+// island's edge (about 3 s; a click or key skips it), and a note says so. Once only.
+function revealSecret() {
+  if (!secretOpen() || store.get('dm-secret-seen')) return;
+  store.set('dm-secret-seen', '1');
+  diorama.setSecret(true, true);
+  sfx.thunder(0.9, 0.2);
+  const note = Object.assign(document.createElement('p'), { className: 'secret-note', textContent: 'Secret ward unlocked' });
+  note.setAttribute('role', 'status');
+  $('title').append(note);
+  setTimeout(() => note.remove(), 4200);
+  const skip = (e) => {
+    if (!diorama.revealing) return stop();
+    e.preventDefault();
+    e.stopPropagation(); // the click that skips the reveal does not also pick a ward
+    diorama.skipReveal();
+    stop();
+  };
+  const stop = () => (removeEventListener('pointerdown', skip, true), removeEventListener('keydown', skip, true));
+  addEventListener('pointerdown', skip, true);
+  addEventListener('keydown', skip, true);
+  setTimeout(stop, 3200);
+}
+
+// ---- the secret ward: on foot, no drawing (survive.js) ------------------------------------------
+function playSurvive(i) {
+  mode = 'survive';
+  levelIndex = i;
+  trailer = false;
+  store.set('dm-survive-played', '1'); // its map label stops being '???'
+  $('scene').style.cursor = '';
+  $('scene').tabIndex = 0;
+  $('scene').setAttribute('aria-label', 'The flooding street, seen from behind you. Move with WASD or the arrow keys.');
+  $('title').hidden = $('result').hidden = true;
+  $('paper').hidden = $('doodles').hidden = true;
+  $('hud').hidden = false;
+  $('hud').classList.add('survive'); // no notebook, ink or meters here
+  world.follow = true;
+  world.resize();
+  hud.hideMessages();
+  hud.clearTags();
+  for (const c of clouds.splice(0)) world.scene.remove(c.grp);
+  stopTutorial();
+  closePause();
+  detachSurvive();
+  g = startSurvive(world, SURVIVE, { over: showSurvive });
+  const touchUI = matchMedia('(pointer: coarse)').matches;
+  $('sv-touch').hidden = !touchUI;
+  detachSurvive = attachInput(g, $('scene'), { stick: $('sv-stick'), knob: $('sv-stick').firstElementChild, climb: $('sv-climb'), help: $('sv-help') });
+  $('scene').focus({ preventScroll: true }); // keys go to the street, not to a button that Space would press
+  $('ward-name').textContent = SURVIVE.name;
+  $('goal').textContent = `Goal: ${SURVIVE.goal.text}`;
+  $('goal').hidden = false;
+  hud.directorMsg(`<strong>Monsoon AI:</strong> “${SURVIVE.taunt}”`, 5000);
+  countdown = 0;
+  startCountdown();
+}
+let detachSurvive = () => {};
+function surviveFrame(dt) {
+  tickCountdown(dt);
+  updateSurvive(g, dt);
+  aimCamera(g, dt, reduceMotion);
+  syncWater(world, g.sim, dt);
+  $('clock-bar').style.transform = `scaleX(${Math.max(0, 1 - g.sim.time / g.level.duration)})`;
+  if (idle > IDLE_PLAY) toTitle();
+}
+function showSurvive(r) {
+  mode = 'result';
+  detachSurvive();
+  $('hud').hidden = true;
+  countdown = 0;
+  showCount('');
+  hud.hideMessages();
+  idle = 0;
+  const got = r.stars.filter(Boolean).length, key = `dm-stars-${r.level.id}`;
+  store.set(key, Math.max(got, +store.get(key) || 0));
+  $('result-title').textContent = r.reached ? 'You made it to safety' : 'The rescue team reached you';
+  $('result-stars').innerHTML = `<small>${starText(got)}</small>`;
+  $('result-sub').textContent = '';
+  $('result-families').innerHTML = $('result-stats').innerHTML = $('learned').innerHTML = '';
+  $('next').textContent = 'Back to the map';
+  $('result').hidden = false;
+  $('replay-btn').hidden = true;
+  $('result-actions').prepend($('retry'));
+  $('retry').className = 'primary';
+  $('next').className = 'ghost';
+  $('retry').focus();
 }
 
 for (const ev of ['pointerdown', 'keydown', 'pointermove']) addEventListener(ev, () => (idle = 0), { passive: true });
@@ -1616,6 +1734,14 @@ function frame(now) {
   tickLook(world.renderer, dt, !reduceMotion && look === 'high'); // outline size and the 8-per-second line boil
   watchFrames(dt);
   idle += dt;
+  if (mode === 'survive' || (mode === 'result' && g?.level.survive)) {
+    if (mode === 'survive') surviveFrame(dt);
+    else if (idle > IDLE_RESULT) toTitle();
+    setRain(g.paused || paused ? 0.2 : Math.min(1, g.sim.rain / 0.005));
+    render(world, dt, g.paused ? 0.25 : Math.min(1, g.sim.rain / 0.004));
+    hud.tickPerf(dt);
+    return requestAnimationFrame(frame);
+  }
   if (mode === 'title') {
     titleFrame(dt);
     tickStickers(); // clears any sticker or tag left from the ward

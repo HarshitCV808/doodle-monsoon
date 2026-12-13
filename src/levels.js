@@ -164,3 +164,51 @@ export const PRACTICE = ward({
   flood: { x: 24, z: 20, r: 5, rate: 0.08, len: 10 }, // sent when the wall is placed
   hollow: { x: 46, z: 40, r: 4, rate: 0.05, len: 6 }, // then this strands the Patils
 });
+
+// The secret ward: no drawing. You are on foot in a flooding street at dusk and must walk to safety (survive.js).
+// Ground rises to the north and east. The low street (south) and the underpass (middle) are short but flood first;
+// the high road (west, then north) is longer but stays walkable. Safety: the apartment terrace (NE) or the boat (E).
+export const SURVIVE = ward({
+  id: 'survive',
+  name: 'Survive the Flood',
+  survive: true,
+  blurb: 'You are on foot in a flooding street. Help your neighbours and get to higher ground.',
+  duration: 180,
+  rain: 0.0035,
+  goal: { text: 'Reach the apartment terrace or the rescue boat', hint: 'The short streets flood first. Take the high road if they are deep.', check: (r) => r.reached },
+  taunt: "You've drawn walls from up there. Let's see you walk through me.",
+  shape: (x, z) =>
+    1.6 + 0.028 * x + 0.022 * (63 - z) + 0.9 * gauss(x, z, 56, 40, 7) + 0.8 * gauss(x, z, 52, 12, 8) + 0.7 * gauss(x, z, 10, 28, 9)
+    - 1.0 * gauss(x, z, 30, 50, 9) - 1.6 * gauss(x, z, 30, 32, 3),
+  roads: [
+    { seg: [10, 50, 50, 50], w: 1.2, depth: 0.3 }, // the low street: the shortest way east, in a hollow
+    { seg: [50, 50, 56, 42], w: 1.2, depth: 0.2 },
+    { seg: [14, 46, 46, 18], w: 1, depth: 0.3 }, // the underpass road: the shortest way to the terrace
+    { seg: [12, 48, 10, 20], w: 1, depth: 0.1 }, // the high road: north along the ridge ...
+    { seg: [10, 20, 50, 17], w: 1, depth: 0.1 }, // ... then east to the apartments
+    { seg: [56, 12, 56, 44], w: 1.2, depth: 0.1 }, // the main road along the east ridge, where the boat comes
+    { seg: [10, 31, 22, 23], w: 0.6, depth: 0.05 }, // a shortcut lane, past a fallen power line
+  ],
+  canals: [],
+  outlets: [{ x: 0, z: 56, r: 2.5, rate: 0.15 }],
+  keepClear: [[26, 28, 34, 36], [48, 8, 58, 16], [52, 36, 60, 44], [14, 22, 20, 28]], // underpass, terrace stairs, boat landing, wire
+  houses: [
+    { x: 12, z: 52, people: 0, family: 'Your house', note: '', home: true },
+    { x: 22, z: 46, people: 1, family: 'Little Meera', note: 'Her parents are stuck at work across town.', kind: 'child' },
+    { x: 13, z: 36, people: 1, family: 'Saroja Aunty', note: 'She is 78 and walks with a stick.', kind: 'elder' },
+    { x: 31, z: 21, people: 1, family: 'Mr Pai', note: 'He was trying to save his scooter.' },
+  ],
+  terrace: { x: 52, z: 12, stairs: { x: 49, z: 15 } }, // the apartment's roof terrace, reached by stairs on its south-west corner
+  boat: { x: 56, z: 40, at: 90 }, // the rescue boat reaches the top of the main road at 90 s
+  manholes: [{ x: 24, z: 50 }, { x: 37, z: 50 }],
+  wire: { x: 16, z: 26, r: 2 }, // 2 m danger radius, at the player's scale (the player is drawn about 1.7 units tall)
+  underpass: { x: 30, z: 32 },
+  bursts: [
+    { at: 6, x: 30, z: 50, r: 9, rate: 0.03, len: 16 },
+    { at: 28, x: 30, z: 32, r: 5, rate: 0.07, len: 26 },
+    { at: 45, x: 34, z: 50, r: 9, rate: 0.04, len: 18 },
+    { at: 80, x: 14, z: 30, r: 6, rate: 0.02, len: 10 },
+    { at: 110, x: 40, z: 46, r: 10, rate: 0.035, len: 20 },
+    { at: 140, x: 22, z: 30, r: 8, rate: 0.03, len: 15 },
+  ],
+});

@@ -12,6 +12,7 @@ const SPOTS = {
   silkboard: { x: 6, z: 8.5, y: 6, shade: '#adb8bf', angle: 0.35 },
   bellandur: { x: 12.5, z: 2.5, y: 6.5, shade: '#87949c', angle: 0.7 },
   endless: { x: -15, z: -10, y: 8, shade: '#3d474e', angle: 0, wide: true }, // a dark storm parked at the island's far corner, off the city
+  survive: { x: 18, z: -11, y: 7.5, shade: '#34313d', angle: 0.6, secret: true }, // the secret ward: hidden until unlocked, a faint purple edge
 };
 
 const rand = ((s) => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296))(7); // seeded, so the city looks the same every time
@@ -162,7 +163,7 @@ export function createDiorama(renderer, ids) {
     } else {
       const m = new THREE.Mesh(cloudGeometry(big), mat); // one puffy marker cloud: one draw, one outline
       grp.add(m);
-      outline(m, { width: 2 });
+      outline(m, sp.secret ? { width: 2.6, color: '#8b6cc8' } : { width: 2 }); // the secret storm: a faint purple edge
     }
     // rain streaks under the cloud: short line segments that fall and wrap round
     const count = sp.wide ? 60 : 24, pos = new Float32Array(count * 6), drops = [];
@@ -193,7 +194,9 @@ export function createDiorama(renderer, ids) {
     sun.visible = false;
     grp.add(sun);
     outline(sun, { width: 1.5 });
-    return { id, sp, grp, mat, lines, pos, drops, ring, area, sun, shade: new THREE.Color(sp.shade), done: false, phase: rand() * 6, h: 0 }; // h: hover, eased 0..1
+    const c = { id, sp, grp, mat, lines, pos, drops, ring, area, sun, shade: new THREE.Color(sp.shade), done: false, phase: rand() * 6, h: 0 }; // h: hover, eased 0..1
+    if (sp.secret) c.hidden = grp.visible = ring.visible = area.visible = false; // shown by setSecret
+    return c;
   });
 
   const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 300);
@@ -209,9 +212,10 @@ export function createDiorama(renderer, ids) {
   for (const x of [-22, 22]) for (const z of [-14.5, 14.5]) for (const y of [0, -3]) PTS.push([new THREE.Vector3(x, y, z), false]);
   for (const c of clouds) {
     const s = (c.sp.wide ? 1.45 : 1) * 1.4, y = c.sp.y + 0.35; // 1.4: selected (1.25) and hovered (1.12) at once
-    PTS.push([new THREE.Vector3(c.sp.x - 2.6 * s, y, c.sp.z), true], [new THREE.Vector3(c.sp.x + 2.6 * s, y, c.sp.z), true]);
-    PTS.push([new THREE.Vector3(c.sp.x, y + (c.sp.wide ? 2.9 : 2.2) * 1.4, c.sp.z), true]); // where its label hangs
+    PTS.push([new THREE.Vector3(c.sp.x - 2.6 * s, y, c.sp.z), true, c], [new THREE.Vector3(c.sp.x + 2.6 * s, y, c.sp.z), true, c]);
+    PTS.push([new THREE.Vector3(c.sp.x, y + (c.sp.wide ? 2.9 : 2.2) * 1.4, c.sp.z), true, c]); // where its label hangs
   }
+  let reveal = 1; // 0..1 while the secret cloud rolls in from the island's edge
   let fitD = 60, band = null, bandKey = 0;
   function refit(w, h) {
     const b = band || { top: h * 0.3, bottom: h * 0.8 };
@@ -222,7 +226,8 @@ export function createDiorama(renderer, ids) {
       camera.position.copy(DIR).multiplyScalar(d).add(CENTER);
       camera.lookAt(CENTER);
       camera.updateMatrixWorld();
-      return PTS.every(([p, inBand]) => {
+      return PTS.every(([p, inBand, c]) => {
+        if (c?.hidden) return true; // a hidden cloud must not change how the map is framed
         v.copy(p).project(camera);
         return v.z < 1 && Math.abs(v.x) <= (inBand ? 0.9 : 0.98) && (inBand ? v.y <= top && v.y >= bottom : Math.abs(v.y) <= 0.98);
       });
@@ -249,12 +254,26 @@ export function createDiorama(renderer, ids) {
     // finished wards are dry and sunny: no rain, a white cloud, the sun out (the endless storm never clears)
     setDone(flags) {
       clouds.forEach((c, k) => {
-        c.done = !!flags[k] && !c.sp.wide;
+        c.done = !!flags[k] && !c.sp.wide && !c.sp.secret; // the endless and secret storms never clear
         c.lines.visible = !c.done;
         c.sun.visible = c.done;
         c.mat.color.copy(c.done ? new THREE.Color('#ffffff') : c.shade);
       });
     },
+    // the secret ward's cloud: hidden, or shown; roll = true plays the roll-in (about 3 s) from off the island's edge
+    setSecret(shown, roll) {
+      const c = clouds.find((d) => d.sp.secret);
+      if (!c || c.hidden === !shown) return;
+      c.hidden = !shown;
+      c.grp.visible = shown;
+      if (!shown) c.ring.visible = c.area.visible = false;
+      else c.area.visible = true;
+      reveal = shown && roll ? 0 : 1;
+      if (reveal === 0) lightning = 1;
+      camera.userData.w = 0; // refit: the map is framed with this cloud in it now
+    },
+    get revealing() { return reveal < 1; },
+    skipReveal() { reveal = 1; },
     rise(instant) { risen = instant ? 1 : 0; }, // the island rises out of the paper (about 1.2 s) // the cloud a new player should try first: its ring pulses while nothing is selected
     setBand(top, bottom) {
       if (band && Math.abs(band.top - top) < 20 && Math.abs(band.bottom - bottom) < 20) return; // ignore small shifts (intro animations)
@@ -273,15 +292,19 @@ export function createDiorama(renderer, ids) {
       camera.position.lerp(camTo, f);
       look.lerp(lookTo, f);
       camera.lookAt(look);
+      if (reveal < 1) reveal = reduceMotion ? 1 : Math.min(1, reveal + dt / 3);
       for (const [k, c] of clouds.entries()) {
+        if (c.hidden) continue;
         const on = k === focus;
         // hover eases in fast (about 0.1 s) and out a little slower; it grows, lifts, glows, bobs and rains harder
         c.h += ((k === hover ? 1 : 0) - c.h) * (reduceMotion ? 1 : Math.min(1, dt * (k === hover ? 14 : 8)));
         c.grp.position.y = c.sp.y + 0.35 * c.h + (reduceMotion ? 0 : Math.sin(time * (1.2 + 1.3 * c.h) + c.phase) * (0.25 + 0.12 * c.h));
+        if (c.sp.secret) c.grp.position.x = c.sp.x + 16 * (1 - reveal) ** 3; // rolls in from past the island's edge, slowing as it arrives
         const s = c.grp.scale.x + ((on ? 1.25 : 1) * (1 + 0.12 * c.h) - c.grp.scale.x) * (reduceMotion ? 1 : Math.min(1, dt * 12));
         c.grp.scale.setScalar(s);
         const glow = (on ? 0.12 : 0) + 0.2 * c.h;
         c.mat.emissive.setRGB(glow, glow * 0.95, glow * 0.75); // a warm rim of light
+        if (c.sp.secret) c.mat.emissive.r += 0.05, c.mat.emissive.b += 0.1; // the secret storm glows a faint purple
         const hint = focus < 0 && k === pulse, beat = reduceMotion ? 0 : Math.sin(time * 3), u = c.ring.material.uniforms;
         // ink dashes march round the ward on hover and when selected; the suggested ward pulses in yellow
         u.uColor.value.set(hint && !on ? PALETTE.hazard : PALETTE.ink);
@@ -299,12 +322,12 @@ export function createDiorama(renderer, ids) {
         c.lines.geometry.attributes.position.needsUpdate = true;
       }
       // the endless storm flashes now and then
-      const storm = clouds.find((c) => c.sp.wide);
+      const storm = reveal < 1 ? clouds.find((c) => c.sp.secret) : clouds.find((c) => c.sp.wide);
       let struck = false;
-      if (storm && !reduceMotion && Math.random() < dt / 5) (lightning = 1), (struck = true);
+      if (storm && !reduceMotion && Math.random() < dt / (reveal < 1 ? 0.8 : 5)) (lightning = 1), (struck = true);
       lightning = Math.max(0, lightning - dt * 3);
       flash.intensity = lightning * 40;
-      if (storm) flash.position.set(storm.sp.x, storm.sp.y - 1, storm.sp.z);
+      if (storm) flash.position.set(storm.grp.position.x, storm.sp.y - 1, storm.sp.z);
       return struck ? clouds.indexOf(storm) : -1; // which cloud a lightning bolt just came from (for the doodled bolt)
     },
     render() {
@@ -328,7 +351,7 @@ export function createDiorama(renderer, ids) {
       const r = renderer.domElement.getBoundingClientRect();
       ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
-      const hit = ray.intersectObjects(clouds.map((c) => c.grp), true).find((h) => h.object.isMesh);
+      const hit = ray.intersectObjects(clouds.filter((c) => !c.hidden).map((c) => c.grp), true).find((h) => h.object.isMesh);
       return hit ? clouds.findIndex((c) => hit.object.parent === c.grp) : -1;
     },
     // where above a cloud its label goes, in client px (null when behind the camera)

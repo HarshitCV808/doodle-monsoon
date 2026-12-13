@@ -42,6 +42,12 @@ export function createWorld(canvas) {
     const w = canvas.clientWidth, h = canvas.clientHeight, upright = w / h <= 0.9; // same test as the CSS sheet layout (max-aspect-ratio: 9/10)
     if (renderer.getSize(seen).x !== w || seen.y !== h) renderer.setSize(w, h, false); // a same-size setSize would clear the drawn frame
     camera.aspect = w / h;
+    if (world.follow) {
+      // the secret ward drives the camera itself (survive.js): no framing, no shift for the notebook
+      camera.clearViewOffset();
+      camera.updateProjectionMatrix();
+      return;
+    }
     // narrow screens (an upright phone): step back rather than widen the lens, so the whole ward still fits across
     const pad = document.getElementById('notebook'), playing = pad && !document.getElementById('hud').hidden;
     const free = upright && playing ? h - pad.offsetHeight : h; // the notebook sheet covers the bottom of an upright phone
@@ -111,16 +117,18 @@ export function buildLevel(world, level, sim) {
   world.water = makeWater();
   world.layer.add(world.water);
 
-  // hospital
+  // hospital (the secret ward has none); solids: building footprints {x, z, hw, hd, top} the player walks around
   const h = level.hospital;
-  world.hospital = makeHospital(h, groundAt(sim, h.x, h.z));
-  world.layer.add(world.hospital);
+  world.solids = [];
+  world.hospital = h ? makeHospital(h, groundAt(sim, h.x, h.z)) : null;
+  if (h) world.layer.add(world.hospital);
 
   // houses with their families
   world.houses = level.houses.map((house, k) => {
     const g = house.kind === 'bus' ? makeBus() : makeHouse(HOUSE_PAINT[k % HOUSE_PAINT.length], 1.6 + (k % 3) * 0.9);
     g.position.set(house.x, groundAt(sim, house.x, house.z), house.z);
     world.layer.add(g);
+    world.solids.push({ x: house.x, z: house.z, hw: 1.5, hd: 1.5, top: g.position.y + (g.userData.roof ?? 2) });
     const people = makePeople(house.people);
     people.position.set(house.x + 1.9, groundAt(sim, house.x + 2, house.z), house.z + 1.6);
     people.add(Object.assign(new THREE.Mesh(BLOB, blobMaterial()), { renderOrder: 1 })); // a soft shadow grounds the family
@@ -172,7 +180,7 @@ export function syncTerrain(world, sim) {
 function scatterCity(world, level, sim) {
   const taken = (x, z) =>
     level.paint(x, z) !== 'ground' ||
-    Math.hypot(x - level.hospital.x, z - level.hospital.z) < 7 ||
+    (level.hospital && Math.hypot(x - level.hospital.x, z - level.hospital.z) < 7) ||
     level.houses.some((h) => Math.hypot(x - h.x, z - h.z) < 6.5) ||
     [level.substation, ...(level.towers || [])].some((s) => s && Math.hypot(x - s.x, z - s.z) < 5) ||
     (level.keepClear || []).some(([x0, z0, x1, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1) ||
@@ -201,6 +209,7 @@ function scatterCity(world, level, sim) {
       sc.set(1.6 + rnd() * 1.4, 1.2 + rnd() * 3.5, 1.6 + rnd() * 1.4);
       blocks.setMatrixAt(blocks.count, m4.compose(v.set(x, y - 0.2, z), q0, sc));
       blocks.setColorAt(blocks.count++, paint);
+      world.solids.push({ x, z, hw: sc.x / 2, hd: sc.z / 2, top: y - 0.2 + sc.y });
       if (rnd() < 0.7) roofs.push({ x: x + sc.x * 0.2, y: y - 0.2 + sc.y, z: z - sc.z * 0.2 }); // the black Sintex tank on every roof
     }
   }

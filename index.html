@@ -123,6 +123,13 @@
         </div>
       </header>
 
+      <div id="sv-touch" class="sv-touch" hidden>
+        <div id="sv-stick" class="sv-stick" aria-label="Move" role="img"><span></span></div>
+        <div class="sv-buttons">
+          <button id="sv-climb" type="button">Climb</button>
+          <button id="sv-help" type="button">Help</button>
+        </div>
+      </div>
       <aside id="notebook" aria-label="Sketch pad">
         <div class="tape" aria-hidden="true"></div>
         <p class="pad-prompt" id="pad-prompt">Draw something that helps</p>
@@ -215,7 +222,7 @@
         <p id="enter-goal"></p>
         <dl class="enter-facts">
           <div><dt>Your best</dt><dd id="enter-best"></dd></div>
-          <div><dt>Tools</dt><dd id="enter-tools"></dd></div>
+          <div><dt id="enter-tools-label">Tools</dt><dd id="enter-tools"></dd></div>
         </dl>
         <div class="result-actions">
           <button id="enter-go" class="primary" type="button">Enter ward</button>

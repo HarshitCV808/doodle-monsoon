@@ -57,10 +57,10 @@ export function setInk(on) {
   inkOn = on;
   for (const m of hullMats.values()) m.visible = on;
 }
-function hullMaterial(width, wobble) {
-  const key = `${width}/${wobble}`;
+function hullMaterial(width, wobble, color = PALETTE.ink) {
+  const key = `${width}/${wobble}/${color}`;
   if (hullMats.has(key)) return hullMats.get(key);
-  const m = new THREE.MeshBasicMaterial({ color: PALETTE.ink, side: THREE.BackSide, visible: inkOn });
+  const m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide, visible: inkOn });
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U, { uWidth: { value: width }, uWobble: { value: wobble } });
     sh.vertexShader = sh.vertexShader
@@ -100,9 +100,9 @@ function hullGeometry(geo) {
 }
 
 // add an ink outline to a mesh or an InstancedMesh (it rides along as a child). width in CSS px.
-export function outline(mesh, { width = 1.75, wobble = 0.35 } = {}) {
+export function outline(mesh, { width = 1.75, wobble = 0.35, color } = {}) {
   if (OLD) return null;
-  const geo = hullGeometry(mesh.geometry), mat = hullMaterial(width, wobble);
+  const geo = hullGeometry(mesh.geometry), mat = hullMaterial(width, wobble, color);
   let hull;
   if (mesh.isInstancedMesh) {
     hull = new THREE.InstancedMesh(geo, mat, mesh.count);
