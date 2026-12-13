@@ -599,3 +599,8 @@ html.style-old #grain { display: none; }
   .sv-compass { top: 172px; padding: 2px 12px 2px 4px; font-size: 0.85rem; }
   .sv-compass svg { width: 28px; height: 28px; }
 }
+
+/* touch screens: every ward label is a full 44 px finger target (WCAG 2.5.5); the layout pass keeps them apart */
+@media (pointer: coarse) {
+  #cloud-tags button { min-height: 44px; box-sizing: border-box; display: inline-flex; align-items: center; padding-inline: 12px; }
+}

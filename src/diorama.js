@@ -11,10 +11,12 @@ const SPOTS = {
   koramangala: { x: 2, z: 4, y: 6, shade: '#d3dbe0', angle: 0 },
   silkboard: { x: 6, z: 8.5, y: 6, shade: '#adb8bf', angle: 0.35 },
   bellandur: { x: 12.5, z: 2.5, y: 6.5, shade: '#87949c', angle: 0.7 },
-  endless: { x: -15, z: -10, y: 8, shade: '#3d474e', angle: 0, wide: true }, // a dark storm parked at the island's far corner, off the city
-  survive: { x: 18, z: -11, y: 7.5, shade: '#34313d', angle: 0.6, secret: true }, // the secret ward: hidden until unlocked, a faint purple edge
+  endless: { x: -12, z: -7, y: 8, shade: '#3d474e', angle: 0, wide: true }, // a dark storm parked over the island's far corner, raining on it
+  survive: { x: 15.5, z: -6, y: 7.5, shade: '#34313d', angle: 0.6, secret: true }, // the secret ward, over the back-right edge: hidden until unlocked, a faint purple edge
 };
 
+// a ward's cloud floats a little behind its landmark, so the landmark stays in view (the two storms have none)
+const cloudZ = (sp) => sp.z - (sp.wide || sp.secret ? 0 : 2.4);
 const rand = ((s) => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296))(7); // seeded, so the city looks the same every time
 const RX = 20, RZ = 13; // the slab's half-width and half-depth
 const edge = (a) => 1 + 0.06 * Math.sin(3 * a) + 0.04 * Math.cos(5 * a + 1); // a wobbly, hand-drawn outline
@@ -170,7 +172,7 @@ export function createDiorama(renderer, ids) {
     for (let k = 0; k < count; k++) drops.push({ x: (rand() * 2 - 1) * 1.6 * big, z: (rand() * 2 - 1) * 1.2 * big, y: -rand() * sp.y, v: 7 + rand() * 4 });
     const lines = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3)), new THREE.LineBasicMaterial({ color: '#3d8fd0', transparent: true, opacity: 0.8 }));
     grp.add(lines);
-    grp.position.set(sp.x, sp.y, sp.z);
+    grp.position.set(sp.x, sp.y, cloudZ(sp));
     city.add(grp);
     // the ward's ground area: a faint tint inside a dashed ink outline that marches on hover and when selected
     // drawn over the houses (no depth test), like a pen line on the map: shown on hover, when selected, or as the suggestion
@@ -195,7 +197,7 @@ export function createDiorama(renderer, ids) {
     grp.add(sun);
     outline(sun, { width: 1.5 });
     const c = { id, sp, grp, mat, lines, pos, drops, ring, area, sun, shade: new THREE.Color(sp.shade), done: false, phase: rand() * 6, h: 0 }; // h: hover, eased 0..1
-    if (sp.secret) c.hidden = grp.visible = ring.visible = area.visible = false; // shown by setSecret
+    if (sp.secret) (c.hidden = true), (grp.visible = ring.visible = area.visible = false); // shown by setSecret
     return c;
   });
 
@@ -209,11 +211,17 @@ export function createDiorama(renderer, ids) {
   // distance is the smallest one at which the island fits the screen and every cloud and label fits the band.
   const DIR = new THREE.Vector3(0, 36, 44).normalize(), CENTER = new THREE.Vector3(1, 1.5, 0);
   const PTS = []; // [point, mustFitBand]
-  for (const x of [-22, 22]) for (const z of [-14.5, 14.5]) for (const y of [0, -3]) PTS.push([new THREE.Vector3(x, y, z), false]);
+  // the island's real outline (top and bottom of the slab), not a box round it: a box's front corners stick out in
+  // perspective and shrank the island on phones
+  for (let k = 0; k < 48; k++) {
+    const a = (k / 48) * Math.PI * 2, r = edge(a);
+    for (const y of [0, -3]) PTS.push([new THREE.Vector3(Math.cos(a) * RX * r, y, Math.sin(a) * RZ * r), false]);
+  }
   for (const c of clouds) {
     const s = (c.sp.wide ? 1.45 : 1) * 1.4, y = c.sp.y + 0.35; // 1.4: selected (1.25) and hovered (1.12) at once
-    PTS.push([new THREE.Vector3(c.sp.x - 2.6 * s, y, c.sp.z), true, c], [new THREE.Vector3(c.sp.x + 2.6 * s, y, c.sp.z), true, c]);
-    PTS.push([new THREE.Vector3(c.sp.x, y + (c.sp.wide ? 2.9 : 2.2) * 1.4, c.sp.z), true, c]); // where its label hangs
+    const z = cloudZ(c.sp);
+    PTS.push([new THREE.Vector3(c.sp.x - 2.6 * s, y, z), true, c], [new THREE.Vector3(c.sp.x + 2.6 * s, y, z), true, c]);
+    PTS.push([new THREE.Vector3(c.sp.x, y + (c.sp.wide ? 2.9 : 2.2) * 1.4, z), true, c]); // where its label hangs
   }
   let reveal = 1; // 0..1 while the secret cloud rolls in from the island's edge
   let fitD = 60, band = null, bandKey = 0;
@@ -229,7 +237,7 @@ export function createDiorama(renderer, ids) {
       return PTS.every(([p, inBand, c]) => {
         if (c?.hidden) return true; // a hidden cloud must not change how the map is framed
         v.copy(p).project(camera);
-        return v.z < 1 && Math.abs(v.x) <= (inBand ? 0.9 : 0.98) && (inBand ? v.y <= top && v.y >= bottom : Math.abs(v.y) <= 0.98);
+        return v.z < 1 && Math.abs(v.x) <= (inBand ? 0.94 : 0.9) && (inBand ? v.y <= top && v.y >= bottom : Math.abs(v.y) <= 0.98); // at most 90% of the width
       });
     };
     let lo = 10, hi = 400;
@@ -327,7 +335,7 @@ export function createDiorama(renderer, ids) {
       if (storm && !reduceMotion && Math.random() < dt / (reveal < 1 ? 0.8 : 5)) (lightning = 1), (struck = true);
       lightning = Math.max(0, lightning - dt * 3);
       flash.intensity = lightning * 40;
-      if (storm) flash.position.set(storm.grp.position.x, storm.sp.y - 1, storm.sp.z);
+      if (storm) flash.position.set(storm.grp.position.x, storm.sp.y - 1, storm.grp.position.z);
       return struck ? clouds.indexOf(storm) : -1; // which cloud a lightning bolt just came from (for the doodled bolt)
     },
     render() {
@@ -369,4 +377,25 @@ export function createDiorama(renderer, ids) {
       return v.z > 1 ? null : { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
     },
   };
+}
+
+// spots: {x, y, w, h}, x = centre, y = bottom edge (labels hang above their point). Moves them in place.
+export function spreadLabels(spots, left, right, top, bottom, gap = 4) {
+  for (let pass = 0; pass < 8; pass++) {
+    let moved = false;
+    for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++) {
+      const a = spots[i], b = spots[j];
+      const ox = (a.w + b.w) / 2 + gap - Math.abs(a.x - b.x), oy = (a.y > b.y ? a.h : b.h) + gap - Math.abs(a.y - b.y);
+      if (ox <= 0 || oy <= 0) continue;
+      moved = true;
+      if (ox < oy) { const s = a.x < b.x || (a.x === b.x && i < j) ? -1 : 1; a.x += s * ox / 2; b.x -= s * ox / 2; }
+      else { const s = a.y < b.y || (a.y === b.y && i < j) ? -1 : 1; a.y += s * oy / 2; b.y -= s * oy / 2; }
+    }
+    for (const s of spots) {
+      s.x = Math.min(right - s.w / 2, Math.max(left + s.w / 2, s.x));
+      s.y = Math.min(bottom, Math.max(top + s.h, s.y));
+    }
+    if (!moved) break;
+  }
+  return spots;
 }

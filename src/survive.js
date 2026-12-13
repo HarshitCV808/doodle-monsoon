@@ -287,6 +287,7 @@ const HELP_R = 2; // m (game scale): how close you must be to help someone
 const FOLLOW_GAP = 1.1; // path distance between people walking in a line
 
 // a speech-bubble sign that floats over a place and shows through buildings (a waypoint). sign.userData.draw(text) repaints it.
+const BUB = new THREE.Vector3();
 function label(text, w = 3) {
   const c = document.createElement('canvas'), x = c.getContext('2d');
   c.width = 320;
@@ -458,6 +459,8 @@ function tickNeighbours(g, dt) {
       const far = d > 10, k = far ? Math.min(3, d / 10) : 1;
       if (far !== n.far) n.bubble.userData.draw((n.far = far) ? '!' : 'Help!');
       n.bubble.scale.set(1.6 * k, 0.56 * k, 1);
+      // under the goal line at the top of the screen it fades back, so the two never print over each other
+      n.bubble.material.opacity = BUB.copy(n.bubble.position).project(g.world.camera).y > 0.7 ? 0.25 : 1;
       if (d < HELP_R && !g.slip && !g.over) near = n;
     }
   }

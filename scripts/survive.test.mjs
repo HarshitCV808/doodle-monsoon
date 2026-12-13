@@ -85,3 +85,13 @@ console.log('survive ok');
   assert(near(Math.abs(bearing(p, { x: 5, z: 10 }, -Math.PI / 2)), Math.PI), 'camera west of you looking east: a target to the west is behind');
   assert(near(bearing(p, { x: 15, z: 10 }, -Math.PI / 2), 0), 'and one to the east is ahead');
 }
+
+// title labels: five piled-up labels end apart and on screen
+{
+  const { spreadLabels } = await import('../src/diorama.js');
+  const s = spreadLabels([[130, 431], [172, 457], [201, 483], [252, 449], [80, 377]].map(([x, y]) => ({ x, y, w: 70, h: 44 })), 4, 386, 100, 840);
+  for (const a of s) {
+    assert.ok(a.x - a.w / 2 >= 4 && a.x + a.w / 2 <= 386 && a.y - a.h >= 100 && a.y <= 840, 'label on screen');
+    for (const b of s) if (a !== b) assert.ok(Math.abs(a.x - b.x) >= (a.w + b.w) / 2 || Math.abs(a.y - b.y) >= Math.min(a.h, b.h), 'labels apart');
+  }
+}

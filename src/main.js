@@ -9,11 +9,12 @@ import { ai, initAI, classify, benchmark, ensureGPU, LOCAL } from './ai.js';
 import { DRAWABLES, interpret, SURE } from './drawables.js';
 import * as hud from './hud.js';
 import { unlock, setRain, sfx, setMuted, isMuted, onMuteChange } from './audio.js';
-import { createDiorama } from './diorama.js';
+import { createDiorama, spreadLabels } from './diorama.js';
 import { tickLook, OLD, toon, outline, cloudGeometry, setInk } from './look.js';
 import { createSwipe, chooseGuess } from './input.js';
 import { sideOf, favouriteSide } from './director.js';
 import { BADGES, newBadges } from './badges.js';
+import { animatePerson } from './models.js';
 
 const { $ } = hud;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1538,19 +1539,16 @@ function titleFrame(dt) {
   // read the layout once, then write: a read after a write would force a layout per label
   const top = $('title').querySelector('.title-head').getBoundingClientRect().bottom, bottom = $('title').querySelector('.ward-pick').getBoundingClientRect().top;
   const rect = world.renderer.domElement.getBoundingClientRect(), tags = [...$('cloud-tags').children];
-  const sizes = tags.map((b) => [b.offsetWidth, b.offsetHeight]);
-  diorama.setBand(top + 44, bottom - 10); // the camera frames every cloud and label in this strip
+  const sizes = tags.map((b) => [b.offsetWidth, b.offsetHeight + (b.querySelector('.sticker') ? 12 : 0)]); // the sticker rides on top: count it
+  if (closed($('enter'))) diorama.setBand(top + 44, bottom - 10); // the camera frames every cloud and label in this strip (held still while the card is open, so the island stays put behind it)
   // never off screen or under the title: clamp with a small margin (labels hang above their point)
   const spots = tags.map((_, k) => {
     const at = diorama.labelAt(k, rect), [w, h] = sizes[k];
     return at && { x: Math.min(innerWidth - w / 2 - 8, Math.max(w / 2 + 8, at.x)), y: Math.min(innerHeight - 8, Math.max(top + h + 4, at.y)), w, h };
   });
-  // labels never cover each other: when two overlap, the higher one moves up (a few passes settle five labels)
-  for (let pass = 0; pass < 3; pass++)
-    for (const a of spots) for (const b of spots) {
-      if (!a || !b || a === b || a.y > b.y) continue; // a is the higher one
-      if (Math.abs(a.x - b.x) < (a.w + b.w) / 2 + 2 && b.y - b.h - 2 < a.y) a.y = b.y - b.h - 2;
-    }
+  // labels never cover each other: two that overlap are pushed apart, half each, along the shorter overlap
+  // (sideways when they sit side by side, up and down when stacked), then kept on screen. A few passes settle six.
+  spreadLabels(spots.filter(Boolean), 4, innerWidth - 4, top + 4, innerHeight - 4);
   tags.forEach((b, k) => {
     const at = spots[k];
     b.hidden = !at || (titlePages[k]?.lv.survive && diorama.revealing); // behind the camera, or the secret cloud still rolling in
@@ -1841,7 +1839,10 @@ function frame(now) {
         : `${name}: waiting`;
       // trapped people jump and wave so the eye finds them; everyone else stands still
       const help = !reduceMotion && (f.state === 'stranded' || f.state === 'rising');
-      f.mesh.children.forEach((p, k) => (p.position.y = help ? Math.abs(Math.sin(world.time * 6 + k * 1.3)) * 0.3 : 0));
+      f.mesh.children.forEach((p, k) => {
+        p.position.y = help ? Math.abs(Math.sin(world.time * 6 + k * 1.3)) * 0.3 : 0;
+        if (!reduceMotion) animatePerson(p, world.time, help ? 'help' : 'idle'); // waving arms say 'help' without the tag
+      });
       const el = hud.tag(name, text, TAG_CLASS[f.state] || 'caught');
       place3(el, f.house.x + 1.5, groundAt(g.sim, f.house.x, f.house.z) + 4.2, f.house.z + 1.5);
     }

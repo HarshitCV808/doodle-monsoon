@@ -1,5 +1,5 @@
 // Low-poly people and vehicles. Each model is one merged geometry with vertex colours and one shared
-// material, so a crowd of detailed people still costs one draw call per person (and nothing new to download).
+// material, so a crowd of detailed people costs only a few draw calls per person (and nothing new to download).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { toon } from './look.js';
@@ -25,31 +25,53 @@ const once = (key, make) => cache.get(key) || (cache.set(key, make()), cache.get
 // ---- people: legs, raincoat, arms, head with hair; some carry an umbrella ------------------------
 const SKIN = ['#8d5a3b', '#a8714a', '#6e4630', '#b9825a'];
 const COATS = ['#f2c230', '#e86f3c', '#2f9e8f', '#3d6fd1', '#c8382f'];
-function personGeo(k, umbrella) {
+// a resident: the secret ward's figure in 3 draws (body merged, two arms on shoulder joints) so a family of six
+// stays cheap on integrated graphics; the arms wave for help, swing when walking and sway when idle (animatePerson)
+function bodyGeo(k, umbrella) {
   return once(`p${k}${umbrella}`, () => {
     const coat = COATS[k % COATS.length], skin = SKIN[k % SKIN.length], dark = '#2b2f33';
     const parts = [
       part(box(0.11, 0.42, 0.13), dark, [-0.08, 0.21, 0]), part(box(0.11, 0.42, 0.13), dark, [0.08, 0.21, 0]), // legs
-      part(cyl(0.17, 0.27, 0.6, 7), coat, [0, 0.7, 0]), // raincoat
-      part(box(0.09, 0.42, 0.11), coat, [-0.27, 0.72, 0], [0, 0, 0.15]), // left arm
+      part(cyl(0.16, 0.24, 0.52, 7), coat, [0, 0.7, 0]), // raincoat
       part(ball(0.15), skin, [0, 1.13, 0]), // head
       part(ball(0.155), dark, [0, 1.18, -0.03]), // hair
     ];
     if (umbrella) parts.push(part(cyl(0.02, 0.02, 0.75, 4), dark, [0.24, 1.18, 0]), part(new THREE.ConeGeometry(0.62, 0.28, 8), COATS[(k + 2) % COATS.length], [0.24, 1.62, 0]));
-    else parts.push(part(box(0.09, 0.45, 0.11), coat, [0.27, 1.12, 0], [0, 0, -2.6])); // right arm up: waving for help
     return mergeGeometries(parts);
   });
 }
+const armGeo = (k) => once(`arm${k}`, () => part(box(0.09, 0.42, 0.11), COATS[k % COATS.length], [0, -0.21, 0])); // hangs from its joint
+
 export function makePeople(n) {
   const g = new THREE.Group();
   for (let i = 0; i < n; i++) {
-    const p = new THREE.Mesh(personGeo(i % 4, i % 3 === 1), MODEL_MAT);
+    const k = i % 4, umbrella = i % 3 === 1, p = new THREE.Group();
+    p.add(new THREE.Mesh(bodyGeo(k, umbrella), MODEL_MAT));
+    const arm = (x) => {
+      const joint = new THREE.Group();
+      joint.position.set(x, 0.93, 0);
+      joint.add(new THREE.Mesh(armGeo(k), MODEL_MAT));
+      p.add(joint);
+      return joint;
+    };
+    p.userData = { armL: arm(-0.25), armR: arm(0.25), umbrella, phase: i * 1.7 };
+    if (umbrella) p.userData.armR.rotation.z = -2.9; // holding the umbrella up
     p.position.set((i % 3) * 0.8 - 0.8, 0, Math.floor(i / 3) * 0.8);
     p.rotation.y = 0.4 - (i % 3) * 0.3;
     p.scale.setScalar(i === n - 1 && n > 3 ? 0.85 : 1.25); // the last one is a child
     g.add(p);
   }
   return g;
+}
+
+// mode: 'idle' (a slow sway), 'help' (both arms waving over the head), 'walk' (arms swinging)
+export function animatePerson(p, t, mode) {
+  const { armL, armR, umbrella, phase } = p.userData;
+  if (!armL) return;
+  const ph = t + phase;
+  if (mode === 'help') (armL.rotation.set(0, 0, -2.5 + Math.sin(ph * 9) * 0.35)), umbrella || armR.rotation.set(0, 0, 2.5 - Math.sin(ph * 9 + 1) * 0.35);
+  else if (mode === 'walk') (armL.rotation.set(Math.sin(ph * 7) * 0.6, 0, 0)), umbrella || armR.rotation.set(-Math.sin(ph * 7) * 0.6, 0, 0);
+  else (armL.rotation.set(Math.sin(ph * 1.4) * 0.08, 0, -0.08)), umbrella || armR.rotation.set(-Math.sin(ph * 1.4) * 0.08, 0, 0.08);
 }
 
 // ---- vehicles (all face +x) ------------------------------------------------------------------

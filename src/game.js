@@ -294,7 +294,9 @@ export function build(g, key, a, b, strength, strokes) {
     for (const ch of mesh.children) ch.position.sub(c);
     mesh.position.copy(c);
   }
-  inkAll(mesh, { width: 1.8, wobble: 0.9 }); // a wobblier, hand-drawn line than the city's
+  // a thicker, wobblier, hand-drawn line than the city's: the dark ink edge (5.5:1 on grass) is what makes a light
+  // crayon fill readable, since no light colour reaches 3:1 against the mid-green grass
+  inkAll(mesh, { width: 3, wobble: 0.7 });
   world.layer.add(mesh);
   const self = { key, x: line ? (a.x + b.x) / 2 : a.x, z: line ? (a.z + b.z) / 2 : a.z, mesh, strength, at: g.sim.time, ...extra }; // at: for the flood replay
   for (const c of COMBOS) {
