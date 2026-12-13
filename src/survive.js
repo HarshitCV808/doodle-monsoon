@@ -72,8 +72,13 @@ export function surfaceAt(sim, x, z) {
 
 // push a circle out of every box footprint it overlaps (boxes the player stands on top of don't block)
 export function collide(p, solids, r = RADIUS) {
-  for (const s of solids) {
+  for (let pass = 0; pass < 3; pass++) for (const s of solids) {
     if (p.y >= s.top - STEP) continue; // low enough to step onto: floorAt lifts you
+    if (s.thin) { // a pole is round: you slide round it instead of catching on a corner
+      const dx = p.x - s.x, dz = p.z - s.z, d = Math.hypot(dx, dz), min = r + s.hw;
+      if (d < min) d > 1e-6 ? ((p.x = s.x + (dx / d) * min), (p.z = s.z + (dz / d) * min)) : (p.x = s.x + min);
+      continue;
+    }
     const nx = Math.max(s.x - s.hw, Math.min(s.x + s.hw, p.x)), nz = Math.max(s.z - s.hd, Math.min(s.z + s.hd, p.z));
     const dx = p.x - nx, dz = p.z - nz, d2 = dx * dx + dz * dz;
     if (d2 >= r * r) continue;
@@ -322,6 +327,13 @@ function label(text, w = 3) {
   return s;
 }
 
+// a flat glowing ring drawn over everything, for a safe zone's edge
+function ring(r) {
+  const m = new THREE.Mesh(new THREE.RingGeometry(r - 0.35, r, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#8ff0a8', transparent: true, opacity: 0.85, depthTest: false, depthWrite: false }));
+  m.renderOrder = 9;
+  return m;
+}
+
 function buildSafeZones(g) {
   const { level: lv, sim, world } = g, L = world.layer;
   const t = lv.terrace;
@@ -366,7 +378,12 @@ function buildSafeZones(g) {
     inkAll(block);
     inkAll(stairs);
     L.add(block, stairs);
-    g.terrace = { x: t.x, z: t.z, top: top + 0.09, foot: { x: x0, z: z0 + 0.8, y: base } };
+    g.terrace = { x: t.x, z: t.z, top: top + 0.09, foot: { x: x0, z: z0 + 0.8, y: base }, landing: { x: x0, z: z1 - 0.4 } };
+    g.terraceProp = { x: t.x, z: t.z, r: 3.3, mesh: block, top: top + 0.09 }; // fades when it hides you (not while you stand on it)
+    // a glowing ring marks the whole safe roof, stairs' top included
+    g.terraceRing = ring(3.6);
+    g.terraceRing.position.set(t.x - 0.3, top + 0.12, t.z);
+    L.add(g.terraceRing);
     g.terraceSign = label('Safe: roof', 3.2);
     g.terraceSign.position.set(t.x, top + 2.2, t.z);
     L.add(g.terraceSign);
@@ -389,6 +406,10 @@ function buildSafeZones(g) {
     inkAll(truck);
     L.add(truck);
     g.boat = { ...b, truck, crew, here: false, warned: false };
+    g.boatRing = ring(2.6); // where to stand for the boat: faint until it is here
+    g.boatRing.material.opacity = 0.3;
+    g.boatRing.position.set(b.x, surfaceAt(sim, b.x, b.z) + 0.08, b.z);
+    L.add(g.boatRing);
     g.boatSign = label('Rescue boat', 3.2);
     L.add(g.boatSign);
     placeTruck(g, 0);
@@ -531,8 +552,10 @@ function tickSafety(g) {
       b.here = true;
       b.crew.forEach((c) => (c.visible = true));
       g.boatSign.userData.draw('Safe: boat');
+      g.boatRing.material.opacity = 0.85;
       g.events.boat?.();
     }
+    g.boatRing.position.y = surfaceAt(g.sim, b.x, b.z) + 0.08;
     const d = Math.hypot(p.x - b.x, p.z - b.z);
     if (d < 2.6 && !g.slip) {
       if (b.here) return arrive(g, 'boat');
@@ -540,7 +563,8 @@ function tickSafety(g) {
     }
   }
   const tz = g.terrace;
-  if (tz && !g.slip && Math.abs(p.x - tz.x) < 3 && Math.abs(p.z - tz.z) < 3 && p.y > tz.top - 0.15) arrive(g, 'terrace');
+  const onTop = tz && p.y > tz.top - 0.15 && ((Math.abs(p.x - tz.x) < 3 && Math.abs(p.z - tz.z) < 3) || (Math.abs(p.x - tz.landing.x) < 0.75 && Math.abs(p.z - tz.landing.z) < 0.6));
+  if (onTop && !g.slip) arrive(g, 'terrace'); // the roof or the landing at the top of the stairs
 }
 
 // You are safe. Neighbours still walking your path get up to 10 s to catch up before the result
@@ -548,7 +572,7 @@ function tickSafety(g) {
 function arrive(g, where) {
   if (g.arrived) return;
   g.arrived = { where, t: 0 };
-  if (g.followers.some((f) => !f.placed)) g.events.arrived?.();
+  g.events.arrived?.(g.followers.some((f) => !f.placed)); // 'You're safe!', and whether neighbours are still coming
 }
 function tickArrival(g, dt) {
   const a = g.arrived;
@@ -654,7 +678,7 @@ export function startSurvive(world, level, events) {
   buildSafeZones(g);
   buildNeighbours(g);
   buildFx(g);
-  g.props = [...world.props, ...g.neighbours.map((n) => ({ get x() { return n.x; }, get z() { return n.z; }, r: 0.55, mesh: n.mesh }))];
+  g.props = [...world.props, ...(g.terraceProp ? [g.terraceProp] : []), ...g.neighbours.map((n) => ({ get x() { return n.x; }, get z() { return n.z; }, r: 0.55, mesh: n.mesh }))];
   aimStart(g);
   g.mesh.position.set(g.player.x, g.player.y, g.player.z); // in place for the countdown (move() only runs once it ends)
   g.mesh.rotation.y = g.player.heading;
@@ -785,7 +809,9 @@ function move(g, dt) {
   p.speed = speed;
   p.run = run;
   p.moving += ((mag > 0.05 ? 1 : 0) - p.moving) * Math.min(1, dt * 10);
-  cam.fwd = mag > 0.3 && -iz > Math.abs(ix) ? cam.fwd + dt : 0; // how long you have been walking straight ahead
+  // how strongly the view follows you: fully when walking forward, a little when only side-stepping (A/D turns you
+  // slowly), not at all when backing up
+  cam.fwd = mag > 0.3 && -iz > -0.1 ? 0.3 + 0.7 * Math.max(0, -iz / Math.hypot(ix, iz)) : 0;
   p.x = Math.max(1, Math.min(N - 2, p.x));
   p.z = Math.max(1, Math.min(N - 2, p.z));
   // jump / climb: a small hop that clears low ledges
@@ -815,17 +841,19 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 // ---- camera: behind the player, never through a wall ------------------------------------------------
 
-const head = new THREE.Vector3(), want = new THREE.Vector3(), dir = new THREE.Vector3(), CAM_MIN = 2.5;
+const head = new THREE.Vector3(), want = new THREE.Vector3(), dir = new THREE.Vector3(), CAM_MIN = 3;
 export function aimCamera(g, dt, reduceMotion) {
   const p = g.player, cam = g.cam, camera = g.world.camera;
   // The view only turns when you drag it, or eases slowly round behind you after 1 s of walking straight ahead:
   // backing up (S) or side-stepping never swings it, so it can't whip round and turn your controls with it.
+  // While you walk, the view swings round behind you (most of the way in about 1.5 s); backing up (S) never swings
+  // it, so it can't whip round and turn your controls with it. A drag holds the view for 1.5 s.
   const off = wrap(p.heading + Math.PI - cam.yaw);
-  if (cam.fwd > 1 && g.time - cam.dragAt > 2.5 && Math.abs(off) < 1.9) cam.yaw += off * Math.min(1, dt * 0.8);
+  if (cam.fwd > 0 && g.time - cam.dragAt > 1.5 && Math.abs(off) < 1.9) cam.yaw += off * (1 - Math.exp(-dt * 2 * cam.fwd));
   head.set(p.x, p.y + 1.35, p.z);
   want.set(Math.sin(cam.yaw) * Math.cos(cam.pitch), Math.sin(cam.pitch), Math.cos(cam.yaw) * Math.cos(cam.pitch));
   let d = cam.dist * (camera.aspect < 0.9 ? 1.4 : 1); // an upright phone: further back, so the street ahead fits
-  // a wall or tree crown behind you pulls it in, but never closer than 2.5 m: what is still in the way fades (clearView)
+  // a wall or tree crown behind you pulls it in, but never closer than 3 m: what is still in the way fades (clearView)
   const hit = Math.min(rayBoxes(head, want, g.solids, d), rayBoxes(head, want, g.world.canopies, d));
   if (hit < d) d = Math.max(CAM_MIN, hit - 0.25);
   dir.copy(want).multiplyScalar(d).add(head);
@@ -841,11 +869,19 @@ export function aimCamera(g, dt, reduceMotion) {
 // ---- which way to go ------------------------------------------------------------------------------
 
 // where the compass points: the roof (its stairs first), or the boat once it is here and nearer
+// Waypoints: the foot of the stairs, then their top, then the roof. `m` is the walking distance left (metres).
 export function safeTarget(g) {
-  const p = g.player, f = g.terrace.foot, onStairs = Math.hypot(p.x - f.x, p.z - f.z) < 2.5 || p.y > f.y + 0.8;
-  const roof = onStairs ? { name: 'Roof', x: g.terrace.x, z: g.terrace.z } : { name: 'Roof', x: f.x, z: f.z };
-  const boat = g.boat?.here && { name: 'Boat', x: g.boat.x, z: g.boat.z };
-  return boat && Math.hypot(boat.x - p.x, boat.z - p.z) < Math.hypot(roof.x - p.x, roof.z - p.z) ? boat : roof;
+  const p = g.player, tz = g.terrace, f = tz.foot, top = tz.landing, roofAt = { x: tz.x, z: tz.z };
+  const far = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+  // on the stairs = inside their footprint (from just below the first step to the landing), not merely near them:
+  // from beside the flight the arrow must lead round to its foot, not into its side
+  const up = p.y > tz.top - 0.5, onStairs = !up && Math.abs(p.x - f.x) < 0.8 && p.z < f.z + 0.6 && p.z > top.z - 0.6;
+  const roof = up ? { ...roofAt, m: far(p, roofAt) }
+    : onStairs ? { ...top, m: far(p, top) + far(top, roofAt) }
+    : { x: f.x, z: f.z, m: far(p, f) + far(f, top) + far(top, roofAt) };
+  roof.name = 'Roof';
+  const boat = g.boat?.here && { name: 'Boat', x: g.boat.x, z: g.boat.z, m: far(p, g.boat) };
+  return boat && boat.m < roof.m ? boat : roof;
 }
 // the screen angle (clockwise from straight ahead) from the player to a point, for a camera at yaw
 export function bearing(p, t, yaw) {
@@ -901,7 +937,7 @@ function segDist(x, z, a, b) {
 }
 export function clearView(g, from, to) {
   for (const pr of g.props) {
-    const block = segDist(pr.x, pr.z, from, to) < pr.r;
+    const block = segDist(pr.x, pr.z, from, to) < pr.r && !(pr.top && g.player.y > pr.top - 0.5);
     if (block !== !!pr.faded) setFaded(pr, block);
   }
 }
@@ -1024,7 +1060,7 @@ export function attachInput(g, el, touch) {
   const pdown = (e) => {
     if (e.pointerType !== 'mouse' && e.clientX < innerWidth / 2) return;
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
-    el.setPointerCapture?.(e.pointerId);
+    try { el.setPointerCapture(e.pointerId); } catch {} // the pointer can already be gone (a fast tap)
   };
   const pmove = (e) => {
     if (!drag || e.pointerId !== drag.id) return;
@@ -1049,7 +1085,7 @@ export function attachInput(g, el, touch) {
     sid = e.pointerId;
     const r = stick.getBoundingClientRect();
     sc = { x: r.left + r.width / 2, y: r.top + r.height / 2, r: r.width / 2 };
-    stick.setPointerCapture(e.pointerId);
+    try { stick.setPointerCapture(e.pointerId); } catch {}
     smove(e);
   };
   const smove = (e) => {
@@ -1058,7 +1094,8 @@ export function attachInput(g, el, touch) {
     const m = Math.hypot(x, z);
     if (m > 1) (x /= m), (z /= m);
     g.input.stick = { x, z };
-    knob.style.transform = `translate(${x * sc.r * 0.6}px, ${z * sc.r * 0.6}px)`;
+    const reach = sc.r - knob.offsetWidth / 2, px = Math.min(m * sc.r, reach) / (Math.hypot(x, z) || 1); // under your thumb, up to the rim
+    knob.style.transform = `translate(${x * px}px, ${z * px}px)`;
   };
   const sup = (e) => {
     if (e.pointerId !== sid) return;

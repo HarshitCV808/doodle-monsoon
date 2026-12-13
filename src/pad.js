@@ -42,7 +42,7 @@ export function createPad(canvas, { onStrokesChanged }) {
 
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button > 0) return;
-    canvas.setPointerCapture(e.pointerId);
+    try { canvas.setPointerCapture(e.pointerId); } catch {} // a pointer already gone must not stop the stroke
     clearTimeout(timer);
     cur = [pt(e)];
     strokes.push(cur);

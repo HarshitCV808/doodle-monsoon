@@ -690,11 +690,13 @@ const pickFor = (e) => {
   const f = familyAt(e);
   return f ? { x: f.house.x, z: f.house.z, y: groundAt(g.sim, f.house.x, f.house.z) } : pick(world, e.clientX, e.clientY);
 };
+// a pointer can be gone before we capture it (a very fast tap); that must not throw out of the handler
+const capture = (e) => { try { scene.setPointerCapture(e.pointerId); } catch {} };
 scene.addEventListener('pointerdown', (e) => {
   if (mode !== 'play') return;
   if (e.pointerType === 'touch') {
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    scene.setPointerCapture(e.pointerId); // a finger that slides over the notebook still reports its lift, so none is left behind
+    capture(e); // a finger that slides over the notebook still reports its lift, so none is left behind
     taps++;
     if (touches.size === 2) {
       // a second finger: this is a pinch or a twist, not a build
@@ -706,7 +708,7 @@ scene.addEventListener('pointerdown', (e) => {
     }
   }
   if (e.button === 2) {
-    scene.setPointerCapture(e.pointerId);
+    capture(e);
     return (turn = { x: e.clientX, yaw: world.view.yaw, moved: false });
   }
   if (e.button > 0) return;
@@ -714,7 +716,7 @@ scene.addEventListener('pointerdown', (e) => {
   if (!p || (g.sim.clog && clearFoam(g, p))) return; // clicking the foam clears the drain, whatever tool is picked
   if (!choice) return hint(e, noToolHint()); // never a silent click
   if (g.ink < inkCost(choice.key)) return hint(e, 'Not enough ink yet. It refills every second.');
-  scene.setPointerCapture(e.pointerId);
+  capture(e);
   secondClick = !!lineFrom && isLineTool();
   dragFrom = lastPick = p;
 });
@@ -1973,7 +1975,7 @@ function playSurvive(i) {
     notice: (kind, html) => hud.toast(html, 4500),
     joined: (n, k) => (hud.toast(`<b>${n.name}</b> is with you (${k} of 3). Lead the way.`, 3500), sfx.saved()),
     boat: () => (hud.toast('The <b>rescue boat</b> is here, at the top of the main road.', 4500), sfx.horn()),
-    arrived: () => hud.toast('You are safe. Waiting for your neighbours to catch up…', 4000),
+    arrived: (waiting) => hud.toast(`<b>You're safe!</b>${waiting ? ' Waiting for your neighbours to catch up…' : ''}`, 4000),
     notHere: (s) => hud.toast(`The rescue boat is not here yet. It arrives in <b>${s} s</b>. Wait, or climb to the roof.`, 4000),
   });
   $('sv-hud').hidden = false;
@@ -2002,7 +2004,9 @@ function edgeArrows(g) {
   // gauge and pills on the right (desktop), 60 px in from the other edges
   const pills = ['sv-gauge', 'sv-nb', 'sv-boat', 'sv-compass'].map((id) => $(id).getBoundingClientRect()).filter((r) => r.width);
   const top = pills.filter((r) => r.bottom < H / 4), side = pills.filter((r) => r.bottom >= H / 4 && r.left > cx);
-  const fr = { l: 60, r: Math.min(W - 60, ...side.map((r) => r.left - 12)), t: Math.max(60, $('hud').querySelector('.status').getBoundingClientRect().bottom + 24, ...top.map((r) => r.bottom + 12)), b: H - 60 };
+  // a phone pins them to the very edges (60 px in would put them mid-screen there), and above the stick and buttons
+  const inset = W < 600 ? 8 : 60, pad = $('sv-touch').hidden ? null : $('sv-stick').getBoundingClientRect();
+  const fr = { l: inset, r: Math.min(W - inset, ...side.map((r) => r.left - 12)), t: Math.max(inset, $('hud').querySelector('.status').getBoundingClientRect().bottom + 24, ...top.map((r) => r.bottom + 12)), b: pad ? pad.top - 8 : H - inset };
   const shown = [];
   g.neighbours.forEach((n, k) => {
     const el = box.children[k] || box.appendChild(Object.assign(document.createElement('span'), { className: 'sv-edge', innerHTML: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h12M10 4l6 6-6 6"/></svg><b></b>' }));
@@ -2016,7 +2020,7 @@ function edgeArrows(g) {
     if (!off) return;
     if (el.lastChild.textContent !== n.name) el.lastChild.textContent = n.name;
     const w = el.offsetWidth, h = el.offsetHeight; // the whole arrow inside the frame, not just its middle
-    const at = { x: Math.min(fr.r - w / 2, Math.max(fr.l - 40 + w / 2, cx + dx / s)), y: Math.min(fr.b - h / 2, Math.max(fr.t + h / 2, cy + dy / s)), w, h };
+    const at = { x: Math.min(fr.r - w / 2, Math.max(fr.l + (inset > 8 ? -40 : 0) + w / 2, cx + dx / s)), y: Math.min(fr.b - h / 2, Math.max(fr.t + h / 2, cy + dy / s)), w, h };
     // never on top of another arrow: step down (or up, at the bottom) until clear
     for (let i = 0; i < 4 && shown.some((o) => Math.abs(o.x - at.x) < (o.w + at.w) / 2 && Math.abs(o.y - at.y) < (o.h + at.h) / 2 + 4); i++) at.y += at.y > H - 100 ? -(at.h + 6) : at.h + 6;
     shown.push(at);
@@ -2033,7 +2037,8 @@ function surviveFrame(dt) {
   // compass: the doodled arrow turns towards the nearest safe place, as seen from the camera
   const tgt = safeTarget(g);
   $('sv-arrow').style.transform = `rotate(${bearing(g.player, tgt, g.cam.yaw)}rad)`;
-  if ($('sv-target').textContent !== tgt.name) $('sv-target').textContent = tgt.name;
+  const where = `${tgt.name}: ${Math.max(1, Math.round(tgt.m))} m`;
+  if ($('sv-target').textContent !== where) $('sv-target').textContent = where;
   // depth gauge: the fill shows the depth, the current band is marked with an arrow (not colour alone)
   const w = g.water, band = w.depth > 0.9 ? 'danger' : w.depth < 0.03 ? 'dry' : w.rules.band;
   $('sv-fill').style.transform = `scaleY(${Math.min(1, w.depth / 1.2)})`;

@@ -628,7 +628,7 @@ html.style-old #grain { display: none; }
 .enter-first { background: #fbeeb0; border-radius: 8px; padding: 8px 12px; margin: 10px 0 0; }
 #pause:not(.survive) .sv-only, #pause.survive .draw-only { display: none; }
 #hud.survive #perf { display: none; } /* no sketch AI in the on-foot ward */
-.sv-compass { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; margin: 0; padding: 4px 14px 4px 6px; background: #fffdf6; color: #1b1e22; border: 2px solid #1b1e22; border-radius: 999px; font-weight: 600; z-index: 3; }
+.sv-compass { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); white-space: nowrap; display: flex; align-items: center; gap: 8px; margin: 0; padding: 4px 14px 4px 6px; background: #fffdf6; color: #1b1e22; border: 2px solid #1b1e22; border-radius: 999px; font-weight: 600; z-index: 3; }
 .sv-compass svg { width: 34px; height: 34px; }
 .sv-compass path { fill: #f2c230; stroke: #1b1e22; stroke-width: 2.5; stroke-linejoin: round; transform-origin: 20px 20px; transform-box: view-box; }
 @media (max-aspect-ratio: 9/10) { /* after the base rule, so it wins */
