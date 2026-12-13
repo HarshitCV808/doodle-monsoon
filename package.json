@@ -8,7 +8,7 @@
     "prebuild": "node scripts/sim.test.mjs",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node scripts/sim.test.mjs",
+    "test": "node scripts/sim.test.mjs && node scripts/survive.test.mjs",
     "deploy": "sh scripts/deploy.sh",
     "package:windows": "sh scripts/package-windows.sh"
   },

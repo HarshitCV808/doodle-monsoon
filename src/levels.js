@@ -174,12 +174,12 @@ export const SURVIVE = ward({
   survive: true,
   blurb: 'You are on foot in a flooding street. Help your neighbours and get to higher ground.',
   duration: 180,
-  rain: 0.0035,
+  rain: 0.0012,
   goal: { text: 'Reach the apartment terrace or the rescue boat', hint: 'The short streets flood first. Take the high road if they are deep.', check: (r) => r.reached },
   taunt: "You've drawn walls from up there. Let's see you walk through me.",
   shape: (x, z) =>
     1.6 + 0.028 * x + 0.022 * (63 - z) + 0.9 * gauss(x, z, 56, 40, 7) + 0.8 * gauss(x, z, 52, 12, 8) + 0.7 * gauss(x, z, 10, 28, 9)
-    - 1.0 * gauss(x, z, 30, 50, 9) - 1.6 * gauss(x, z, 30, 32, 3),
+    + 0.6 * gauss(x, z, 11, 41, 6) - 0.8 * gauss(x, z, 30, 50, 9) - 1.1 * gauss(x, z, 30, 32, 3),
   roads: [
     { seg: [10, 50, 50, 50], w: 1.2, depth: 0.3 }, // the low street: the shortest way east, in a hollow
     { seg: [50, 50, 56, 42], w: 1.2, depth: 0.2 },
@@ -190,7 +190,8 @@ export const SURVIVE = ward({
     { seg: [10, 31, 22, 23], w: 0.6, depth: 0.05 }, // a shortcut lane, past a fallen power line
   ],
   canals: [],
-  outlets: [{ x: 0, z: 56, r: 2.5, rate: 0.15 }],
+  // storm drains keep up with steady rain, not with a cloudburst: that is when the underpass and low street fill
+  outlets: [{ x: 0, z: 56, r: 2.5, rate: 0.15 }, { x: 30, z: 32, r: 2, rate: 0.04 }, { x: 30, z: 50, r: 3, rate: 0.015 }],
   keepClear: [[26, 28, 34, 36], [48, 8, 58, 16], [52, 36, 60, 44], [14, 22, 20, 28]], // underpass, terrace stairs, boat landing, wire
   houses: [
     { x: 12, z: 52, people: 0, family: 'Your house', note: '', home: true },
@@ -203,10 +204,15 @@ export const SURVIVE = ward({
   manholes: [{ x: 24, z: 50 }, { x: 37, z: 50 }],
   wire: { x: 16, z: 26, r: 2 }, // 2 m danger radius, at the player's scale (the player is drawn about 1.7 units tall)
   underpass: { x: 30, z: 32 },
+  // where a rescuer brings you back to (besides your house and wherever a neighbour joins you)
+  checkpoints: [
+    { x: 47.5, z: 16.8, r: 2.5, name: 'the apartment stairs' },
+    { x: 56, z: 46, r: 2.5, name: 'the main road' },
+  ],
   bursts: [
-    { at: 6, x: 30, z: 50, r: 9, rate: 0.03, len: 16 },
-    { at: 28, x: 30, z: 32, r: 5, rate: 0.07, len: 26 },
-    { at: 45, x: 34, z: 50, r: 9, rate: 0.04, len: 18 },
+    { at: 18, x: 30, z: 50, r: 9, rate: 0.03, len: 20 }, // the low street goes first ...
+    { at: 44, x: 30, z: 32, r: 6, rate: 0.1, len: 24 }, // ... then the underpass: deep and fast by about 60 s
+    { at: 48, x: 34, z: 50, r: 9, rate: 0.04, len: 18 },
     { at: 80, x: 14, z: 30, r: 6, rate: 0.02, len: 10 },
     { at: 110, x: 40, z: 46, r: 10, rate: 0.035, len: 20 },
     { at: 140, x: 22, z: 30, r: 8, rate: 0.03, len: 15 },

@@ -1,6 +1,6 @@
 import { createWorld, render, syncWater, pick, toScreen, groundAt, THREE } from './world.js';
 import { LEVELS, PRACTICE, ENDLESS, SURVIVE } from './levels.js';
-import { startSurvive, updateSurvive, aimCamera, attachInput } from './survive.js';
+import { startSurvive, updateSurvive, aimCamera, attachInput, SLIP } from './survive.js';
 import { idx } from './sim.js';
 import { startLevel, update, build, inkCost, lineCells, jobStatus, clearFoam, COMBOS, INK } from './game.js';
 import { createPad } from './pad.js';
@@ -1578,6 +1578,7 @@ function toTitle() {
   $('scene').setAttribute('aria-label', '3D city of Bengaluru: each rain cloud is a level');
   world.follow = false;
   $('hud').classList.remove('survive');
+  $('sv-hud').hidden = $('sv-slip').hidden = $('sv-debug').hidden = $('sv-touch').hidden = true;
   detachSurvive();
   renderTitle();
   if (!$('boot')) revealSecret();
@@ -1628,7 +1629,14 @@ function playSurvive(i) {
   stopTutorial();
   closePause();
   detachSurvive();
-  g = startSurvive(world, SURVIVE, { over: showSurvive });
+  g = startSurvive(world, SURVIVE, {
+    over: showSurvive,
+    slip: (s) => ($('sv-tip').textContent = s.tip),
+    checkpoint: (c) => hud.toast(`Checkpoint: <b>${c.name}</b>. A rescuer will bring you back here.`, 3000),
+  });
+  $('sv-hud').hidden = false;
+  $('sv-debug').hidden = !DEV;
+  svBand = '';
   const touchUI = matchMedia('(pointer: coarse)').matches;
   $('sv-touch').hidden = !touchUI;
   detachSurvive = attachInput(g, $('scene'), { stick: $('sv-stick'), knob: $('sv-stick').firstElementChild, climb: $('sv-climb'), help: $('sv-help') });
@@ -1640,11 +1648,30 @@ function playSurvive(i) {
   countdown = 0;
   startCountdown();
 }
-let detachSurvive = () => {};
+let detachSurvive = () => {}, svBand = '';
+const BAND_SAY = { ankle: 'Water at your ankles', knee: 'Water at your knees: slow down, no running', waist: 'Water at your waist: the current pushes you', danger: 'Too deep: turn back' };
 function surviveFrame(dt) {
   tickCountdown(dt);
   updateSurvive(g, dt);
   aimCamera(g, dt, reduceMotion);
+  // depth gauge: the fill shows the depth, the current band is marked with an arrow (not colour alone)
+  const w = g.water, band = w.depth > 0.9 ? 'danger' : w.rules.band;
+  $('sv-fill').style.transform = `scaleY(${Math.min(1, w.depth / 1.2)})`;
+  if (band !== svBand) {
+    svBand = band;
+    $('sv-gauge').querySelectorAll('li').forEach((li) => li.classList.toggle('on', li.dataset.band === band));
+    $('sv-gauge').setAttribute('aria-valuetext', BAND_SAY[band]);
+    if (!g.slip) $('sv-live').textContent = BAND_SAY[band];
+  }
+  $('sv-gauge').setAttribute('aria-valuenow', w.depth.toFixed(2));
+  $('sv-warn').hidden = !w.rules.fastWarn;
+  const left = Math.max(0, g.level.duration - g.sim.time);
+  $('sv-time').textContent = clock(Math.ceil(left));
+  // a slip: a short freeze, the page turns paper-white, a rescuer brings you back, the page clears (about 3 s)
+  const s = g.slip;
+  $('sv-slip').hidden = !s;
+  if (s) $('sv-slip').style.opacity = s.t < 0.3 ? 0 : s.t < SLIP.white ? (s.t - 0.3) / (SLIP.white - 0.3) : s.t < 2.4 ? 1 : Math.max(0, (SLIP.back - s.t) / 0.6);
+  if (DEV) $('sv-debug').textContent = `depth ${w.depth.toFixed(2)} m  flow ${w.flow.toFixed(2)} m/s  ${band}${w.rules.slip ? ` slip:${w.rules.slip}` : ''}\ncheckpoint ${g.checkpoint.name}  slips ${g.slips}\nfollowers ${(g.followers || []).length}/3  time ${g.sim.time.toFixed(1)} s\nxz ${g.player.x.toFixed(1)}, ${g.player.z.toFixed(1)}`;
   syncWater(world, g.sim, dt);
   $('clock-bar').style.transform = `scaleX(${Math.max(0, 1 - g.sim.time / g.level.duration)})`;
   if (idle > IDLE_PLAY) toTitle();
@@ -1652,6 +1679,7 @@ function surviveFrame(dt) {
 function showSurvive(r) {
   mode = 'result';
   detachSurvive();
+  $('sv-hud').hidden = $('sv-slip').hidden = $('sv-debug').hidden = true;
   $('hud').hidden = true;
   countdown = 0;
   showCount('');

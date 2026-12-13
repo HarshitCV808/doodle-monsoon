@@ -21,6 +21,53 @@ export function heightAt(sim, x, z) {
   return (g[i] * (1 - fx) + g[i + 1] * fx) * (1 - fz) + (g[i + N] * (1 - fx) + g[i + N + 1] * fx) * fz;
 }
 
+// ---- water --------------------------------------------------------------------------------------
+
+export const BANDS = [
+  { id: 'ankle', upTo: 0.15, speed: 1, run: true },
+  { id: 'knee', upTo: 0.45, speed: 0.6, run: false },
+  { id: 'waist', upTo: 0.9, speed: 0.35, run: false },
+  { id: 'danger', upTo: Infinity, speed: 0.35, run: false },
+];
+export const FAST = 0.6; // m/s: faster than this at knee depth or more knocks you over
+export const FAST_WARN = 0.35; // m/s: the warning (streaks, rushing sound) comes before the danger point
+export const DEEP = 0.9; // m
+
+// The flood-safety rules, in one place: depth (m) and flow speed (m/s) at your feet -> how you can move.
+// push: how hard the flow carries you sideways, as a fraction of the flow speed (only from waist deep).
+// slip: why you would be knocked off your feet ('deep', 'fast'), or null.
+export function waterRules(depth, flow) {
+  const band = BANDS.find((b) => depth < b.upTo);
+  const wading = depth >= BANDS[0].upTo;
+  const slip = depth > DEEP ? 'deep' : wading && flow > FAST ? 'fast' : null;
+  return { band: band.id, speed: band.speed, run: band.run, push: band.id === 'waist' ? 0.5 : 0, slip, fastWarn: wading && flow > FAST_WARN && !slip };
+}
+
+// Water speed and direction at a point, from how much water the sim moved between neighbouring cells last tick.
+// out[i*4+d] is the depth that left cell i towards neighbour d; the net of that across a cell, over its depth, is
+// how fast the water crosses it (cells per tick), and a cell is about 8 m.
+// The sim's pipes are not real hydraulics, so FLOW_CAL scales its flux to street-flood speeds: sheet flow down a
+// slope reads 0.2-0.5 m/s, the run-off from a cloudburst 0.6+. Checked against the level in scripts/survive.test.mjs.
+const CELL_M = 8, FLOW_CAL = 0.12;
+export function flowAt(sim, x, z, tick = TICK) {
+  const cx = Math.round(Math.max(1, Math.min(N - 2, x))), cz = Math.round(Math.max(1, Math.min(N - 2, z)));
+  const o = sim.out, i = cz * N + cx, w = i - 1, e = i + 1, n = i - N, s = i + N;
+  // DIRS order in sim.js: +x, -x, +z, -z
+  const qx = (o[i * 4] + o[w * 4] - o[i * 4 + 1] - o[e * 4 + 1]) / 2;
+  const qz = (o[i * 4 + 2] + o[n * 4 + 2] - o[i * 4 + 3] - o[s * 4 + 3]) / 2;
+  if (sim.water[i] < 0.02) return { vx: 0, vz: 0, speed: 0 };
+  const k = (CELL_M / tick / Math.max(sim.water[i], 0.05)) * FLOW_CAL;
+  return { vx: qx * k, vz: qz * k, speed: Math.hypot(qx, qz) * k };
+}
+
+// water surface between cell centres (ground + water, bilinear), so depth at your legs changes smoothly
+export function surfaceAt(sim, x, z) {
+  const cx = Math.max(0, Math.min(N - 1.001, x)), cz = Math.max(0, Math.min(N - 1.001, z));
+  const x0 = Math.floor(cx), z0 = Math.floor(cz), fx = cx - x0, fz = cz - z0, i = z0 * N + x0, g = sim.ground, w = sim.water;
+  const s = (j) => g[j] + w[j];
+  return (s(i) * (1 - fx) + s(i + 1) * fx) * (1 - fz) + (s(i + N) * (1 - fx) + s(i + N + 1) * fx) * fz;
+}
+
 // push a circle out of every box footprint it overlaps (boxes the player stands on top of don't block)
 export function collide(p, solids, r = RADIUS) {
   for (const s of solids) {
@@ -41,6 +88,17 @@ export function collide(p, solids, r = RADIUS) {
   }
 }
 
+// ---- safety slips: a rescuer pulls you out, and you learn one real rule ------------------------------
+
+export const TIPS = {
+  fast: 'Never walk through moving water. Even 15 cm can knock an adult off their feet.',
+  deep: 'If the water is above your knees, stop. Turn back and take the higher road.',
+  manhole: 'Floodwater hides open drains and manholes. Walk only where you can see the ground.',
+  wire: 'Stay far away from fallen power lines and electric poles in water.',
+  underpass: 'Underpasses fill first. Head for higher ground instead.',
+};
+export const SLIP = { white: 1.2, back: 3 }; // s: the screen is paper-white at 1.2 s, you are back at the checkpoint at 3 s
+
 // ---- the level ------------------------------------------------------------------------------------
 
 export function startSurvive(world, level, events) {
@@ -56,10 +114,57 @@ export function startSurvive(world, level, events) {
     cam: { yaw: 0, pitch: 0.42, dist: 5.2, dragAt: -99, pos: new THREE.Vector3(), snap: true },
     input: { x: 0, z: 0, run: false, jump: false, help: false, stick: null },
     time: 0,
+    water: { depth: 0, flow: 0, vx: 0, vz: 0, rules: waterRules(0, 0) },
+    danger: 0, // s spent in water that would knock you over: a short grace, so one bad sample is not a slip
+    slip: null, slips: 0, tips: [],
+    checkpoint: { ...start, name: 'your house' },
   };
   g.mesh = makePerson({ coat: '#e0444e', scale: 1.3 });
   world.layer.add(g.mesh);
+  // a white line round your legs where the water meets them
+  g.waterline = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.3, 18).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthWrite: false }));
+  g.waterline.visible = false;
+  world.layer.add(g.waterline);
   return g;
+}
+
+// the safest spot near a point: least water, then nearest, never inside a building
+export function safeNear(g, at, r = 5) {
+  let best = null, score = Infinity;
+  for (let dz = -r; dz <= r; dz += 0.5)
+    for (let dx = -r; dx <= r; dx += 0.5) {
+      const x = at.x + dx, z = at.z + dz, d = Math.hypot(dx, dz);
+      if (d > r || x < 1 || z < 1 || x > N - 2 || z > N - 2) continue;
+      if (g.solids.some((s) => Math.abs(x - s.x) < s.hw + RADIUS && Math.abs(z - s.z) < s.hd + RADIUS)) continue;
+      const depth = Math.max(0, surfaceAt(g.sim, x, z) - heightAt(g.sim, x, z)), sc = depth * 20 + d * 0.3;
+      if (sc < score) (score = sc), (best = { x, z });
+    }
+  return best || { x: at.x, z: at.z };
+}
+
+export function slipOver(g, why) {
+  if (g.slip || g.over) return;
+  const tip = TIPS[why] || TIPS.fast;
+  g.slip = { t: 0, why, tip };
+  g.slips++;
+  if (!g.tips.includes(tip)) g.tips.push(tip);
+  g.danger = 0;
+  g.events.slip?.(g.slip);
+}
+
+function tickSlip(g, dt) {
+  const s = g.slip;
+  const before = s.t;
+  s.t += dt;
+  if (before < SLIP.white && s.t >= SLIP.white) {
+    // behind the white page: back to the last checkpoint (or the driest spot next to it, if it has flooded since)
+    const at = safeNear(g, g.checkpoint);
+    Object.assign(g.player, { x: at.x, z: at.z, y: heightAt(g.sim, at.x, at.z), vy: 0 });
+    g.cam.yaw = g.player.heading + Math.PI;
+    g.cam.snap = true;
+    g.events.back?.(at);
+  }
+  if (s.t >= SLIP.back) g.slip = null;
 }
 
 export function updateSurvive(g, dt) {
@@ -71,24 +176,51 @@ export function updateSurvive(g, dt) {
     stormStep(g.sim, g.level);
     if (g.sim.time >= g.level.duration) finish(g, 'time');
   }
+  if (g.slip) tickSlip(g, dt);
   move(g, Math.min(dt, 0.05));
+  if (!g.slip) feelWater(g, Math.min(dt, 0.05));
+  for (const c of g.level.checkpoints || [])
+    if (g.checkpoint.name !== c.name && Math.hypot(g.player.x - c.x, g.player.z - c.z) < c.r) setCheckpoint(g, c);
 }
+
+export function setCheckpoint(g, c) {
+  g.checkpoint = { x: c.x, z: c.z, name: c.name };
+  g.events.checkpoint?.(g.checkpoint);
+}
+
+// depth and flow at your legs -> the rules -> pushed by the current, or knocked over
+function feelWater(g, dt) {
+  const p = g.player, w = g.water;
+  w.depth = Math.max(0, surfaceAt(g.sim, p.x, p.z) - p.y);
+  const f = flowAt(g.sim, p.x, p.z);
+  w.flow = f.speed;
+  w.vx = f.vx;
+  w.vz = f.vz;
+  w.rules = waterRules(w.depth, w.flow);
+  if (w.rules.push) (p.x += f.vx * w.rules.push * dt), (p.z += f.vz * w.rules.push * dt);
+  g.danger = w.rules.slip ? g.danger + dt : Math.max(0, g.danger - dt * 2);
+  if (g.danger > 0.4) slipOver(g, w.rules.slip === 'deep' && near(p, g.level.underpass, 5) ? 'underpass' : w.rules.slip);
+  g.waterline.visible = w.depth > 0.03 && w.depth < 1.6;
+  if (g.waterline.visible) g.waterline.position.set(p.x, p.y + w.depth + 0.01, p.z);
+}
+const near = (p, o, r) => !!o && Math.hypot(p.x - o.x, p.z - o.z) < r;
 
 function finish(g, why) {
   g.over = true;
-  g.events.over?.({ why, level: g.level, time: g.sim.time, reached: why === 'safe', stars: [why === 'safe', false, false] });
+  g.events.over?.({ why, level: g.level, time: g.sim.time, reached: why === 'safe', slips: g.slips, tips: g.tips, stars: [why === 'safe', false, g.slips === 0] });
 }
 
 // ---- moving -----------------------------------------------------------------------------------
 
 function move(g, dt) {
-  const p = g.player, inp = g.input, cam = g.cam;
+  const p = g.player, inp = g.input, cam = g.cam, rules = g.water.rules;
   // stick/keys are relative to the camera: up is "away from the camera"
   let ix = inp.x, iz = inp.z;
   if (inp.stick) (ix = inp.stick.x), (iz = inp.stick.z);
+  if (g.slip) ix = iz = 0; // frozen while a rescuer pulls you out
   const mag = Math.min(1, Math.hypot(ix, iz));
-  const run = (inp.run || (inp.stick && mag > 0.95)) && mag > 0.1;
-  const speed = mag * (run ? SPEED.run : SPEED.walk);
+  const run = (inp.run || (inp.stick && mag > 0.95)) && mag > 0.1 && rules.run; // no running in knee-deep water
+  const speed = mag * (run ? SPEED.run : SPEED.walk) * rules.speed;
   if (mag > 0.05) {
     const fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw), h = Math.hypot(ix, iz); // camera forward on the ground; right is (-fz, fx)
     const dx = (fx * -iz - fz * ix) / h, dz = (fz * -iz + fx * ix) / h;
@@ -103,7 +235,7 @@ function move(g, dt) {
   p.x = Math.max(1, Math.min(N - 2, p.x));
   p.z = Math.max(1, Math.min(N - 2, p.z));
   // jump / climb: a small hop that clears low ledges
-  if (inp.jump && p.grounded) (p.vy = JUMP), (p.grounded = false);
+  if (inp.jump && p.grounded && !g.slip) (p.vy = JUMP), (p.grounded = false);
   inp.jump = false;
   p.vy -= GRAVITY * dt;
   p.y += p.vy * dt;

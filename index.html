@@ -123,6 +123,22 @@
         </div>
       </header>
 
+      <div id="sv-hud" class="sv-hud" hidden>
+        <p class="sv-time" role="timer" aria-label="Time left"><span id="sv-time">3:00</span></p>
+        <div class="sv-gauge" id="sv-gauge" role="meter" aria-label="Water at your legs" aria-valuemin="0" aria-valuemax="1.2" aria-valuenow="0">
+          <div class="sv-tube" aria-hidden="true"><span id="sv-fill"></span></div>
+          <ol aria-hidden="true">
+            <li data-band="danger"><b>Danger</b><small>swept away</small></li>
+            <li data-band="waist"><b>Waist</b><small>slow, pushed</small></li>
+            <li data-band="knee"><b>Knee</b><small>slow, no running</small></li>
+            <li data-band="ankle"><b>Ankle</b><small>normal</small></li>
+          </ol>
+        </div>
+        <p id="sv-warn" class="sv-warn" hidden><svg viewBox="0 0 24 16" aria-hidden="true"><path d="M2 4h12M6 8h16M2 12h12"/></svg>Fast water</p>
+        <p id="sv-live" class="sr-only" aria-live="polite"></p>
+      </div>
+      <div id="sv-slip" class="sv-slip" role="alert" hidden><div><h2>A rescuer pulled you out</h2><p id="sv-tip"></p></div></div>
+      <pre id="sv-debug" class="sv-debug" hidden></pre>
       <div id="sv-touch" class="sv-touch" hidden>
         <div id="sv-stick" class="sv-stick" aria-label="Move" role="img"><span></span></div>
         <div class="sv-buttons">

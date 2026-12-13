@@ -1,0 +1,54 @@
+// Survive the Flood: the safety rules, the flow estimate, and the level's timing. Run: npm test
+import assert from 'node:assert/strict';
+import { createSim, N } from '../src/sim.js';
+import { SURVIVE } from '../src/levels.js';
+import { freshLevel, stormStep, TICK } from '../src/storm.js';
+import { waterRules, flowAt, surfaceAt, heightAt } from '../src/survive.js';
+
+// ---- the water rules: depth (m) and flow (m/s) -> how you may move
+const r = waterRules;
+assert.deepEqual([r(0, 0).band, r(0, 0).speed, r(0, 0).run], ['ankle', 1, true]);
+assert.equal(r(0.149, 2).slip, null, 'ankle-deep water never knocks you over, however fast');
+assert.deepEqual([r(0.15, 0).band, r(0.15, 0).speed, r(0.15, 0).run], ['knee', 0.6, false]);
+assert.deepEqual([r(0.5, 0).band, r(0.5, 0).speed, r(0.5, 0).run, r(0.5, 0).push > 0], ['waist', 0.35, false, true]);
+assert.equal(r(0.3, 0).push, 0, 'the current only pushes you from waist deep');
+assert.equal(r(0.9, 0).slip, null, '0.9 m is the limit, not over it');
+assert.equal(r(0.91, 0).slip, 'deep');
+assert.equal(r(0.2, 0.61).slip, 'fast', 'fast water at knee depth knocks you over');
+assert.equal(r(0.2, 0.6).slip, null);
+assert.equal(r(0.2, 0.4).fastWarn, true, 'the warning comes before the danger');
+assert.equal(r(0.2, 0.7).fastWarn, false, 'no warning once it is a slip');
+assert.equal(r(0.05, 0.7).fastWarn, false);
+
+// ---- flowAt: a still pond reads 0; water moving +x reads +x
+{
+  const lv = freshLevel(SURVIVE), sim = createSim(lv), i = 20 * N + 20;
+  sim.water.fill(0);
+  sim.out.fill(0);
+  sim.water[i] = 0.4;
+  assert.equal(flowAt(sim, 20, 20).speed, 0);
+  sim.out[i * 4] = 0.01; // leaving towards +x
+  const f = flowAt(sim, 20, 20);
+  assert.ok(f.vx > 0 && f.vz === 0 && f.speed > 0, 'flow points the way the water left');
+  sim.water[i] = 0.01;
+  assert.equal(flowAt(sim, 20, 20).speed, 0, 'a film of water has no current');
+}
+
+// ---- the level: the low street goes first, the underpass floods by about 60 s, the high road stays walkable
+{
+  const lv = freshLevel(SURVIVE), sim = createSim(lv);
+  const depth = (x, z) => Math.max(0, surfaceAt(sim, x, z) - heightAt(sim, x, z));
+  const at = {};
+  while (sim.time < lv.duration - 1e-6) {
+    stormStep(sim, lv);
+    const t = Math.round(sim.time / TICK) * TICK;
+    if ([20, 65, 120, 179].some((s) => Math.abs(t - s) < 1e-6))
+      at[Math.round(t)] = { low: depth(30, 50), under: depth(30, 32), high: Math.max(depth(11, 40), depth(10.5, 30), depth(25, 19), depth(40, 18)), start: depth(13.5, 49.4) };
+  }
+  assert.ok(at[20].under < 0.9, 'the underpass is not yet a trap at 20 s');
+  assert.ok(at[65].low > 0.9, `the low street is impassable by about 60 s (${at[65].low.toFixed(2)})`);
+  assert.ok(at[65].under > 0.9, `the underpass is flooded by about 60 s (${at[65].under.toFixed(2)})`);
+  assert.ok(at[120].high < 0.3, `the high road stays at most knee-deep (${at[120].high.toFixed(2)})`);
+  assert.ok(at[20].start < 0.15, 'you start dry-footed');
+}
+console.log('survive ok');
