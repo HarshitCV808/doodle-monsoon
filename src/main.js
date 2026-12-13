@@ -191,7 +191,8 @@ $('bench').onclick = async () => {
 
 // ---- badges: earned on the result screen, collected on the title -------------------------------------------
 const myBadges = () => { try { return JSON.parse(store.get('dm-badges')) || []; } catch { return []; } };
-const badgeChip = (b, have = true) => `<span class="badge${have ? '' : ' locked'}"><i aria-hidden="true">${have ? '★' : '?'}</i><span><b>${b.name}</b>${have ? '' : `<small>${b.how}</small>`}</span></span>`;
+const LOCK = '<svg viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>';
+const badgeChip = (b, have = true) => `<span class="badge${have ? '' : ' locked'}"><i aria-hidden="true">${have ? '★' : LOCK}</i><span><b>${b.name}</b>${have ? '' : `<small><span class="sr-only">Locked. </span>${b.how}</small>`}</span></span>`;
 function awardBadges(r) {
   const have = myBadges(), got = newBadges(r, have);
   store.set('dm-badges', JSON.stringify([...have, ...got.map((b) => b.id)]));
@@ -202,7 +203,21 @@ function awardBadges(r) {
 function renderBadgeCount() {
   $('badges-btn').querySelector('.lbl').textContent = `Badges ${myBadges().length}/${BADGES.length}`;
 }
+// the title's two pop-up panels float over the island (it stays put); one at a time, Esc or a click outside closes them
+const PANELS = [['title-ai', 'ai-test'], ['title-badges', 'badges-btn']];
+function closeTitlePanels(keep) {
+  let closedOne = false;
+  for (const [panel, btn] of PANELS) {
+    if (panel === keep || $(panel).hidden) continue;
+    $(panel).hidden = true;
+    $(btn).setAttribute('aria-expanded', 'false');
+    closedOne = true;
+  }
+  return closedOne;
+}
+addEventListener('pointerdown', (e) => mode === 'title' && !e.target.closest?.('#title-ai, #title-badges, #ai-test, #badges-btn') && closeTitlePanels());
 $('badges-btn').onclick = () => {
+  closeTitlePanels('title-badges');
   const shelf = $('title-badges'), open = shelf.hidden;
   $('badges-btn').setAttribute('aria-expanded', String(open));
   shelf.hidden = !open;
@@ -225,12 +240,39 @@ async function showAIProof(box, sketch) {
   ].filter(([k]) => !res[k]).map(([, name, why]) => `${name}: ${why}.`);
   box.querySelector('p').textContent = `The same sketch, ${n} times on each engine (middle time shown). No drawing ever leaves this computer.${missing.length ? ` ${missing.join(' ')}` : ''}`;
 }
+// 'Test the AI': draw anything and watch it guess live, with the time each guess took on this laptop; the speed
+// test across engines is one button below, and times your own drawing
+let tryPad = null;
+function openTryAI(box) {
+  box.hidden = false;
+  if (tryPad) return;
+  box.innerHTML = `<h2>Draw anything: the AI guesses</h2>
+    <div class="try-ai"><canvas id="try-pad" aria-label="Draw here with the mouse or your finger; the AI guesses what it is"></canvas>
+    <div><ol id="try-guesses" aria-live="polite"><li class="muted">Try a fence, a river, a boat… or a cat.</li></ol>
+    <p id="try-ms" class="try-ms"></p><button id="try-clear" class="ghost small" type="button">Clear</button></div></div>
+    <button id="try-bench" class="ghost small" type="button">Time it on every engine</button><div id="try-proof"></div>`;
+  tryPad = createPad($('try-pad'), { onStrokesChanged: tryGuess });
+  $('try-clear').onclick = () => tryPad.clear();
+  $('try-bench').onclick = () => showAIProof($('try-proof'), tryPad.strokes);
+}
+async function tryGuess(strokes) {
+  const list = $('try-guesses');
+  if (!strokes.length) return void ((list.innerHTML = '<li class="muted">Try a fence, a river, a boat… or a cat.</li>'), ($('try-ms').textContent = ''));
+  const res = await classify(rasterize(strokes));
+  if (tryPad.strokes !== strokes) return; // drawn on again meanwhile
+  list.innerHTML = res.ranked.slice(0, 3).map((r) => {
+    const k = interpret([r]).key;
+    return `<li><b>${r.label}</b>${k ? ` <span class="muted">→ ${DRAWABLES[k].name.toLowerCase()}</span>` : ''} <span class="pct">${Math.round(r.p * 100)}%</span></li>`;
+  }).join('');
+  $('try-ms').textContent = `${res.ms < 10 ? res.ms.toFixed(1) : Math.round(res.ms)} ms on ${ai.backends[res.backend].device}`;
+}
 $('ai-test').onclick = () => {
+  closeTitlePanels('title-ai');
   const open = $('title-ai').hidden;
   $('ai-test').setAttribute('aria-expanded', String(open));
   if (!open) return void ($('title-ai').hidden = true);
   if (!aiReady) return void (($('title-ai').hidden = false), ($('title-ai').textContent = 'The sketch AI is still loading.'));
-  showAIProof($('title-ai'));
+  openTryAI($('title-ai'));
 };
 
 // ---- camera orbit, shared by the trailer camera and the flood replay ----
@@ -277,6 +319,7 @@ function startReplay() {
   $('result').hidden = true;
   startOrbit();
   $('demo-caption').hidden = false;
+  $('demo-caption').classList.add('replaying');
   $('demo-caption').querySelector('small').textContent = 'Press any key or tap to go back to the results';
 }
 function replayFrame(dt) {
@@ -297,6 +340,7 @@ function endReplay() {
   idle = 0;
   $('demo-caption').hidden = true;
   $('demo-caption').querySelector('small').textContent = DEMO_HINT;
+  $('demo-caption').classList.remove('replaying');
   world.resize();
   $('result').hidden = false;
   $('result').scrollTop = 0; // open on the headline and stars, whatever was scrolled last time
@@ -371,15 +415,24 @@ async function runDemo() {
   }
   if (demo === d && !d.stop) endDemo(false);
 }
-// a key or a tap during the demo: the player takes over this ward; otherwise the demo ends on the title
+// Esc or 'Exit demo' goes back to the title; any other key or a tap starts Ward 1 afresh for the player, from its
+// intro (not the demo's half-built ward)
 function endDemo(takeOver) {
   if (!demo) return;
   demo.stop = true;
   demo = null;
   $('demo-caption').hidden = true;
-  if (!takeOver) turnPage('Doodle Monsoon', toTitle);
+  pad.clear();
+  turnPage(takeOver ? g.level.name : 'Doodle Monsoon', takeOver ? () => play(0) : toTitle);
 }
-for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, (e) => e.isTrusted && (demo ? endDemo(true) : replay && endReplay()), { capture: true });
+for (const ev of ['pointerdown', 'keydown'])
+  addEventListener(ev, (e) => {
+    if (!e.isTrusted || !(demo || replay)) return;
+    if (replay) return endReplay();
+    e.preventDefault();
+    e.stopPropagation(); // the same key or tap must not also draw, build or open a menu in the fresh ward
+    endDemo(!(e.key === 'Escape' || e.target.closest?.('#demo-exit')));
+  }, { capture: true });
 $('demo').onclick = runDemo;
 
 // ---- sketch pad -----------------------------------------------------------------------------
@@ -418,6 +471,10 @@ $('pad').addEventListener('pointermove', (e) => {
 addEventListener('keydown', (e) => {
   if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.target.closest?.('input, textarea')) setMuted(!isMuted());
   if (e.key === 'Escape' && !closed($('enter'))) return closeEnter();
+  if (e.key === 'Escape' && mode === 'title') {
+    const from = PANELS.find(([panel]) => !$(panel).hidden && $(panel).contains(document.activeElement));
+    if (closeTitlePanels()) return from && $(from[1]).focus(); // focus goes back to the button that opened it
+  }
   if (e.key === 'Escape' && titleUp() && picked >= 0) return deselect();
   if (e.key === 'Escape' && mode === 'play' && !paused && cancelLine()) return; // Esc first drops a half-placed line
   if (e.key === 'Escape' && (mode === 'play' || mode === 'survive' || paused)) return paused ? resume() : pause();
@@ -1645,19 +1702,19 @@ function renderTitle() {
       done: i < 0 ? !!store.get('dm-practised') : !lv.endless && store.get(`dm-stars-${lv.id}`) != null,
       kicker: i < 0 ? 'Practice' : lv.endless ? 'Endless' : `Ward ${i + 1}`,
       name: i < 0 ? 'Practice ward' : lv.name,
-      goal: locked ? `Locked: win Ward ${LEVELS.length} (1 star or more) to unlock the storm that never stops.` : i < 0 ? 'Learn the wall, drain, ladder and boat. About 2 minutes.' : lv.goal.text,
+      goal: locked ? `Locked: win Ward ${LEVELS.length} (keep its hospital open with half the people safe) to unlock the storm that never stops.` : i < 0 ? 'Learn the wall, drain, ladder and boat. About 2 minutes.' : lv.goal.text,
       foot: i < 0 ? `<span class="ward-note">${store.get('dm-practised') ? 'done before' : 'start here'}</span>`
         : lv.endless ? `<span class="ward-note">${best ? `best ${Math.floor(best / 60)}:${String(best % 60).padStart(2, '0')}` : ''}</span>`
         : `<span class="ward-stars" aria-label="${stars} of 3 stars">${starText(stars)}</span>`,
     };
   });
   titleRec = recommended();
-  diorama.setDone(titlePages.map((p) => p.done && (p.i < 0 || p.stars >= 1))); // won wards are dry and sunny on the map; a lost one stays rainy
+  diorama.setDone(titlePages.map((p) => p.done && (p.i < 0 || p.lv.endless || wardWon(p.lv.id)))); // won wards are dry and sunny on the map; a lost one stays rainy
   diorama.setSecret(secretOpen() && !!store.get('dm-secret-seen')); // a first unlock is revealed by revealSecret()
   // one label per cloud; clicking a label selects that ward and asks to enter it. A locked one shows a padlock and why.
   // Stickers show progress: 'try again' on a ward played but not won, the stars a ward earned, a tick on the practice,
   // and 'next' on the one to play now.
-  const lost = (p) => p.done && p.i >= 0 && !p.lv.endless && !p.stars;
+  const lost = (p) => p.done && p.i >= 0 && !p.lv.endless && !p.lv.survive && !wardWon(p.lv.id); // played, not won (stars or not)
   const sticker = (p, k) => lost(p) ? '<span class="sticker retry" aria-hidden="true">try again</span>'
     : k === titleRec ? '<span class="sticker next" aria-hidden="true">next</span>'
     : p.done && p.i >= 0 ? `<span class="sticker stars" aria-hidden="true">${starText(p.stars)}</span>`
@@ -1892,7 +1949,8 @@ function titleFrame(dt) {
   // read the layout once, then write: a read after a write would force a layout per label
   const top = $('title').querySelector('.title-head').getBoundingClientRect().bottom, bottom = $('title').querySelector('.ward-pick').getBoundingClientRect().top;
   const rect = world.renderer.domElement.getBoundingClientRect(), tags = [...$('cloud-tags').children];
-  const sizes = tags.map((b) => [b.offsetWidth, b.offsetHeight + (b.querySelector('.sticker') ? 12 : 0)]); // the sticker rides on top: count it
+  // a sticker rides on the top-right corner (10 px out, 13 px up): count it on both sides, as the spread centres labels
+  const sizes = tags.map((b) => (b.querySelector('.sticker') ? [b.offsetWidth + 22, b.offsetHeight + 14] : [b.offsetWidth, b.offsetHeight]));
   if (closed($('enter'))) diorama.setBand(top + 44, bottom - 10); // the camera frames every cloud and label in this strip (held still while the card is open, so the island stays put behind it)
   // never off screen or under the title: clamp with a small margin (labels hang above their point)
   const spots = tags.map((_, k) => {
@@ -2340,8 +2398,10 @@ requestAnimationFrame(frame);
 
 // offline: register the worker now; hand it the files once the AI has loaded (a 15 MB engine still downloading
 // is not yet in the page's resource list, so an earlier hand-over missed it)
+// A failed first fetch of the worker (a slow or busy connection) gets one more try 3 s later.
+const swRegister = () => navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`);
 const swReady = import.meta.env.PROD && 'serviceWorker' in navigator
-  ? navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).then(() => navigator.serviceWorker.ready)
+  ? swRegister().catch(() => new Promise((r) => setTimeout(r, 3000)).then(swRegister)).then(() => navigator.serviceWorker.ready)
   : null;
 swReady?.catch((e) => console.info('Offline mode is not available here:', e.message)); // the game still runs online
 function handOver() {
@@ -2351,7 +2411,11 @@ function handOver() {
       // The badge shows only once the worker says the page, the model and the AI engine are really in its cache.
       const urls = performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.startsWith(location.origin));
       const ch = new MessageChannel();
-      ch.port1.onmessage = ({ data }) => ($('offline').hidden = !['sketch.onnx', '.wasm', location.pathname].every((n) => data.cached.some((u) => u.endsWith(n) || u.includes(`${n}?`))));
+      ch.port1.onmessage = ({ data }) => {
+        const ok = ['sketch.onnx', '.wasm', location.pathname].every((n) => data.cached.some((u) => u.endsWith(n) || u.includes(`${n}?`)));
+        $('offline').hidden = !ok;
+        document.querySelector('.offline-badge').hidden = !ok; // the title's 'Runs offline' only once it is true
+      };
       reg.active.postMessage({ cache: [location.pathname, ...urls] }, [ch.port2]);
     })
     .catch(() => {}); // reported once above

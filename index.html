@@ -255,7 +255,7 @@
           <p class="tagline">Draw it. The AI builds it. The rain tests it.</p>
           <p class="lede">Bengaluru floods every monsoon. Draw what the city needs, and an AI on this laptop builds it.</p>
           <div class="title-actions">
-            <span class="offline-badge">Runs offline</span>
+            <span class="offline-badge" hidden>Runs offline</span>
             <button id="demo" class="ghost small mute" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span class="lbl">Watch a 30-second demo</span></button>
             <button id="ai-test" class="ghost small mute" type="button" aria-expanded="false" aria-controls="title-ai"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/></svg><span class="lbl">Test the AI</span></button>
             <button id="badges-btn" class="ghost small mute" type="button" aria-expanded="false" aria-controls="title-badges"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.3 6-5.4-3.1-5.4 3.1 1.3-6L3.4 9.3l6-.7z"/></svg><span class="lbl">Badges</span></button>
@@ -334,7 +334,7 @@
 
     <div id="page" class="page-turn" aria-hidden="true" hidden><p id="page-label"></p></div>
 
-    <div id="demo-caption" class="demo-caption" role="status" aria-live="polite" hidden><span></span><small>Press any key or tap to play this ward yourself</small></div>
+    <div id="demo-caption" class="demo-caption" role="status" aria-live="polite" hidden><span></span><small>Press any key or tap to play this ward yourself</small><button id="demo-exit" class="ghost small" type="button">Exit demo (Esc)</button></div>
 
     <div id="tip" class="screen" role="dialog" aria-modal="true" aria-labelledby="tip-title" hidden>
       <div class="pause-card tip-card">

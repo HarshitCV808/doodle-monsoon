@@ -369,10 +369,11 @@ export function createDiorama(renderer, ids) {
     },
     // where above a cloud its label goes, in client px (null when behind the camera)
     // where cloud k's label hangs on screen; up: height above the cloud's middle (negative: under it)
+    // The label hangs from where the cloud rests, not where it bobs or lifts on hover: only the cloud moves.
     labelAt(k, r, up = clouds[k].sp.wide ? 2.9 : 2.2) {
       const c = clouds[k];
-      c.grp.getWorldPosition(v); // world: the clouds rise with the island on the hand-off
-      v.y += up * c.grp.scale.x;
+      v.set(c.grp.position.x, c.sp.y + 0.2 + up * 1.1, c.grp.position.z); // x: the secret cloud still rolls in with it
+      if (c.grp.parent) v.applyMatrix4(c.grp.parent.matrixWorld); // world: the clouds rise with the island on the hand-off
       v.project(camera);
       return v.z > 1 ? null : { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
     },

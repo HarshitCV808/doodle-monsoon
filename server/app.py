@@ -9,6 +9,7 @@ http://127.0.0.1:8765/doodle-monsoon/ and opens it: same origin, so no browser p
 """
 import argparse
 import json
+import mimetypes
 import threading
 import time
 import webbrowser
@@ -21,6 +22,13 @@ import uvicorn
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
+
+# Windows reads these from the registry, where .js is often text/plain: the browser then refuses the game's
+# scripts and its offline worker ("An unknown error occurred when fetching the script")
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/javascript", ".mjs")
+mimetypes.add_type("application/wasm", ".wasm")
+mimetypes.add_type("application/json", ".json")
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"  # the built game (in the Windows download, or after `npm run build`)

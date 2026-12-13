@@ -233,7 +233,9 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
 #title { background: linear-gradient(rgba(27, 42, 51, 0.75), transparent 34%, transparent 70%, rgba(27, 42, 51, 0.7)); padding: 20px 0; pointer-events: none; }
 #title button, #title .title-head { pointer-events: auto; }
 .title-card { width: 100%; min-height: 100%; margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
-.title-head { text-align: center; padding-inline: 24px; }
+.title-head { text-align: center; padding-inline: 24px; position: relative; z-index: 6; }
+/* Test the AI and Badges float over the island instead of pushing it down */
+#title-ai, #title-badges { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 8px; max-height: calc(100vh - 220px); overflow: auto; z-index: 6; }
 .title-head .lede { margin-inline: auto; }
 @media (max-height: 900px) { .title-head .lede { display: none; } } /* short screens: the 3D city gets the room; the tagline says it */
 .title-head .title-actions { justify-content: center; }
@@ -356,17 +358,28 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
 .ai-proof svg { display: block; width: min(100%, 360px); margin: 4px 0; }
 .ai-proof p { margin: 4px 0 0; font-size: 0.85rem; color: var(--ink-text); }
 #title-ai { width: min(460px, 92vw); margin: 10px auto 0; background: var(--paper); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35); }
+.try-ai { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: start; margin: 6px 0 10px; }
+#try-pad { width: min(180px, 40vw); aspect-ratio: 1; display: block; touch-action: none; cursor: crosshair; background: rgba(255, 255, 255, 0.75); border: 1.5px dashed rgba(31, 63, 174, 0.45); border-radius: 3px; }
+#try-guesses { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font: 400 1.05rem/1.25 var(--hand); color: var(--ink-text); }
+#try-guesses b { color: var(--ink); }
+#try-guesses .pct { font: 700 0.85rem var(--ui); color: var(--muted); }
+#try-guesses .muted, #title-ai .muted { color: var(--muted); }
+.try-ms { margin: 8px 0; font: 600 0.85rem var(--ui); color: var(--ink-text); font-variant-numeric: tabular-nums; }
 .demo-caption {
   position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 8; width: min(560px, 92vw); padding: 10px 16px; text-align: center;
   background: var(--paper); color: var(--ink-text); border-radius: 8px; border: 2px solid var(--auto); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4); pointer-events: none;
 }
 .demo-caption span { display: block; font: 700 1.25rem/1.25 var(--hand); color: var(--ink); }
 .demo-caption small { display: block; margin-top: 2px; color: var(--muted); }
+#demo-exit { pointer-events: auto; margin-top: 8px; min-height: 36px; }
+.demo-caption.replaying #demo-exit { display: none; }
 .badge { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; border-radius: 999px; background: rgba(31, 63, 174, 0.08); color: var(--ink-text); font-size: 0.9rem; }
 .badge i { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: var(--auto); color: var(--ink); font: 700 1.1rem/1 var(--hand); font-style: normal; }
 .badge b { color: var(--ink); }
-.badge.locked { opacity: 0.55; }
+.badge.locked { background: rgba(36, 50, 74, 0.05); color: var(--muted); } /* no opacity: the words keep 4.5:1 or better */
+.badge.locked b { color: var(--ink-text); }
 .badge.locked i { background: transparent; border: 2px dashed var(--muted); color: var(--muted); }
+.badge.locked i svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 .badges-new { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
 .badges-new:empty { display: none; }
 .badges-new .badge { animation: star-in 300ms var(--ease-out) var(--d, 0ms) backwards; }
