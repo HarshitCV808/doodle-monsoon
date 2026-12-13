@@ -124,9 +124,10 @@
       </header>
 
       <div id="sv-hud" class="sv-hud" hidden>
+        <p class="sv-compass" id="sv-compass"><svg viewBox="0 0 40 40" aria-hidden="true"><path id="sv-arrow" d="M20 4 L31 26 L22 22 L21 36 L19 36 L18 22 L9 26 Z"/></svg><span>Safe place: <b id="sv-target">Roof</b></span></p>
         <p class="sv-time" role="timer" aria-label="Time left"><span id="sv-time">3:00</span></p>
-        <p class="sv-pill" id="sv-nb"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="7" r="3"/><circle cx="17" cy="9" r="2.4"/><path d="M3 21v-3a5 5 0 0 1 10 0v3M13.5 21v-2.5a3.5 3.5 0 0 1 7 0V21"/></svg>Neighbours with you: <b id="sv-nb-n">0/3</b></p>
-        <p class="sv-pill" id="sv-boat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14h18l-3 5H6zM12 3v11M12 4l6 7h-6"/></svg><span id="sv-boat-t">Rescue boat in 1:30</span></p>
+        <p class="sv-pill" id="sv-nb"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="7" r="3"/><circle cx="17" cy="9" r="2.4"/><path d="M3 21v-3a5 5 0 0 1 10 0v3M13.5 21v-2.5a3.5 3.5 0 0 1 7 0V21"/></svg><span class="sv-long">Neighbours with you: </span><b id="sv-nb-n">0/3</b></p>
+        <p class="sv-pill" id="sv-boat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14h18l-3 5H6zM12 3v11M12 4l6 7h-6"/></svg><span class="sv-long">Rescue boat </span><span id="sv-boat-t">in 1:30</span></p>
         <div class="sv-gauge" id="sv-gauge" role="meter" aria-label="Water at your legs" aria-valuemin="0" aria-valuemax="1.2" aria-valuenow="0">
           <div class="sv-tube" aria-hidden="true"><span id="sv-fill"></span></div>
           <ol aria-hidden="true">
@@ -239,24 +240,15 @@
         <p class="enter-kicker" id="enter-kicker"></p>
         <h1 id="enter-title"></h1>
         <p id="enter-goal"></p>
+        <p id="enter-first" class="enter-first" hidden><b>First time?</b> Try the 2-minute practice: it shows the wall, drain, ladder and boat that save people.</p>
         <dl class="enter-facts">
           <div><dt>Your best</dt><dd id="enter-best"></dd></div>
           <div><dt id="enter-tools-label">Tools</dt><dd id="enter-tools"></dd></div>
         </dl>
         <div class="result-actions">
           <button id="enter-go" class="primary" type="button">Enter ward</button>
+          <button id="enter-skip" class="ghost" type="button" hidden></button>
           <button id="enter-cancel" class="ghost" type="button">Cancel</button>
-        </div>
-      </div>
-    </div>
-
-    <div id="ask" class="screen" role="dialog" aria-modal="true" aria-labelledby="ask-title" hidden>
-      <div class="pause-card">
-        <h1 id="ask-title">First time here?</h1>
-        <p>The 2-minute practice shows you the four tools that save people: a wall, a drain, a ladder and a boat.</p>
-        <div class="result-actions">
-          <button id="ask-practice" class="primary" type="button">Play the practice</button>
-          <button id="ask-skip" class="ghost" type="button">Skip to Ward 1</button>
         </div>
       </div>
     </div>
@@ -301,8 +293,10 @@
     <div id="pause" class="screen" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
       <div class="pause-card">
         <h1 id="pause-title">Paused</h1>
-        <p>Draw on the notebook. Pick the AI's guess. Click the map to build it, or use the arrow keys and Enter.</p>
-        <p class="keys">Ctrl+Z undoes a stroke. Delete clears the page. M turns sound on or off. Esc resumes.</p>
+        <p class="draw-only">Draw on the notebook. Pick the AI's guess. Click the map to build it, or use the arrow keys and Enter.</p>
+        <p class="keys draw-only">Ctrl+Z undoes a stroke. Delete clears the page. M turns sound on or off. Esc resumes.</p>
+        <p class="sv-only">Reach the roof or the rescue boat, and bring your neighbours. Stay out of fast and deep water.</p>
+        <p class="keys sv-only">WASD or the arrow keys walk, Shift runs, Space climbs, E helps a neighbour. M turns sound on or off. Esc resumes. On a touch screen: the joystick walks, Climb and Help do the rest, and dragging on the right turns the view.</p>
         <div class="result-actions">
           <button id="resume" class="primary" type="button">Resume</button>
           <button id="restart" class="ghost" type="button">Restart this ward</button>

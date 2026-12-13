@@ -1,6 +1,6 @@
 import { createWorld, render, syncWater, pick, toScreen, groundAt, THREE } from './world.js';
-import { LEVELS, PRACTICE, ENDLESS, SURVIVE } from './levels.js';
-import { startSurvive, updateSurvive, aimCamera, attachInput, stopSurvive, lagging, SLIP, STAR_LINES } from './survive.js';
+import { LEVELS, PRACTICE, ENDLESS, SURVIVE, wonWard } from './levels.js';
+import { startSurvive, updateSurvive, aimCamera, attachInput, stopSurvive, lagging, SLIP, STAR_LINES, safeTarget, bearing } from './survive.js';
 import { idx } from './sim.js';
 import { startLevel, update, build, inkCost, lineCells, jobStatus, clearFoam, COMBOS, INK } from './game.js';
 import { createPad } from './pad.js';
@@ -27,11 +27,13 @@ const diorama = createDiorama(world.renderer, ['practice', 'koramangala', 'silkb
 let g = null, levelIndex = 0, mode = 'title', choice = null, tutorial = null, idle = 0, aiReady = false;
 const SECRET = LEVELS.length + 1; // the secret ward's index, after the endless storm
 const levelAt = (i) => (i === SECRET ? SURVIVE : i < 0 ? PRACTICE : LEVELS[i] || ENDLESS); // -1 is the practice ward, 3 the endless storm
-// finishing the last ward opens both the endless storm and the secret ward
-const wardsDone = () => store.get(`dm-stars-${LEVELS.at(-1).id}`) != null;
+// winning the last ward (1+ star) opens both the endless storm and the secret ward
+const wardsDone = () => wonWard(store.get(`dm-stars-${LEVELS.at(-1).id}`));
 // dev only: ?dev=1&unlock=secret on localhost opens the secret ward without finishing Ward 3
 const DEV = ['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).get('dev') === '1';
 const secretOpen = () => wardsDone() || (DEV && new URLSearchParams(location.search).get('unlock') === 'secret');
+// no drawing in the secret ward, so no practice offer there
+const firstTime = (i) => i >= 0 && i !== SECRET && !store.get('dm-practised');
 const starText = (n) => '★'.repeat(n) + '☆'.repeat(3 - n);
 // grammar for data we don't control: AI labels ('umbrella') and the bus ('Bus 500D is trapped')
 const withA = (label) => (/^the /i.test(label) ? label : `${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${label}`);
@@ -46,6 +48,8 @@ const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode: nothing is remembered */ } },
 };
+// old saves opened both after a lost Ward 3 (0 stars): lock them again, and replay the reveal when it is really won
+if (!wardsDone()) try { localStorage.removeItem('dm-secret-seen'); } catch { /* private mode */ }
 const totals = { safe: 0, total: 0, saved: 0, drawings: 0, ms: 0 };
 
 // ---- AI -------------------------------------------------------------------------------------
@@ -382,8 +386,7 @@ $('pad').addEventListener('pointermove', (e) => {
 
 addEventListener('keydown', (e) => {
   if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.target.closest?.('input, textarea')) setMuted(!isMuted());
-  if (e.key === 'Escape' && !$('enter').hidden) return closeEnter();
-  if (e.key === 'Escape' && !$('ask').hidden) return closeAsk();
+  if (e.key === 'Escape' && !closed($('enter'))) return closeEnter();
   if (e.key === 'Escape' && titleUp() && picked >= 0) return deselect();
   if (e.key === 'Escape' && (mode === 'play' || mode === 'survive' || paused)) return paused ? resume() : pause();
   if (mode !== 'play' || paused) return;
@@ -401,6 +404,7 @@ function pause() {
   wasPaused = g.paused; // the tutorial and the countdown pause the storm too; put back what they had
   g.paused = true;
   focusBefore = document.activeElement;
+  $('pause').classList.toggle('survive', mode === 'survive'); // its own controls, not the notebook's
   $('pause').hidden = false;
   motion($('pause'), [{ opacity: 0 }, { opacity: 1 }], 180);
   motion($('pause').firstElementChild, [{ opacity: 0, transform: 'translateY(12px) scale(0.97)' }, { opacity: 1, transform: 'none' }], 240);
@@ -1280,7 +1284,7 @@ function renderTitle() {
       done: i < 0 ? !!store.get('dm-practised') : !lv.endless && store.get(`dm-stars-${lv.id}`) != null,
       kicker: i < 0 ? 'Practice' : lv.endless ? 'Endless' : `Ward ${i + 1}`,
       name: i < 0 ? 'Practice ward' : lv.name,
-      goal: locked ? `Locked: finish Ward ${LEVELS.length} to unlock the storm that never stops.` : i < 0 ? 'Learn the wall, drain, ladder and boat. About 2 minutes.' : lv.goal.text,
+      goal: locked ? `Locked: win Ward ${LEVELS.length} (1 star or more) to unlock the storm that never stops.` : i < 0 ? 'Learn the wall, drain, ladder and boat. About 2 minutes.' : lv.goal.text,
       foot: i < 0 ? `<span class="ward-note">${store.get('dm-practised') ? 'done before' : 'start here'}</span>`
         : lv.endless ? `<span class="ward-note">${best ? `best ${Math.floor(best / 60)}:${String(best % 60).padStart(2, '0')}` : ''}</span>`
         : `<span class="ward-stars" aria-label="${stars} of 3 stars">${starText(stars)}</span>`,
@@ -1299,11 +1303,11 @@ function renderTitle() {
   $('cloud-tags').replaceChildren(
     ...titlePages.map((p, k) => {
       const b = Object.assign(document.createElement('button'), { type: 'button', onclick: () => openWard(k) });
-      b.innerHTML = p.locked ? `${LOCK}${p.kicker}<span class="lock-tip">Locked: finish Ward ${LEVELS.length}</span>` : (p.label ?? p.kicker) + sticker(p, k);
+      b.innerHTML = p.locked ? `${LOCK}${p.kicker}<span class="lock-tip">Locked: win Ward ${LEVELS.length}</span>` : (p.label ?? p.kicker) + sticker(p, k);
       if (p.lv.survive) b.classList.add('secret');
       b.classList.toggle('locked', !!p.locked); // !!: undefined would flip the class instead of removing it
       const progress = k === titleRec ? ', play this next' : p.done && p.i >= 0 ? `, ${p.stars} of 3 stars` : p.done ? ', done' : '';
-      b.setAttribute('aria-label', p.locked ? `${p.kicker}: locked. Finish Ward ${LEVELS.length} to unlock it.` : `${p.kicker}: ${p.label === '???' ? 'not played yet' : p.name}${progress}`);
+      b.setAttribute('aria-label', p.locked ? `${p.kicker}: locked. Win Ward ${LEVELS.length} with at least 1 star to unlock it.` : `${p.kicker}: ${p.label === '???' ? 'not played yet' : p.name}${progress}`);
       b.onpointerenter = () => (tagHover = k);
       b.onpointerleave = () => tagHover === k && (tagHover = -1);
       return b;
@@ -1385,11 +1389,15 @@ function openEnter(k) {
   $('enter-tools').textContent = !lv.survive ? toolNames(lv.tools).join(', ').replace(/^./, (c) => c.toUpperCase())
     : matchMedia('(pointer: coarse)').matches ? 'Joystick to move, buttons to climb and help'
     : 'WASD / arrow keys to move, Shift to run, Space to climb, E to help';
-  $('enter-go').textContent = p.i < 0 ? 'Start the practice' : 'Enter ward';
+  // a first-timer picking a ward gets the practice offer on this same card: one card, one decision
+  const first = firstTime(p.i);
+  $('enter-first').hidden = $('enter-skip').hidden = !first;
+  $('enter-skip').textContent = `Skip to ${p.i === LEVELS.length ? 'the endless storm' : `Ward ${p.i + 1}`}`;
+  $('enter-go').textContent = first ? 'Play the practice' : p.i < 0 ? 'Start the practice' : 'Enter ward';
   $('title').inert = true; // Tab stays in the card (and the keydown below wraps it)
   hideCard(); // the small card steps aside while the confirm card is open
   clearHover();
-  $('enter').hidden = false;
+  $('enter').hidden = $('enter').inert = false;
   motion($('enter'), [{ opacity: 0 }, { opacity: 1 }], 180);
   motion($('enter').firstElementChild, [{ opacity: 0, transform: 'translateY(12px) scale(0.97)' }, { opacity: 1, transform: 'none' }], 240);
   $('enter-go').focus();
@@ -1397,7 +1405,8 @@ function openEnter(k) {
 function closeEnter(then) {
   $('title').inert = false;
   clearHover();
-  motion($('enter'), [{ opacity: 1 }, { opacity: 0 }], 140).finished.then(() => ($('enter').hidden = true), () => {});
+  $('enter').inert = true; // closed now (keys and clicks go back to the map); the fade below is only the look
+  motion($('enter'), [{ opacity: 1 }, { opacity: 0 }], 140).finished.then(() => $('enter').inert && ($('enter').hidden = true), () => {});
   $('cloud-tags').children[enterFor]?.focus({ preventScroll: true }); // back to the cloud it came from
   if (then) return then();
   showCard(); // cancelled: the same ward is still selected
@@ -1408,19 +1417,21 @@ $('enter').addEventListener('keydown', (e) => {
   const [first, last] = [$('enter-go'), $('enter-cancel')];
   if (e.shiftKey ? document.activeElement === first : document.activeElement === last) (e.preventDefault(), (e.shiftKey ? last : first).focus());
 });
-$('enter-go').onclick = () => closeEnter(() => (sfx.confirm(), playPicked())); // playPicked keeps the practice gate for first-timers
+$('enter-go').onclick = () => closeEnter(() => (sfx.confirm(), playPicked()));
+$('enter-skip').onclick = () => closeEnter(() => (sfx.confirm(), store.set('dm-practised', '1'), playPicked()));
 $('enter-cancel').onclick = () => closeEnter();
 function playPicked() {
   if (picked < 0) return;
   const { i, locked } = titlePages[picked];
   if (locked || !aiReady) return;
-  i >= 0 && i !== SECRET && !store.get('dm-practised') ? askPractice(i) : go(i); // no drawing in the secret ward: no practice needed
+  go(firstTime(i) ? -1 : i);
 }
 // with nothing selected, the first step of any kind picks the recommended ward; after that they cycle
 const stepWard = (d) => (picked < 0 ? pickWard(recommended(), false, d) : pickWard((picked + d + titlePages.length) % titlePages.length, false, d));
 $('ward-prev').onclick = () => stepWard(-1);
 $('ward-next').onclick = () => stepWard(1);
-const titleUp = () => mode === 'title' && $('ask').hidden && $('enter').hidden && !turning;
+const closed = (el) => el.hidden || el.inert; // a closing dialog is closed at once, not after its fade
+const titleUp = () => mode === 'title' && closed($('enter')) && !turning;
 addEventListener('keydown', (e) => {
   if (!titleUp()) return;
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') return e.preventDefault(), stepWard(e.key === 'ArrowLeft' ? -1 : 1);
@@ -1540,25 +1551,6 @@ function titleFrame(dt) {
   if (base) bolt(base.x, base.y); // the bolt leaves from under the storm cloud
 }
 
-// first time someone starts a ward without the practice: ask, once
-let askFor = 0;
-function askPractice(i) {
-  askFor = i;
-  $('ask-skip').textContent = `Skip to ${i === LEVELS.length ? 'the endless storm' : `Ward ${i + 1}`}`;
-  focusBefore = document.activeElement;
-  $('title').inert = true; // Tab stays in the dialog
-  $('ask').hidden = false;
-  motion($('ask'), [{ opacity: 0 }, { opacity: 1 }], 180);
-  motion($('ask').firstElementChild, [{ opacity: 0, transform: 'translateY(12px) scale(0.97)' }, { opacity: 1, transform: 'none' }], 240);
-  $('ask-practice').focus();
-}
-function closeAsk(then) {
-  $('title').inert = false;
-  motion($('ask'), [{ opacity: 1 }, { opacity: 0 }], 140).finished.then(() => ($('ask').hidden = true), () => {});
-  then ? then() : focusBefore?.focus();
-}
-$('ask-practice').onclick = () => closeAsk(() => go(-1));
-$('ask-skip').onclick = () => closeAsk(() => (store.set('dm-practised', '1'), go(askFor)));
 renderTitle();
 
 function toTitle() {
@@ -1662,6 +1654,10 @@ function surviveFrame(dt) {
   tickCountdown(dt);
   updateSurvive(g, dt);
   aimCamera(g, dt, reduceMotion);
+  // compass: the doodled arrow turns towards the nearest safe place, as seen from the camera
+  const tgt = safeTarget(g);
+  $('sv-arrow').style.transform = `rotate(${bearing(g.player, tgt, g.cam.yaw)}rad)`;
+  if ($('sv-target').textContent !== tgt.name) $('sv-target').textContent = tgt.name;
   // depth gauge: the fill shows the depth, the current band is marked with an arrow (not colour alone)
   const w = g.water, band = w.depth > 0.9 ? 'danger' : w.rules.band;
   $('sv-fill').style.transform = `scaleY(${Math.min(1, w.depth / 1.2)})`;
@@ -1678,7 +1674,7 @@ function surviveFrame(dt) {
   const behind = lagging(g), nb = `${g.followers.length}/3${behind ? ` (${behind} far behind)` : ''}`;
   if ($('sv-nb-n').textContent !== nb) $('sv-nb-n').textContent = nb;
   const b = g.boat;
-  $('sv-boat-t').textContent = b.here ? 'Rescue boat is here' : `Rescue boat in ${clock(Math.ceil(b.at - g.sim.time))}`;
+  $('sv-boat-t').textContent = b.here ? 'is here' : `in ${clock(Math.ceil(b.at - g.sim.time))}`; // after 'Rescue boat ' (hidden on phones)
   $('sv-boat').classList.toggle('here', b.here);
   const prompt = g.near && !g.slip ? `${matchMedia('(pointer: coarse)').matches ? 'Tap Help' : 'Press E'} to help ${g.near.name}` : '';
   if ($('sv-prompt').textContent !== prompt) ($('sv-prompt').textContent = prompt), ($('sv-prompt').hidden = !prompt);
@@ -1888,4 +1884,4 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 }
 
 // dev-only handle for playtests and trailer capture (stripped from production builds)
-if (import.meta.env.DEV) window.__dm = { world, pad, bolt: (...a) => bolt(...a), get g() { return g; }, get tutorial() { return tutorial; }, build: (...a) => build(g, ...a), play, update: (dt) => update(g, dt), step: (...a) => tutorialStep(...a), pick: (label, p = 0.9) => select([{ label, p }], 0), get choice() { return choice; } };
+if (import.meta.env.DEV) window.__dm = { world, pad, diorama, bolt: (...a) => bolt(...a), get g() { return g; }, get tutorial() { return tutorial; }, build: (...a) => build(g, ...a), play, update: (dt) => update(g, dt), step: (...a) => tutorialStep(...a), pick: (label, p = 0.9) => select([{ label, p }], 0), get choice() { return choice; } };

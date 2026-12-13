@@ -73,7 +73,11 @@ function parked(world, level, sim) {
       a.position.set(x, y0, z);
       a.rotation.y = heading + (side > 0 ? 0 : Math.PI);
       world.layer.add(a);
-      world.solids.push({ x, z, hw: 0.6, hd: 0.6, top: y0 + 1.1 });
+      // a collider the size of the vehicle (turned with it; the roads run along x or z)
+      const bb = (a.geometry.boundingBox || (a.geometry.computeBoundingBox(), a.geometry.boundingBox)), c = Math.abs(Math.cos(a.rotation.y)), s = Math.abs(Math.sin(a.rotation.y));
+      const lx = (bb.max.x - bb.min.x) / 2, lz = (bb.max.z - bb.min.z) / 2;
+      world.solids.push({ x, z, hw: c * lx + s * lz, hd: s * lx + c * lz, top: y0 + bb.max.y });
+      world.props.push({ x, z, r: Math.max(lx, lz) + 0.2, mesh: a });
       world.objects.push({
         update(dt, time) {
           const d = water(sim, x, z), lift = Math.min(1, d / 0.6); // knee-deep starts to rock it, waist-deep floats it
@@ -99,9 +103,14 @@ export function decorate(world, level, sim) {
       lights.push({ x, y: ground(sim, x, z), z, ry: Math.atan2(nz, -nx) });
     }
   }
-  layer.add(instanced(G.pole, M.pole, lights));
+  const poles = instanced(G.pole, M.pole, lights);
+  layer.add(poles);
   const bulbs = instanced(G.bulb, M.bulbOn, lights);
   layer.add(bulbs);
+  if (level.survive) lights.forEach((l, k) => {
+    world.solids.push({ x: l.x, z: l.z, hw: 0.14, hd: 0.14, top: l.y + 2.6, thin: true }); // you walk round a pole; the camera looks past it
+    world.props.push({ x: l.x, z: l.z, r: 0.35, inst: [poles, bulbs], k });
+  });
 
   // On foot (the secret ward) the traffic has stopped: autos and cars left at the kerb, solid to walk round,
   // rocking and tipping as the water lifts them. Never on a hazard or a safe zone (level.keepClear).

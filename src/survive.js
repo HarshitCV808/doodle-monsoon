@@ -267,6 +267,7 @@ function notice(g, kind, at, r, extra = true) {
 }
 
 export function stopSurvive(g) {
+  if (g?.world) (g.world.camera.near = 0.5), g.world.camera.updateProjectionMatrix();
   const hz = g?.hazards;
   if (!hz) return;
   hz.manholes.forEach((m) => m.sound.stop());
@@ -364,7 +365,7 @@ function buildSafeZones(g) {
     inkAll(block);
     inkAll(stairs);
     L.add(block, stairs);
-    g.terrace = { x: t.x, z: t.z, top: top + 0.09 };
+    g.terrace = { x: t.x, z: t.z, top: top + 0.09, foot: { x: x0, z: z0 + 0.8, y: base } };
     g.terraceSign = label('Safe: roof', 3.2);
     g.terraceSign.position.set(t.x, top + 2.2, t.z);
     L.add(g.terraceSign);
@@ -453,6 +454,10 @@ function tickNeighbours(g, dt) {
       n.mesh.userData.armR.rotation.z = 0.3;
       n.bubble.visible = !g.over;
       n.bubble.position.set(n.x, n.y + n.mesh.scale.y * 1.4 + 0.5, n.z);
+      // from far away a big '!' that stays readable (it shows through houses); 'Help!' once you are close
+      const far = d > 10, k = far ? Math.min(3, d / 10) : 1;
+      if (far !== n.far) n.bubble.userData.draw((n.far = far) ? '!' : 'Help!');
+      n.bubble.scale.set(1.6 * k, 0.56 * k, 1);
       if (d < HELP_R && !g.slip && !g.over) near = n;
     }
   }
@@ -623,7 +628,7 @@ export function startSurvive(world, level, events) {
   const sim = createSim(lv);
   buildLevel(world, lv, sim);
   const home = lv.houses.find((h) => h.home);
-  const start = { x: home.x + 1.5, z: home.z - 2.6 };
+  const start = lv.start || { x: home.x + 1.5, z: home.z - 2.6 };
   const g = {
     level: lv, sim, world, events, acc: 0, over: false, paused: false,
     solids: world.solids,
@@ -646,6 +651,11 @@ export function startSurvive(world, level, events) {
   buildSafeZones(g);
   buildNeighbours(g);
   buildFx(g);
+  g.props = [...world.props, ...g.neighbours.map((n) => ({ get x() { return n.x; }, get z() { return n.z; }, r: 0.55, mesh: n.mesh }))];
+  aimStart(g);
+  pathHint(g);
+  world.camera.near = 0.1; // the camera can come close to a wall here; the drawing wards keep 0.5
+  world.camera.updateProjectionMatrix();
   g.trail.push({ ...start, y: g.player.y });
   return g;
 }
@@ -704,6 +714,7 @@ export function updateSurvive(g, dt) {
   move(g, Math.min(dt, 0.05));
   if (!g.slip) feelWater(g, Math.min(dt, 0.05));
   tickFx(g, Math.min(dt, 0.05));
+  if (g.hint?.visible) (g.hint.material.opacity = 0.9 * Math.min(1, HINT_S - g.time)), (g.hint.visible = g.time < HINT_S);
   if (!g.slip) {
     const h = hazardAt(g.level, g.player.x, g.player.z);
     if (h) slipOver(g, h);
@@ -808,7 +819,7 @@ export function aimCamera(g, dt, reduceMotion) {
   head.set(p.x, p.y + 1.35, p.z);
   want.set(Math.sin(cam.yaw) * Math.cos(cam.pitch), Math.sin(cam.pitch), Math.cos(cam.yaw) * Math.cos(cam.pitch));
   let d = cam.dist * (camera.aspect < 0.9 ? 1.4 : 1); // an upright phone: further back, so the street ahead fits
-  const hit = Math.min(rayBoxes(head, want, g.solids, d), rayBoxes(head, want, g.world.canopies, d));
+  const hit = Math.min(rayBoxes(head, want, g.solids, d), rayBoxes(head, want, g.world.canopies, d)); // walls and tree crowns pull it in
   if (hit < d) d = Math.max(0.6, hit - 0.25);
   dir.copy(want).multiplyScalar(d).add(head);
   dir.y = Math.max(dir.y, heightAt(g.sim, dir.x, dir.z) + 0.4); // never under the ground
@@ -816,12 +827,105 @@ export function aimCamera(g, dt, reduceMotion) {
   else cam.pos.lerp(dir, Math.min(1, dt * 10));
   camera.position.copy(cam.pos);
   camera.lookAt(head);
+  clearView(g, head, cam.pos); // cars, poles and people in between fade instead
 }
 
 // nearest hit distance of a ray against the solids (as boxes from far below up to their tops), or Infinity
+// ---- which way to go ------------------------------------------------------------------------------
+
+// where the compass points: the roof (its stairs first), or the boat once it is here and nearer
+export function safeTarget(g) {
+  const p = g.player, f = g.terrace.foot, onStairs = Math.hypot(p.x - f.x, p.z - f.z) < 2.5 || p.y > f.y + 0.8;
+  const roof = onStairs ? { name: 'Roof', x: g.terrace.x, z: g.terrace.z } : { name: 'Roof', x: f.x, z: f.z };
+  const boat = g.boat?.here && { name: 'Boat', x: g.boat.x, z: g.boat.z };
+  return boat && Math.hypot(boat.x - p.x, boat.z - p.z) < Math.hypot(roof.x - p.x, roof.z - p.z) ? boat : roof;
+}
+// the screen angle (clockwise from straight ahead) from the player to a point, for a camera at yaw
+export function bearing(p, t, yaw) {
+  const dx = t.x - p.x, dz = t.z - p.z;
+  return Math.atan2(dx * Math.cos(yaw) - dz * Math.sin(yaw), -dx * Math.sin(yaw) - dz * Math.cos(yaw));
+}
+// for the first 10 s, a dashed doodle line on the ground from you to the nearest neighbour
+const HINT_S = 10;
+function pathHint(g) {
+  const p = g.player, n = g.neighbours.reduce((a, b) => (Math.hypot(b.x - p.x, b.z - p.z) < Math.hypot(a.x - p.x, a.z - p.z) ? b : a));
+  const len = Math.hypot(n.x - p.x, n.z - p.z) - 1.2, steps = Math.max(1, Math.floor(len / 0.8)), ang = Math.atan2(n.x - p.x, n.z - p.z);
+  const dash = new THREE.PlaneGeometry(0.14, 0.45).rotateX(-Math.PI / 2).rotateY(ang);
+  const mesh = new THREE.InstancedMesh(dash, new THREE.MeshBasicMaterial({ color: '#fffdf6', transparent: true, opacity: 0.9, depthWrite: false }), steps);
+  for (let k = 0; k < steps; k++) {
+    const t = (k + 0.5) / steps * (len / Math.hypot(n.x - p.x, n.z - p.z)), x = p.x + (n.x - p.x) * t, z = p.z + (n.z - p.z) * t;
+    mesh.setMatrixAt(k, new THREE.Matrix4().makeTranslation(x, surfaceAt(g.sim, x, z) + 0.06, z));
+  }
+  g.world.layer.add(mesh);
+  g.hint = mesh;
+}
+
+// ---- seeing past things: a parked car or a neighbour in the way turns see-through, a street light steps aside ----
+
+const SEE_THROUGH = new WeakMap(); // material -> its 25% copy, made once
+const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+function faded(m) {
+  let f = SEE_THROUGH.get(m);
+  if (!f) SEE_THROUGH.set(m, (f = Object.assign(m.clone(), { transparent: true, opacity: 0.25, depthWrite: false })));
+  return f;
+}
+function setFaded(pr, on) {
+  pr.faded = on;
+  if (pr.inst) { // one instance of an instanced pole (its outline shares the matrices): hide it while it is in the way
+    pr.m ||= pr.inst.map(() => new THREE.Matrix4());
+    pr.inst.forEach((im, j) => {
+      if (on) im.getMatrixAt(pr.k, pr.m[j]); // remember where it stood
+      im.setMatrixAt(pr.k, on ? ZERO : pr.m[j]);
+      im.instanceMatrix.needsUpdate = true;
+    });
+    return;
+  }
+  pr.mesh.traverse((o) => {
+    if (!o.isMesh) return;
+    if (o.material.isShaderMaterial) return void (o.visible = !on); // the ink outline: hidden while see-through
+    if (on && !o.userData.solid) (o.userData.solid = o.material), (o.material = faded(o.material));
+    else if (!on && o.userData.solid) (o.material = o.userData.solid), (o.userData.solid = null);
+  });
+}
+// 2D distance from a point to the segment a-b
+function segDist(x, z, a, b) {
+  const dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
+}
+export function clearView(g, from, to) {
+  for (const pr of g.props) {
+    const block = segDist(pr.x, pr.z, from, to) < pr.r;
+    if (block !== !!pr.faded) setFaded(pr, block);
+  }
+}
+// at the start, face open ground: the camera behind you clear of walls, roofs, trees, cars and people (with 3 m to spare),
+// and of the clear ways the one that looks most towards the nearest neighbour
+function aimStart(g) {
+  const p = g.player, n = g.neighbours.reduce((a, b) => (Math.hypot(b.x - p.x, b.z - p.z) < Math.hypot(a.x - p.x, a.z - p.z) ? b : a));
+  const toward = Math.atan2(n.x - p.x, n.z - p.z), at = new THREE.Vector3(p.x, p.y + 1.35, p.z), w = new THREE.Vector3();
+  for (let k = 0; k < 16; k++) {
+    const h = toward + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 8), yaw = h + Math.PI;
+    w.set(Math.sin(yaw) * Math.cos(g.cam.pitch), Math.sin(g.cam.pitch), Math.cos(yaw) * Math.cos(g.cam.pitch));
+    const d = g.cam.dist + 3, end = w.clone().multiplyScalar(d).add(at);
+    if (Math.min(rayBoxes(at, w, g.solids, d), rayBoxes(at, w, g.world.canopies, d)) < d) continue;
+    if (g.props.some((pr) => segDist(pr.x, pr.z, at, end) < pr.r + 0.5)) continue;
+    // nothing tall under the camera's line of sight either (a roof just below it fills the view)
+    let open = true;
+    for (let t = 0.3; t <= 1 && open; t += 0.1) {
+      const x = at.x + (end.x - at.x) * t, z = at.z + (end.z - at.z) * t;
+      open = !g.solids.some((s) => !s.thin && Math.abs(x - s.x) < s.hw + 0.6 && Math.abs(z - s.z) < s.hd + 0.6 && s.top > p.y + 0.5);
+    }
+    if (!open) continue;
+    p.heading = h;
+    g.cam.yaw = yaw;
+    return;
+  }
+}
+
 function rayBoxes(o, d, solids, max) {
   let best = Infinity;
   for (const s of solids) {
+    if (s.thin) continue; // a pole is faded, not a reason to pull the camera in
     if (Math.abs(s.x - o.x) > max + s.hw + 1 || Math.abs(s.z - o.z) > max + s.hd + 1) continue;
     let t0 = 0, t1 = max;
     for (const [oo, dd, lo, hi] of [[o.x, d.x, s.x - s.hw, s.x + s.hw], [o.y, d.y, -50, s.top], [o.z, d.z, s.z - s.hd, s.z + s.hd]]) {

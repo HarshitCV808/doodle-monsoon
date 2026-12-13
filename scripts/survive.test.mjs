@@ -43,7 +43,7 @@ assert.equal(r(0.05, 0.7).fastWarn, false);
     stormStep(sim, lv);
     const t = Math.round(sim.time / TICK) * TICK;
     if ([20, 65, 120, 179].some((s) => Math.abs(t - s) < 1e-6))
-      at[Math.round(t)] = { low: depth(30, 50), under: depth(30, 32), high: Math.max(depth(11, 40), depth(10.5, 30), depth(25, 19), depth(40, 18)), start: depth(13.5, 49.4) };
+      at[Math.round(t)] = { low: depth(30, 50), under: depth(30, 32), high: Math.max(depth(11, 40), depth(10.5, 30), depth(25, 19), depth(40, 18)), start: depth(SURVIVE.start.x, SURVIVE.start.z) };
   }
   assert.ok(at[20].under < 0.9, 'the underpass is not yet a trap at 20 s');
   assert.ok(at[65].low > 0.9, `the low street is impassable by about 60 s (${at[65].low.toFixed(2)})`);
@@ -60,8 +60,7 @@ assert.equal(r(0.05, 0.7).fastWarn, false);
   assert.equal(hazardAt(SURVIVE, w.x, w.z + w.r - 0.05), 'wire');
   assert.equal(hazardAt(SURVIVE, w.x, w.z + w.r + 0.05), null);
   assert.equal(hazardAt(SURVIVE, SURVIVE.underpass.x, SURVIVE.underpass.z), null, 'the underpass is a depth danger, not a hit area');
-  const home = SURVIVE.houses.find((h) => h.home);
-  assert.equal(hazardAt(SURVIVE, home.x + 1.5, home.z - 2.6), null, 'you do not start in a hazard');
+  assert.equal(hazardAt(SURVIVE, SURVIVE.start.x, SURVIVE.start.z), null, 'you do not start in a hazard');
 }
 // ---- stars: safety first, then neighbours, then no slips; nothing without reaching safety
 assert.deepEqual(starsFor({ reached: true, saved: 3, slips: 0 }), [true, true, true]);
@@ -69,3 +68,20 @@ assert.deepEqual(starsFor({ reached: true, saved: 0, slips: 0 }), [true, false, 
 assert.deepEqual(starsFor({ reached: true, saved: 3, slips: 2 }), [true, true, false]);
 assert.deepEqual(starsFor({ reached: false, saved: 3, slips: 0 }), [false, false, false], 'a timeout earns nothing');
 console.log('survive ok');
+
+// the unlock rule: a saved best of 0 stars (a lost Ward 3) must not open Endless or the secret ward
+{
+  const { wonWard } = await import('../src/levels.js');
+  assert(!wonWard(null) && !wonWard('0') && !wonWard(undefined), 'a loss or no save stays locked');
+  assert(wonWard('1') && wonWard('3') && wonWard(2), 'a win unlocks');
+}
+
+// the compass: straight ahead is 0, to the right is +90°, whatever way the camera faces
+{
+  const { bearing } = await import('../src/survive.js');
+  const p = { x: 10, z: 10 }, near = (a, b) => Math.abs(a - b) < 1e-9;
+  assert(near(bearing(p, { x: 10, z: 5 }, 0), 0), 'camera south of you, target north: ahead');
+  assert(near(bearing(p, { x: 15, z: 10 }, 0), Math.PI / 2), 'target east: to the right');
+  assert(near(Math.abs(bearing(p, { x: 5, z: 10 }, -Math.PI / 2)), Math.PI), 'camera west of you looking east: a target to the west is behind');
+  assert(near(bearing(p, { x: 15, z: 10 }, -Math.PI / 2), 0), 'and one to the east is ahead');
+}

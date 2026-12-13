@@ -120,6 +120,7 @@ export function buildLevel(world, level, sim) {
   // hospital (the secret ward has none); solids: building footprints {x, z, hw, hd, top} the player walks around
   const h = level.hospital;
   world.solids = [];
+  world.props = []; // parked cars and street lights: the on-foot camera sees past them (survive.js)
   world.canopies = []; // tree crowns: the on-foot camera stays out of them (you can still walk past a trunk)
   world.hospital = h ? makeHospital(h, groundAt(sim, h.x, h.z)) : null;
   if (h) world.layer.add(world.hospital);

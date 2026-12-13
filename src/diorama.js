@@ -352,7 +352,12 @@ export function createDiorama(renderer, ids) {
       ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
       const hit = ray.intersectObjects(clouds.filter((c) => !c.hidden).map((c) => c.grp), true).find((h) => h.object.isMesh);
-      return hit ? clouds.findIndex((c) => hit.object.parent === c.grp) : -1;
+      if (!hit) return -1;
+      for (let o = hit.object; o; o = o.parent) { // nested parts too (the secret storm's edge, the endless swirl)
+        const k = clouds.findIndex((c) => c.grp === o);
+        if (k >= 0) return k;
+      }
+      return -1;
     },
     // where above a cloud its label goes, in client px (null when behind the camera)
     // where cloud k's label hangs on screen; up: height above the cloud's middle (negative: under it)

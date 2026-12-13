@@ -294,7 +294,6 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
 .ward-arrow:active { transform: scale(0.95); }
 .ward-arrow:focus-visible { outline: 3px solid var(--auto); outline-offset: 2px; }
 @media (hover: hover) and (pointer: fine) { .ward-arrow:hover { background: rgba(27, 42, 51, 0.95); } }
-#ask { background: rgba(27, 42, 51, 0.7); z-index: 10; }
 
 .stars { font-size: 2rem; letter-spacing: 4px; margin: 0 0 4px; color: var(--ink); } /* ink, not yellow: yellow on paper is 1.5:1 */
 .stars small { display: block; font-size: 0.9rem; letter-spacing: 0; color: var(--ink-text); }
@@ -546,7 +545,8 @@ html.style-old #grain { display: none; }
 .sv-buttons button { min-width: 72px; min-height: 56px; border: 0; border-radius: 999px; background: var(--paper); color: var(--ink-text); font-weight: 700; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35); touch-action: manipulation; }
 .sv-buttons button:active { scale: 0.96; }
 /* the secret ward's HUD: time, a depth gauge at your legs, the fast-water warning */
-.sv-hud { position: fixed; right: 18px; top: 50%; translate: 0 -50%; z-index: 4; display: grid; gap: 10px; justify-items: end; pointer-events: none; }
+.sv-hud { position: fixed; right: 18px; top: 0; bottom: 0; z-index: 4; display: grid; gap: 10px; justify-items: end; align-content: center; pointer-events: none; } /* no transform: the compass inside is fixed to the screen */
+.sv-hud > .sv-gauge { max-width: 170px; }
 .sv-hud[hidden], .sv-slip[hidden], .sv-debug[hidden] { display: none; }
 .sv-time { margin: 0; padding: 4px 12px; border-radius: 999px; background: var(--paper); color: var(--ink-text); font: 700 1.3rem/1.2 var(--ui); font-variant-numeric: tabular-nums; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3); }
 .sv-gauge { display: flex; gap: 8px; align-items: stretch; padding: 10px 12px; border-radius: 10px; background: var(--paper); color: var(--ink-text); box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3); }
@@ -567,9 +567,19 @@ html.style-old #grain { display: none; }
 .sv-slip h2 { font: 700 2rem/1.2 var(--hand); color: var(--ink); margin: 0 0 10px; }
 .sv-slip p { max-width: 30ch; margin: 0 auto; font-size: 1.1rem; }
 .sv-debug { position: fixed; left: 12px; top: 110px; z-index: 8; margin: 0; padding: 6px 8px; background: rgba(0, 0, 0, 0.65); color: #d8ffd8; font: 12px/1.4 ui-monospace, monospace; pointer-events: none; }
+/* upright phones: timer, neighbours and boat in one strip along the top; the depth gauge a slim bar on the left edge */
 @media (max-aspect-ratio: 9/10) {
-  .sv-hud { top: auto; bottom: 230px; translate: none; right: 12px; }
+  .sv-hud { top: 132px; bottom: auto; left: 8px; right: 8px; grid-auto-flow: column; justify-content: center; align-content: start; gap: 6px; }
+  .sv-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* still read out */
+  .sv-time { font-size: 1.05rem; padding: 3px 10px; }
+  .sv-pill { padding: 3px 9px; font-size: 0.85rem; }
+  .sv-hud > .sv-gauge { position: fixed; left: 8px; top: 38%; flex-direction: column; align-items: center; padding: 8px 6px; gap: 6px; }
+  .sv-hud > .sv-gauge .sv-tube { height: 110px; width: 12px; }
+  .sv-gauge li { display: none; padding: 0; font-size: 0.75rem; }
+  .sv-gauge li.on { display: block; padding: 2px 4px; }
+  .sv-gauge li.on::before { display: none; }
   .sv-gauge li small { display: none; }
+  .sv-warn { position: fixed; left: 50%; top: 214px; transform: translateX(-50%); white-space: nowrap; }
 }
 .sv-pill { margin: 0; display: flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; background: var(--paper); color: var(--ink-text); font-size: 0.9rem; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3); }
 .sv-pill svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -579,3 +589,13 @@ html.style-old #grain { display: none; }
 .sv-prompt[hidden] { display: none; }
 #result.survive .chart, #result.survive #result-ai, #result.survive .result-stats { display: none; }
 @media (max-aspect-ratio: 9/10) { .sv-prompt { bottom: 200px; } }
+.enter-first { background: #fbeeb0; border-radius: 8px; padding: 8px 12px; margin: 10px 0 0; }
+#pause:not(.survive) .sv-only, #pause.survive .draw-only { display: none; }
+#hud.survive #perf { display: none; } /* no sketch AI in the on-foot ward */
+.sv-compass { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; margin: 0; padding: 4px 14px 4px 6px; background: #fffdf6; color: #1b1e22; border: 2px solid #1b1e22; border-radius: 999px; font-weight: 600; z-index: 3; }
+.sv-compass svg { width: 34px; height: 34px; }
+.sv-compass path { fill: #f2c230; stroke: #1b1e22; stroke-width: 2.5; stroke-linejoin: round; transform-origin: 20px 20px; transform-box: view-box; }
+@media (max-aspect-ratio: 9/10) { /* after the base rule, so it wins */
+  .sv-compass { top: 172px; padding: 2px 12px 2px 4px; font-size: 0.85rem; }
+  .sv-compass svg { width: 28px; height: 28px; }
+}

@@ -120,6 +120,8 @@ const WARDS = [
 
 // each ward keeps the tools of the wards before it and adds its own
 let owned = [];
+// Endless and the secret ward open once the last ward is won (a saved best of 0 stars is a loss)
+export const wonWard = (saved) => (+saved || 0) >= 1;
 export const LEVELS = WARDS.map((w) => ({ ...w, newTools: owned.length ? w.unlocks : [], tools: (owned = [...owned, ...w.unlocks]) }));
 
 // After the three wards: Koramangala again with every tool, and rain that keeps getting heavier.
@@ -199,6 +201,7 @@ export const SURVIVE = ward({
     { x: 13, z: 36, people: 1, family: 'Saroja Aunty', note: 'She is 78 and walks with a stick.', kind: 'elder' },
     { x: 31, z: 21, people: 1, family: 'Mr Pai', note: 'He was trying to save his scooter.' },
   ],
+  start: { x: 17.6, z: 50 }, // on the street in front of your house, so the camera starts over open road
   terrace: { x: 52, z: 12, stairs: { x: 49, z: 15 } }, // the apartment's roof terrace, reached by stairs on its south-west corner
   boat: { x: 56, z: 40, at: 90 }, // the rescue boat reaches the top of the main road at 90 s
   manholes: [{ x: 24, z: 50 }, { x: 37, z: 50 }],
