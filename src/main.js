@@ -196,7 +196,7 @@ function awardBadges(r) {
   renderBadgeCount();
 }
 function renderBadgeCount() {
-  $('badges-btn').textContent = `Badges ${myBadges().length}/${BADGES.length}`;
+  $('badges-btn').querySelector('.lbl').textContent = `Badges ${myBadges().length}/${BADGES.length}`;
 }
 $('badges-btn').onclick = () => {
   const shelf = $('title-badges'), open = shelf.hidden;
@@ -382,6 +382,13 @@ $('demo').onclick = runDemo;
 
 const pad = createPad($('pad'), { onStrokesChanged: recognise });
 $('clear').onclick = () => pad.clear();
+// A phone folds the notebook to one bar while you place what you drew, so the map gets the screen. Not at once: the AI
+// names a drawing after every stroke, so it waits until you have stopped drawing for 1.5 s. 'Draw more' unfolds it.
+let foldTimer = 0;
+const unfold = () => (clearTimeout(foldTimer), document.body.classList.remove('folded'));
+const foldSoon = () => (unfold(), (foldTimer = setTimeout(() => document.body.classList.add('folded'), 1500)));
+$('pad').addEventListener('inkstart', unfold);
+$('unfold').onclick = unfold;
 // undo the last build: the map goes back and the ink comes back (not in the practice or the demo, whose steps expect each build)
 function undoBuild() {
   if (mode !== 'play' || tutorial || demo) return;
@@ -396,7 +403,7 @@ for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, unlock, { capt
 onMuteChange((m) => {
   $('mute').setAttribute('aria-pressed', String(m));
   $('mute-title').setAttribute('aria-pressed', String(m));
-  $('mute-title').textContent = m ? 'Sound off' : 'Sound on';
+  $('mute-title').querySelector('.lbl').textContent = m ? 'Sound off' : 'Sound on';
 });
 $('mute').onclick = $('mute-title').onclick = () => setMuted(!isMuted());
 let lastScratch = 0;
@@ -489,6 +496,8 @@ async function recognise(strokes) {
   choice = null;
   kbFrom = lineFrom = null;
   hideLine();
+  $('scene').classList.remove('placing'); // nothing to place until the AI names the new drawing
+  unfold();
   if (!strokes.length) return showGuesses(null);
   if (!aiReady) return;
   const x = rasterize(strokes);
@@ -531,7 +540,9 @@ function showGuesses(top, prefer = -1) {
       const btn = document.createElement('button');
       btn.type = 'button';
       const d = describe(r);
-      btn.innerHTML = `<span class="what">${d.html}</span><span class="conf"><span style="transform:scaleX(${r.p})"></span></span>`;
+      // a phone shows the short name ('Wall 97%'); the full one stays for screen readers and wider screens
+      const short = d.key === 'decoy' ? r.label : DRAWABLES[d.key].name === 'Footbridge' ? 'Bridge' : DRAWABLES[d.key].name.split(' ').at(-1);
+      btn.innerHTML = `<span class="what"><span class="long">${d.html}</span><span class="short" aria-hidden="true">${short[0].toUpperCase() + short.slice(1)}</span></span><span class="conf"><span style="transform:scaleX(${r.p})"></span></span>`;
       btn.title = d.key === 'decoy' ? r.label : `${DRAWABLES[d.key].name} (${d.later ? `unlocks at ${d.later.name}` : r.label})`; // the row may be cut off
       btn.setAttribute('aria-label', `${d.key === 'decoy' ? r.label : DRAWABLES[d.key].name}, ${Math.round(r.p * 100)} percent. Choose this.`);
       btn.onclick = () => select(top, i);
@@ -573,12 +584,13 @@ function select(top, i) {
     hint.innerHTML = `<strong>Not a flood tool.</strong> The AI thinks this is ${withA(r.label)}${r.p < SURE ? ` (only ${Math.round(r.p * 100)}% sure)` : ''}. It would just float on the water. Draw ${orList(toolNames(g.level.tools).map(withA))} instead, or drop it in for fun (${cost} ink).`;
   } else {
     const d = DRAWABLES[key];
-    const how = d.shape === 'line' ? LINE_HOW : 'Click the map';
+    const how = hud.tapWords(d.shape === 'line' ? LINE_HOW : 'Click the map');
     const unsure = choice.strength < 1 ? ` <strong>Only ${Math.round(r.p * 100)}% sure:</strong> it will be built wobbly at half strength. Redraw it more clearly for a solid one.` : '';
     hint.innerHTML = `<strong>${how}</strong> to build it. ${d.does} ${cost} ink.${unsure}`;
   }
   if (g && g.ink < cost) hint.innerHTML += ' <strong>Wait for ink to refill.</strong>';
   $('scene').classList.toggle('placing', true);
+  foldSoon();
   tutorialStep('recognised', choice);
 }
 
@@ -680,7 +692,7 @@ function familyAt(e) {
   let best = null, bd = 56; // px
   for (const f of g.groups) {
     const t = hud.tags.get(f.house.family)?.getBoundingClientRect();
-    if (t && e.clientX >= t.left - 6 && e.clientX <= t.right + 6 && e.clientY >= t.top - 6 && e.clientY <= t.bottom + 6) return f;
+    if (t?.width && e.clientX >= t.left - 6 && e.clientX <= t.right + 6 && e.clientY >= t.top - 6 && e.clientY <= t.bottom + 6) return f;
     const h = toScreen(world, f.house.x, groundAt(g.sim, f.house.x, f.house.z) + 1, f.house.z), d = Math.hypot(h.x - e.clientX, h.y - e.clientY);
     if (d < bd) (bd = d), (best = f);
   }
@@ -944,7 +956,7 @@ let posts = null;
 function coach(html, spot, go, alt) {
   if (tutorial && tutorial.step !== 'free') setTrace(STEP_TOOL[tutorial.step] || null, true); // each tutorial step shows its shape to trace
   $('coach').hidden = false;
-  $('coach-text').innerHTML = html;
+  $('coach-text').innerHTML = hud.tapWords(html);
   clearSpot();
   if (spot) $(spot).classList.add('spotlight');
   $('coach-go').hidden = !go;
@@ -1442,7 +1454,7 @@ function wentWrong(r) {
 }
 function showTip(text, r, go) {
   hud.hideMessages();
-  $('tip-text').textContent = text;
+  $('tip-text').textContent = hud.tapWords(text);
   $('tip-replay').hidden = !(g.rec?.length > 2);
   $('tip').hidden = false;
   $('hud').inert = true; // a real modal, like the pause card: Tab can't reach Restart behind it
@@ -2170,7 +2182,7 @@ function renderQuality() {
     }));
     if (hadFocus) seg.querySelector('[aria-checked="true"]').focus(); // rebuilding the buttons must not drop keyboard focus
   }
-  $('quality-title').textContent = `Graphics: ${quality === 'auto' ? names.auto : names[quality]}`;
+  $('quality-title').querySelector('.lbl').textContent = `Graphics: ${quality === 'auto' ? names.auto : names[quality]}`;
 }
 function setQuality(q) {
   quality = q;
@@ -2206,14 +2218,22 @@ function layTags() {
   tagsNow.length = 0;
 }
 let goalText = '';
+$('goal-more').onclick = () => {
+  const open = $('goal').classList.toggle('open');
+  $('goal-more').setAttribute('aria-expanded', String(open));
+  $('goal-more').textContent = open ? 'Fewer' : '3 goals';
+};
 // the three stars as goals during play, each filled while it is being met (the endless storm has its one goal)
 const GOAL_LINES = ['Hospital open, half the people safe', 'Nobody left behind'];
 function showGoals() {
   const job = jobStatus(g), stars = g.level.endless ? null : liveGoals(g);
   const lines = stars ? [...GOAL_LINES, `${g.level.goal.text}${job ? ` (${job})` : ''}`].map((t, k) => [t, stars[k]]) : [[`${g.level.goal.text} (${job})`, true]];
-  const html = lines.map(([t, ok]) => `<span class="${ok ? 'ok' : ''}"><i aria-hidden="true">${ok ? '★' : '☆'}</i> ${t}</span>`).join('');
+  // on a phone only one line shows (the first goal not yet met, else the ward's own job); '3 goals' opens the rest
+  const lead = Math.max(0, lines.findIndex(([, ok]) => !ok)) || lines.length - 1;
+  const html = lines.map(([t, ok], k) => `<span class="${ok ? 'ok' : ''}${k === lead ? ' lead' : ''}"><i aria-hidden="true">${ok ? '★' : '☆'}</i> ${t}</span>`).join('');
   if (html === goalText) return;
   $('goal').innerHTML = goalText = html;
+  $('goal-more').hidden = lines.length < 2;
   $('goal').setAttribute('aria-label', `Goals: ${lines.map(([t, ok]) => `${t}, ${ok ? 'on track' : 'not yet'}`).join('; ')}`);
 }
 function frame(now) {
@@ -2255,16 +2275,17 @@ function frame(now) {
     hud.showStatus(g);
     const canUndo = !tutorial && !demo && !g.over && g.built.length > 0 && g.sim.time - g.built.at(-1).at <= UNDO_WINDOW;
     if ($('undo-build').hidden === canUndo) $('undo-build').hidden = !canUndo;
+    const small = innerWidth < 600; // a phone: short tags, and a calm family's tag only once water reaches their door
     for (const f of g.groups) {
       // every family carries a tag, so players always know who they are protecting
-      const name = f.house.family;
+      const name = f.house.family, nm = small ? name.replace(/^The /, '') : name, c = small ? '' : ':';
       const text =
-        f.state === 'home' ? `${name} (${f.n})`
-        : f.state === 'stranded' ? `${name}: help!${tutorial && tutorial.step !== 'free' ? '' : ` ${Math.ceil(f.wait)}s`}`
-        : f.state === 'rising' ? `${name}: boat! ${Math.ceil(f.wait)}s`
-        : f.state === 'roof' ? `${name}: on the roof`
-        : f.state === 'safe' ? `${name}: safe`
-        : `${name}: waiting`;
+        f.state === 'home' ? (small ? `${nm} ${f.n}` : `${name} (${f.n})`)
+        : f.state === 'stranded' ? `${nm}${c} help!${tutorial && tutorial.step !== 'free' ? '' : ` ${Math.ceil(f.wait)}s`}`
+        : f.state === 'rising' ? `${nm}${c} boat! ${Math.ceil(f.wait)}s`
+        : f.state === 'roof' ? `${nm}${c} on ${small ? '' : 'the '}roof`
+        : f.state === 'safe' ? `${nm}${c} safe`
+        : `${nm}${c} waiting`;
       // trapped people jump and wave so the eye finds them; everyone else stands still
       const help = !reduceMotion && (f.state === 'stranded' || f.state === 'rising');
       f.mesh.children.forEach((p, k) => {
@@ -2272,7 +2293,9 @@ function frame(now) {
         if (!reduceMotion) animatePerson(p, world.time, help ? 'help' : 'idle'); // waving arms say 'help' without the tag
       });
       const el = hud.tag(name, text, TAG_CLASS[f.state] || 'caught');
-      place3(el, f.house.x + 1.5, groundAt(g.sim, f.house.x, f.house.z) + 4.2, f.house.z + 1.5);
+      const calm = small && (f.state === 'safe' || (f.state === 'home' && g.sim.water[idx(Math.round(f.house.x), Math.round(f.house.z))] < 0.08));
+      if (el.hidden !== calm) el.hidden = calm;
+      if (!calm) place3(el, f.house.x + 1.5, groundAt(g.sim, f.house.x, f.house.z) + 4.2, f.house.z + 1.5);
     }
     // the ward's job, on the map and in the goal line
     const s = g.level.substation;

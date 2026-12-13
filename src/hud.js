@@ -122,10 +122,14 @@ export function showStatus(g) {
   $('ink-progress').setAttribute('aria-valuenow', Math.round(g.ink));
 }
 
+// on a touch screen you tap: every message that says "click" says "tap" there (and drops mouse-only advice)
+const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+export const tapWords = (s) => (TOUCH ? s.replace(/ ?Esc or right-click cancels\./g, '').replace(/\bClick/g, 'Tap').replace(/\bclick/g, 'tap') : s);
+
 let toastTimer, dirTimer;
 export function toast(html, ms = 3600) {
   const t = $('toast');
-  t.innerHTML = html;
+  t.innerHTML = tapWords(html);
   t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (t.hidden = true), ms);
@@ -138,7 +142,7 @@ export function hideMessages() {
 let dirAbout = null; // what the Monsoon AI's message is about (a family), so it can go as soon as it no longer applies
 export function directorMsg(html, ms = 4200, about = null) {
   const t = $('director');
-  t.innerHTML = html;
+  t.innerHTML = tapWords(html);
   t.hidden = false;
   dirAbout = about;
   clearTimeout(dirTimer);
@@ -161,7 +165,7 @@ export function tag(key, text, cls = '') {
   }
   if (el.dataset.text !== text) {
     el.className = `tag ${cls}`;
-    el.textContent = el.dataset.text = text;
+    el.textContent = tapWords((el.dataset.text = text));
     el.half = 0; // main.js re-measures the width
   }
   return el;

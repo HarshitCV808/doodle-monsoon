@@ -121,6 +121,8 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
 #guesses li.picked button { background: rgba(242, 194, 48, 0.5); }
 #guesses .what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #guesses .what b { font-weight: 700; color: var(--ink); }
+#guesses .short { display: none; }
+#unfold { display: none; }
 #guesses .conf { height: 5px; border-radius: 3px; background: rgba(36, 50, 74, 0.12); overflow: hidden; }
 #guesses .conf span { display: block; height: 100%; background: var(--ink); transform-origin: left; transition: transform 260ms var(--ease-out); }
 #guesses .pct { font: 700 0.95rem var(--ui); text-align: right; font-variant-numeric: tabular-nums; }
@@ -200,6 +202,15 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
 .goal span { display: block; line-height: 1.35; }
 .goal i { font-style: normal; color: #b9c4d6; }
 .goal .ok i { color: var(--auto); }
+.goal-more { display: none; }
+@media (max-width: 600px) {
+  /* one goal line on a phone; the button opens all three */
+  #goal:not(.open) span:not(.lead) { display: none; }
+  #goal span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #goal.open span { white-space: normal; }
+  .goal-more { display: inline-block; pointer-events: auto; margin: -2px 0 6px; padding: 4px 10px; min-height: 30px; border: 1.5px solid currentColor; border-radius: 999px; background: rgba(15, 22, 36, 0.55); color: #fff; font: 600 0.75rem/1 var(--body, inherit); }
+  .goal-more[hidden] { display: none; }
+}
 /* the tutorial highlights the thing it is talking about */
 .spotlight, #pad.spotlight { outline: 3px dashed var(--auto); outline-offset: 4px; border-radius: 4px; }
 
@@ -243,6 +254,17 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
 
 
 .title-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.title-actions .ico { display: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+#mute-title .slash, #mute-title[aria-pressed="true"] .wave { display: none; }
+#mute-title[aria-pressed="true"] .slash { display: inline; }
+@media (max-width: 600px) {
+  /* a phone: one row of icon buttons; the words stay for screen readers (and as the hover title) */
+  .title-actions { flex-wrap: nowrap; gap: 8px; }
+  .title-actions button { min-width: 44px; min-height: 44px; padding: 0; display: inline-grid; place-items: center; }
+  .title-actions .ico { display: block; }
+  .title-actions .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .title-actions .offline-badge { font-size: 0.8rem; padding: 4px 8px; white-space: nowrap; }
+}
 /* the Start button doubles as the AI download bar */
 
 /* the wards: a rain cloud over each place in the 3D city. Labels follow the clouds; the picked ward's card sits at the bottom. */
@@ -474,7 +496,20 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
   .trace-bar::before { display: none; }
   #guesses { min-height: 0; margin-top: 6px; }
   #guesses li { font-size: 0.95rem; }
+  #guesses .long { display: none; }
+  #guesses .short { display: inline; font-weight: 700; color: var(--ink); }
   .build-hint { min-height: 0; font-size: 0.8rem; }
+  /* while you place what you drew, the sheet folds to one bar so the map gets the screen: guesses in a row, a one-line
+     hint, ink and Clear (Clear opens the pad again) */
+  body.folded:has(#scene.placing) #notebook { grid-template-columns: minmax(0, 1fr); row-gap: 4px; padding-top: 8px; }
+  body.folded:has(#scene.placing) :is(.pad-wrap, .trace-bar) { display: none; }
+  body.folded:has(#scene.placing) :is(#guesses, .build-hint, .pad-foot) { grid-column: 1; grid-row: auto; }
+  body.folded:has(#scene.placing) #guesses { display: flex; gap: 6px; margin: 0; overflow-x: auto; scrollbar-width: none; }
+  body.folded:has(#scene.placing) #guesses li { display: flex; flex: none; gap: 4px; align-items: center; }
+  body.folded:has(#scene.placing) #guesses .conf { display: none; }
+  body.folded:has(#scene.placing) .build-hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.folded:has(#scene.placing) .coach { top: auto; bottom: calc(var(--sheet-h, 120px) + 8px); }
+  body.folded:has(#scene.placing) #unfold { display: inline-block; }
   .status { padding: 10px 12px; gap: 10px; flex-wrap: wrap; }
   .ward h2 { font-size: 1.05rem; }
   #goal { font-size: 0.8rem; }
