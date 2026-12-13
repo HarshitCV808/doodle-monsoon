@@ -2164,6 +2164,7 @@ function showSurvive(r) {
   const got = r.stars.filter(Boolean).length, key = `dm-stars-${r.level.id}`;
   store.set(key, Math.max(got, +store.get(key) || 0));
   $('result').classList.add('survive'); // no flood chart or AI panel here: this ward has no drawing
+  $('result-badges').replaceChildren(); // no badges here: never leave the last ward's on show
   $('result-title').textContent = !r.reached ? 'The rescue team reached you' : r.where === 'boat' ? 'You made it to the rescue boat' : 'You made it to the roof';
   $('result-sub').textContent = !r.reached
     ? 'They found you before the water got worse. Next time, take the high road early and skip the short cuts.'
