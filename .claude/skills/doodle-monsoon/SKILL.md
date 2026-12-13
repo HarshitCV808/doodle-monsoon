@@ -80,6 +80,10 @@ To add an object: add the entry and classes in `drawables.js`, a mesh in `object
 - Screens change through `turnPage(label, swap)` (one at a time); `introTitle` runs once after the loading page.
 - Dev hook: `window.__dm` = { world, g (getter), build(key, a, b, strength, strokes), play(i), update(dt), step(what, c) }. Note update takes dt only.
 
+- HUD layout: `world.resize` (world.js) measures `world.free` (the map area under the status bar, left of the notebook, above the phone sheet) and `--nb-shrink` (shrinks the notebook on short laptop screens so it never reaches the buttons and meters). Map tags go through `place3` and are laid out together in `layTags()` (main.js): trapped first, no overlaps, inside `world.free`. The Monsoon AI note sits under `--status-h`; on laptops both notes centre on the map, left of the notebook.
+- Builds: walls are one merged bag stack per cell (`bagStack`, shared per height) so outlines are built once; drains get `rim` (street height before digging) and draw water to it with dark kerbs above.
+- Touch: `@media (pointer: coarse)` makes every ward control 44 px. Paper screens (title, pause, notebook, result, coach) use the ink focus ring, not yellow.
+
 ## Secret ward: Survive the Flood (src/survive.js)
 - On foot, no pad or AI. Ward index 4 (`__dm.play(4)`), unlocks with Endless (finish Ward 3); dev unlock `?dev=1&unlock=secret` on localhost. `?dev=1` shows a debug overlay. Stars key `dm-stars-survive`; does not add to people-saved totals or badges.
 - Level data is `SURVIVE` in levels.js (houses, terrace + stairs, boat `at: 90`, manholes, wire, underpass, checkpoints, bursts). Retune the flood with timings in `scripts/survive.test.mjs` (they must keep passing): the low street and underpass are over 0.9 m by 65 s, the high road stays under 0.3 m.
