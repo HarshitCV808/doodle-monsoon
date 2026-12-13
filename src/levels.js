@@ -192,7 +192,7 @@ export const SURVIVE = ward({
   canals: [],
   // storm drains keep up with steady rain, not with a cloudburst: that is when the underpass and low street fill
   outlets: [{ x: 0, z: 56, r: 2.5, rate: 0.15 }, { x: 30, z: 32, r: 2, rate: 0.04 }, { x: 30, z: 50, r: 3, rate: 0.015 }],
-  keepClear: [[26, 28, 34, 36], [48, 8, 58, 16], [52, 36, 60, 44], [14, 22, 20, 28]], // underpass, terrace stairs, boat landing, wire
+  keepClear: [[26, 28, 34, 36], [48, 8, 58, 16], [52, 36, 60, 44], [14, 22, 20, 28], [21, 48, 27, 52], [34, 48, 40, 52]], // underpass, terrace stairs, boat landing, wire, manholes
   houses: [
     { x: 12, z: 52, people: 0, family: 'Your house', note: '', home: true },
     { x: 22, z: 46, people: 1, family: 'Little Meera', note: 'Her parents are stuck at work across town.', kind: 'child' },

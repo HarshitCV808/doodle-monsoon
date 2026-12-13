@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createSim, N } from '../src/sim.js';
 import { SURVIVE } from '../src/levels.js';
 import { freshLevel, stormStep, TICK } from '../src/storm.js';
-import { waterRules, flowAt, surfaceAt, heightAt } from '../src/survive.js';
+import { waterRules, flowAt, surfaceAt, heightAt, hazardAt, MANHOLE_R } from '../src/survive.js';
 
 // ---- the water rules: depth (m) and flow (m/s) -> how you may move
 const r = waterRules;
@@ -50,5 +50,17 @@ assert.equal(r(0.05, 0.7).fastWarn, false);
   assert.ok(at[65].under > 0.9, `the underpass is flooded by about 60 s (${at[65].under.toFixed(2)})`);
   assert.ok(at[120].high < 0.3, `the high road stays at most knee-deep (${at[120].high.toFixed(2)})`);
   assert.ok(at[20].start < 0.15, 'you start dry-footed');
+}
+// ---- hazards: the hit areas
+{
+  const m = SURVIVE.manholes[0], w = SURVIVE.wire;
+  assert.equal(hazardAt(SURVIVE, m.x, m.z), 'manhole');
+  assert.equal(hazardAt(SURVIVE, m.x + MANHOLE_R * 0.9, m.z), 'manhole');
+  assert.equal(hazardAt(SURVIVE, m.x + MANHOLE_R * 1.1, m.z), null, 'you can step round a manhole');
+  assert.equal(hazardAt(SURVIVE, w.x, w.z + w.r - 0.05), 'wire');
+  assert.equal(hazardAt(SURVIVE, w.x, w.z + w.r + 0.05), null);
+  assert.equal(hazardAt(SURVIVE, SURVIVE.underpass.x, SURVIVE.underpass.z), null, 'the underpass is a depth danger, not a hit area');
+  const home = SURVIVE.houses.find((h) => h.home);
+  assert.equal(hazardAt(SURVIVE, home.x + 1.5, home.z - 2.6), null, 'you do not start in a hazard');
 }
 console.log('survive ok');

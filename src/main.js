@@ -1,6 +1,6 @@
 import { createWorld, render, syncWater, pick, toScreen, groundAt, THREE } from './world.js';
 import { LEVELS, PRACTICE, ENDLESS, SURVIVE } from './levels.js';
-import { startSurvive, updateSurvive, aimCamera, attachInput, SLIP } from './survive.js';
+import { startSurvive, updateSurvive, aimCamera, attachInput, stopSurvive, SLIP } from './survive.js';
 import { idx } from './sim.js';
 import { startLevel, update, build, inkCost, lineCells, jobStatus, clearFoam, COMBOS, INK } from './game.js';
 import { createPad } from './pad.js';
@@ -1633,13 +1633,15 @@ function playSurvive(i) {
     over: showSurvive,
     slip: (s) => ($('sv-tip').textContent = s.tip),
     checkpoint: (c) => hud.toast(`Checkpoint: <b>${c.name}</b>. A rescuer will bring you back here.`, 3000),
+    notice: (kind, html) => hud.toast(html, 4500),
   });
   $('sv-hud').hidden = false;
   $('sv-debug').hidden = !DEV;
   svBand = '';
   const touchUI = matchMedia('(pointer: coarse)').matches;
   $('sv-touch').hidden = !touchUI;
-  detachSurvive = attachInput(g, $('scene'), { stick: $('sv-stick'), knob: $('sv-stick').firstElementChild, climb: $('sv-climb'), help: $('sv-help') });
+  const sv = g, offInput = attachInput(g, $('scene'), { stick: $('sv-stick'), knob: $('sv-stick').firstElementChild, climb: $('sv-climb'), help: $('sv-help') });
+  detachSurvive = () => (offInput(), stopSurvive(sv));
   $('scene').focus({ preventScroll: true }); // keys go to the street, not to a button that Space would press
   $('ward-name').textContent = SURVIVE.name;
   $('goal').textContent = `Goal: ${SURVIVE.goal.text}`;

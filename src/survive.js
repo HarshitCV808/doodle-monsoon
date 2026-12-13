@@ -6,6 +6,7 @@ import { createSim, N } from './sim.js';
 import { buildLevel, THREE } from './world.js';
 import { freshLevel, stormStep, TICK } from './storm.js';
 import { toon, inkAll } from './look.js';
+import { placed } from './audio.js';
 
 export const SPEED = { walk: 1.1, run: 1.85 }; // game m/s on dry ground (3 and 5 m/s, scaled so a safe zone is 60-90 s away)
 const RADIUS = 0.35; // the player's footprint, for walls
@@ -99,6 +100,179 @@ export const TIPS = {
 };
 export const SLIP = { white: 1.2, back: 3 }; // s: the screen is paper-white at 1.2 s, you are back at the checkpoint at 3 s
 
+// ---- hazards: hidden or deadly, each with a warning you can see and hear (never colour alone) ------
+
+export const MANHOLE_R = 0.5;
+// which hazard (if any) a point is in. Underpasses are not here: their danger is depth, which waterRules handles.
+export function hazardAt(level, x, z) {
+  for (const m of level.manholes || []) if (Math.hypot(x - m.x, z - m.z) < MANHOLE_R) return 'manhole';
+  const w = level.wire;
+  if (w && Math.hypot(x - w.x, z - w.z) < w.r) return 'wire';
+  return null;
+}
+export const NOTICE = {
+  manhole: 'Water swirling over the street: an <b>open manhole</b> is under there. Walk round it.',
+  wire: 'Sparks and a buzz: a <b>fallen power line</b>. Keep well away.',
+  underpass: 'The <b>underpass</b> is the lowest road. It fills first when it pours.',
+};
+
+const swirlMat = new THREE.MeshBasicMaterial({ color: '#f4f8ff', transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide });
+const streakMat = swirlMat.clone();
+
+function buildHazards(g) {
+  const { level: lv, sim, world } = g, L = world.layer;
+  const hz = (g.hazards = { manholes: [], wire: null, posts: [], streaks: null, seen: new Set(), t: 0 });
+  for (const m of lv.manholes || []) {
+    const y = heightAt(sim, m.x, m.z);
+    const hole = new THREE.Mesh(new THREE.CircleGeometry(MANHOLE_R, 18).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#0b0d10' }));
+    hole.position.set(m.x, y + 0.03, m.z);
+    const cover = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 0.06, 14), toon('#62676d'));
+    cover.position.set(m.x + 0.8, y + 0.06, m.z - 0.35);
+    cover.rotation.z = 0.12;
+    // water spiralling down the hole: three arcs that turn, shown while the water hides the hole
+    const swirl = new THREE.Group();
+    for (let k = 0; k < 3; k++) swirl.add(new THREE.Mesh(new THREE.RingGeometry(0.2 + k * 0.27, 0.31 + k * 0.27, 18, 1, k * 2.1, 3.6).rotateX(-Math.PI / 2), swirlMat));
+    swirl.position.set(m.x, y, m.z);
+    swirl.visible = false;
+    L.add(hole, cover, swirl);
+    hz.manholes.push({ ...m, swirl, sound: placed('gurgle', 0.5) });
+  }
+  if (lv.wire) {
+    const w = lv.wire, y = heightAt(sim, w.x, w.z), grp = new THREE.Group();
+    // a pole knocked askew, its line down on the road
+    const base = { x: w.x - 2.2, z: w.z - 1.1 }, by = heightAt(sim, base.x, base.z);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 4.2, 7).translate(0, 2.1, 0), toon('#7a6a58'));
+    pole.position.set(base.x, by, base.z);
+    pole.rotation.set(0.2, 0, -0.35);
+    pole.updateMatrixWorld();
+    const top = new THREE.Vector3(0, 4.1, 0).applyMatrix4(pole.matrixWorld);
+    const mid = new THREE.Vector3((top.x + w.x) / 2, (top.y + y) / 2 - 0.6, (top.z + w.z) / 2);
+    const end = new THREE.Vector3(w.x, y + 0.05, w.z), coil = new THREE.Vector3(w.x + 0.8, y + 0.05, w.z + 0.4);
+    const line = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([top, mid, end, coil]), 24, 0.035, 5), toon('#1d1f22'));
+    const sparks = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(30 * 3), 3)), new THREE.PointsMaterial({ color: '#fff7c2', size: 0.16 }));
+    sparks.position.copy(end);
+    sparks.frustumCulled = false;
+    grp.add(pole, line, sparks);
+    inkAll(grp);
+    L.add(grp);
+    hz.wire = { ...w, y, sparks, sound: placed('buzz', 0.45) };
+  }
+  if (lv.underpass) {
+    // depth posts with marked bands at both mouths of the underpass, and a sign: you can read how deep it is
+    const u = lv.underpass, road = lv.roads.find((r) => Math.hypot((r.seg[0] + r.seg[2]) / 2 - u.x, (r.seg[1] + r.seg[3]) / 2 - u.z) < 4);
+    const [x0, z0, x1, z1] = road.seg, len = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / len, uz = (z1 - z0) / len;
+    for (const s of [-1, 1]) {
+      const px = u.x + s * 4.2 * ux + uz * 1.1, pz = u.z + s * 4.2 * uz - ux * 1.1, py = heightAt(sim, px, pz);
+      const post = new THREE.Group();
+      post.add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.2, 6).translate(0, 1.1, 0), toon('#f2f2ee')));
+      for (let k = 1; k <= 6; k++) post.add(new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.08, 6).translate(0, k * 0.3, 0), toon('#22262b')));
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.62), new THREE.MeshBasicMaterial({ map: signTexture(), side: THREE.DoubleSide }));
+      sign.position.y = 2.25;
+      sign.rotation.y = Math.atan2(ux, uz) + (s < 0 ? Math.PI : 0);
+      post.add(sign);
+      post.position.set(px, py, pz);
+      inkAll(post);
+      L.add(post);
+    }
+  }
+  // fast water: white streaks that run past your legs the way the water goes
+  const streaks = new THREE.Group();
+  for (let k = 0; k < 7; k++) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.06, 0.7).rotateX(-Math.PI / 2), streakMat);
+    m.userData.o = [Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random()];
+    streaks.add(m);
+  }
+  streaks.visible = false;
+  L.add(streaks);
+  hz.streaks = streaks;
+  hz.rush = placed('rush', 0.4);
+}
+
+function signTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 122;
+  const x = c.getContext('2d');
+  x.fillStyle = '#fff';
+  x.fillRect(0, 0, 256, 122);
+  x.lineWidth = 8;
+  x.strokeStyle = '#1b1e22';
+  x.strokeRect(4, 4, 248, 114);
+  x.fillStyle = '#1b1e22';
+  x.textAlign = 'center';
+  x.font = 'bold 30px system-ui, sans-serif';
+  x.fillText('UNDERPASS', 128, 50);
+  x.fillText('FLOODS', 128, 90);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// a sound at (x, z) as heard from the camera: louder near you, panned to the side it is on
+function hear(g, s, x, z, range) {
+  const p = g.player, d = Math.hypot(x - p.x, z - p.z), cam = g.cam;
+  const v = Math.max(0, 1 - d / range) ** 2;
+  const dx = x - cam.pos.x, dz = z - cam.pos.z, dd = Math.hypot(dx, dz) || 1;
+  s.set(g.paused || g.over ? 0 : v, (dx * Math.cos(cam.yaw) - dz * Math.sin(cam.yaw)) / dd);
+}
+
+function tickHazards(g, dt) {
+  const hz = g.hazards, sim = g.sim, p = g.player, still = g.paused || g.over;
+  if (!still) hz.t += dt;
+  for (const m of hz.manholes) {
+    const depth = surfaceAt(sim, m.x, m.z) - heightAt(sim, m.x, m.z);
+    m.swirl.visible = depth > 0.04;
+    if (m.swirl.visible) {
+      m.swirl.position.y = heightAt(sim, m.x, m.z) + depth + 0.02;
+      m.swirl.rotation.y = -hz.t * 2.4;
+    }
+    hear(g, m.sound, m.x, m.z, 9);
+    notice(g, 'manhole', m, 7, m.swirl.visible);
+  }
+  const w = hz.wire;
+  if (w) {
+    const a = w.sparks.geometry.attributes.position;
+    for (let k = 0; k < a.count; k++) {
+      const live = Math.random() < 0.5; // flicker
+      a.setXYZ(k, live ? (Math.random() - 0.5) * 0.9 : 0, live ? Math.random() * 0.7 : -9, live ? (Math.random() - 0.5) * 0.9 : 0);
+    }
+    a.needsUpdate = true;
+    hear(g, w.sound, w.x, w.z, 12);
+    notice(g, 'wire', w, 9);
+  }
+  if (g.level.underpass) notice(g, 'underpass', g.level.underpass, 8);
+  // streaks and the rush of fast water round your legs
+  const wr = g.water, fast = !still && !g.slip && wr.depth > 0.1 && wr.flow > FAST_WARN;
+  hz.streaks.visible = fast;
+  if (fast) {
+    const ang = Math.atan2(wr.vx, wr.vz), sp = Math.min(3, wr.flow * 3);
+    hz.streaks.position.set(p.x, p.y + wr.depth + 0.02, p.z);
+    hz.streaks.rotation.y = ang;
+    for (const m of hz.streaks.children) {
+      const o = m.userData.o;
+      o[2] = (o[2] + dt * sp * 0.5) % 1;
+      m.position.set(o[0] * 0.9, 0, (o[2] - 0.5) * 2.4);
+      m.material.opacity = 0.8;
+    }
+  }
+  hz.rush.set(fast ? Math.min(1, wr.flow) : 0);
+}
+
+// the first time a hazard is in view, say what it is (once per kind)
+function notice(g, kind, at, r, extra = true) {
+  if (g.hazards.seen.has(kind) || g.slip || !extra || Math.hypot(g.player.x - at.x, g.player.z - at.z) > r) return;
+  g.hazards.seen.add(kind);
+  g.events.notice?.(kind, NOTICE[kind]);
+}
+
+export function stopSurvive(g) {
+  const hz = g?.hazards;
+  if (!hz) return;
+  hz.manholes.forEach((m) => m.sound.stop());
+  hz.wire?.sound.stop();
+  hz.rush.stop();
+}
+
 // ---- the level ------------------------------------------------------------------------------------
 
 export function startSurvive(world, level, events) {
@@ -125,6 +299,7 @@ export function startSurvive(world, level, events) {
   g.waterline = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.3, 18).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthWrite: false }));
   g.waterline.visible = false;
   world.layer.add(g.waterline);
+  buildHazards(g);
   return g;
 }
 
@@ -168,6 +343,7 @@ function tickSlip(g, dt) {
 }
 
 export function updateSurvive(g, dt) {
+  tickHazards(g, Math.min(dt, 0.05));
   if (g.over || g.paused) return;
   g.time += dt;
   g.acc += Math.min(dt, 0.25); // a background tab must not fast-forward the storm
@@ -179,6 +355,10 @@ export function updateSurvive(g, dt) {
   if (g.slip) tickSlip(g, dt);
   move(g, Math.min(dt, 0.05));
   if (!g.slip) feelWater(g, Math.min(dt, 0.05));
+  if (!g.slip) {
+    const h = hazardAt(g.level, g.player.x, g.player.z);
+    if (h) slipOver(g, h);
+  }
   for (const c of g.level.checkpoints || [])
     if (g.checkpoint.name !== c.name && Math.hypot(g.player.x - c.x, g.player.z - c.z) < c.r) setCheckpoint(g, c);
 }

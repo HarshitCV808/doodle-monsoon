@@ -6,7 +6,8 @@ let ctx = null, out = null, noise = null, rainNow = -1;
 const rain = {}; // light and heavy loops, cross-faded by storm strength
 const clips = {}; // decoded recordings by name
 const THUNDER_AT = 20.8, THUNDER_LEN = 12; // where the long rumble sits inside thunder.ogg (seconds)
-let muted = localStorage.getItem('dm-muted') === '1';
+let muted = false;
+try { muted = localStorage.getItem('dm-muted') === '1'; } catch {} // storage blocked (or tests in Node): start unmuted
 const listeners = new Set();
 
 export const isMuted = () => muted;
@@ -117,6 +118,74 @@ export function setRain(amount) {
   rainNow = amount;
   rain.light.gain.setTargetAtTime(0.25 + 0.35 * (1 - amount), ctx.currentTime, 0.8);
   rain.heavy?.gain.setTargetAtTime(amount * 0.9, ctx.currentTime, 0.8);
+}
+
+// A looping sound at a place in the world (a live wire's buzz, a manhole's gurgle, rushing water), made here
+// so it costs no download. set(volume 0..1, pan -1..1) each frame; the nodes are built on first use.
+const LOOPS = {
+  buzz(dst) {
+    // mains hum (two saws) through a crackle: a fast random gate
+    const f = filter('bandpass', 700, 1.2), gate = ctx.createGain();
+    for (const hz of [100, 150]) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = hz;
+      o.connect(f);
+      o.start();
+      this.push(o);
+    }
+    f.connect(gate).connect(dst);
+    const crackle = setInterval(() => ctx && gate.gain.setTargetAtTime(Math.random() < 0.3 ? 1.2 : 0.35, ctx.currentTime, 0.01), 70);
+    this.push({ stop: () => clearInterval(crackle) });
+  },
+  gurgle(dst) {
+    // low noise with a wobbling centre: water glugging down a hole
+    const n = ctx.createBufferSource(), f = filter('bandpass', 320, 5), lfo = ctx.createOscillator(), depth = ctx.createGain();
+    n.buffer = noise;
+    n.loop = true;
+    lfo.frequency.value = 3.2;
+    depth.gain.value = 160;
+    lfo.connect(depth).connect(f.frequency);
+    n.connect(f).connect(dst);
+    n.start();
+    lfo.start();
+    this.push(n, lfo);
+  },
+  rush(dst) {
+    const n = ctx.createBufferSource(), f = filter('bandpass', 1100, 0.6);
+    n.buffer = noise;
+    n.loop = true;
+    n.connect(f).connect(dst);
+    n.start();
+    this.push(n);
+  },
+};
+export function placed(kind, gain = 0.35) {
+  let g = null, p = null, last = -1;
+  const nodes = [];
+  return {
+    set(vol, pan = 0) {
+      if (!ctx || Math.abs(vol - last) < 0.01) return;
+      if (!g) {
+        g = ctx.createGain();
+        g.gain.value = 0;
+        p = ctx.createStereoPanner ? ctx.createStereoPanner() : null; // older Safari: no panner, still audible
+        g.connect(p || out);
+        p?.connect(out);
+        LOOPS[kind].call(nodes, g);
+      }
+      last = vol;
+      g.gain.setTargetAtTime(vol * gain, ctx.currentTime, 0.08);
+      p?.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), ctx.currentTime, 0.08);
+    },
+    stop() {
+      nodes.forEach((n) => { try { n.stop(); } catch {} });
+      nodes.length = 0;
+      g?.disconnect();
+      g = null;
+      last = -1;
+    },
+  };
 }
 
 export const sfx = {
