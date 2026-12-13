@@ -882,7 +882,7 @@ function setFaded(pr, on) {
   }
   pr.mesh.traverse((o) => {
     if (!o.isMesh) return;
-    if (o.material.isShaderMaterial) return void (o.visible = !on); // the ink outline: hidden while see-through
+    if (o.userData.hull) return void (o.visible = !on); // the ink outline: hidden while see-through
     if (on && !o.userData.solid) (o.userData.solid = o.material), (o.material = faded(o.material));
     else if (!on && o.userData.solid) (o.material = o.userData.solid), (o.userData.solid = null);
   });

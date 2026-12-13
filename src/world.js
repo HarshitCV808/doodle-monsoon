@@ -79,7 +79,11 @@ export function createWorld(canvas) {
 
 export function buildLevel(world, level, sim) {
   // free the old ward's GPU buffers (shared parts like the bus just re-upload on next use)
-  world.layer.traverse((o) => (o.geometry?.dispose(), o.isInstancedMesh && o.dispose()));
+  world.layer.traverse((o) => {
+    o.geometry?.dispose();
+    if (o.isInstancedMesh) o.dispose();
+    if (o.material?.map?.isCanvasTexture) o.material.map.dispose(), o.material.dispose(); // per-ward labels and signs
+  });
   world.layer.clear();
   world.level = level;
   world.objects = [];

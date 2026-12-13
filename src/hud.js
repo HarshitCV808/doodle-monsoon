@@ -1,5 +1,5 @@
 // DOM HUD: status bar, perf panel, messages, floating tags, end-of-ward chart.
-import { ai, LOCAL } from './ai.js';
+import { ai, LOCAL, gpuPossible } from './ai.js';
 import { SAFE } from './game.js';
 
 export const $ = (id) => document.getElementById(id);
@@ -31,12 +31,12 @@ export function renderBackends(onPick) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.setAttribute('role', 'radio');
-      const on = !!ai.backends[b.key];
-      btn.disabled = !on;
+      const on = !!ai.backends[b.key], later = b.key === 'gpu' && !on && gpuPossible(); // loads on first click
+      btn.disabled = !on && !later;
       btn.setAttribute('aria-checked', String(ai.active === b.key));
       // say GPU honestly when it isn't Intel (e.g. testing on a Mac)
       btn.textContent = b.key === 'gpu' && on && !/intel/i.test(ai.backends.gpu.vendor) ? 'GPU' : b.label;
-      btn.title = on ? ai.backends[b.key].device : b.key === 'gpu' && ai.gpuError ? ai.gpuError : b.why;
+      btn.title = on ? ai.backends[b.key].device : later ? 'Loads the WebGPU engine (about 7 MB) the first time' : b.key === 'gpu' && ai.gpuError ? ai.gpuError : b.why;
       btn.onclick = () => onPick(b.key);
       return btn;
     }),

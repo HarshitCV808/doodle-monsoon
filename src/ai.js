@@ -52,13 +52,15 @@ export async function initAI(onChange, onProgress) {
     fetchWithProgress(wasmUrl, onProgress),
   ]);
   ai.labels = labels;
+  modelBytes = model; // the GPU engine reuses these bytes: the model is downloaded once
   ort.env.wasm.numThreads = 1; // GitHub Pages can't send the COOP/COEP headers threads need
   ort.env.wasm.wasmBinary = wasm;
   const s = await ort.InferenceSession.create(new Uint8Array(model), { executionProviders: ['wasm'] });
   ai.backends.cpu = { device: 'CPU (WebAssembly)', run: runner(ort, s) };
   onChange?.();
-  // GPU and OpenVINO are extras: never block the game on them.
-  loadGPU(onChange);
+  // GPU and OpenVINO are extras: never block the game on them. The WebGPU engine is a second 7 MB download,
+  // so it loads only when first needed (the GPU button, or the benchmark on a result screen), not on the first visit
+  gpuChange = onChange;
   // the OpenVINO server serves the game itself; an https page can't reach 127.0.0.1, so don't try (it only logs an error)
   if (LOCAL) probeOpenVINO(onChange);
 }
@@ -70,6 +72,9 @@ function runner(ort, session) {
   };
 }
 
+let modelBytes = null, gpuChange = null, gpuLoad = null;
+export const gpuPossible = () => !!navigator.gpu && !ai.gpuError;
+export const ensureGPU = () => (gpuLoad ||= gpuPossible() ? loadGPU(gpuChange) : Promise.resolve());
 async function loadGPU(onChange) {
   try {
     if (!navigator.gpu) throw new Error('This browser has no WebGPU');
@@ -78,7 +83,7 @@ async function loadGPU(onChange) {
     const info = adapter.info || {};
     const ort = await import('onnxruntime-web/webgpu');
     ort.env.wasm.numThreads = 1;
-    const s = await ort.InferenceSession.create(MODEL, { executionProviders: ['webgpu'] });
+    const s = await ort.InferenceSession.create(new Uint8Array(modelBytes), { executionProviders: ['webgpu'] });
     const name = [info.vendor, info.architecture].filter(Boolean).join(' ') || 'GPU';
     ai.backends.gpu = { device: `${cap(name)} (WebGPU)`, vendor: info.vendor || '', run: runner(ort, s) };
     onChange?.();
@@ -148,6 +153,7 @@ export async function classify(x) {
 
 // Same input through every loaded backend, n times each: for the perf panel's benchmark.
 export async function benchmark(x, n = 50) {
+  await ensureGPU(); // compare every engine this laptop has
   const res = {};
   for (const [name, b] of Object.entries(ai.backends)) {
     await b.run(x); // warm-up

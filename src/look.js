@@ -111,6 +111,7 @@ export function outline(mesh, { width = 1.75, wobble = 0.35, color } = {}) {
   } else hull = new THREE.Mesh(geo, mat);
   hull.frustumCulled = mesh.frustumCulled;
   hull.raycast = () => {}; // never picked: clicks go to the model itself
+  hull.userData.hull = true;
   mesh.add(hull);
   return hull;
 }

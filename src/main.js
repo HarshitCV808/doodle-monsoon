@@ -5,7 +5,7 @@ import { idx } from './sim.js';
 import { startLevel, update, build, inkCost, lineCells, jobStatus, clearFoam, COMBOS, INK } from './game.js';
 import { createPad } from './pad.js';
 import { rasterize } from './raster.js';
-import { ai, initAI, classify, benchmark, LOCAL } from './ai.js';
+import { ai, initAI, classify, benchmark, ensureGPU, LOCAL } from './ai.js';
 import { DRAWABLES, interpret, SURE } from './drawables.js';
 import * as hud from './hud.js';
 import { unlock, setRain, sfx, setMuted, isMuted, onMuteChange } from './audio.js';
@@ -54,7 +54,11 @@ const totals = { safe: 0, total: 0, saved: 0, drawings: 0, ms: 0 };
 
 // ---- AI -------------------------------------------------------------------------------------
 
-const refreshBackends = () => hud.renderBackends((k) => { ai.active = k; refreshBackends(); });
+const refreshBackends = () => hud.renderBackends((k) => {
+  if (k === 'gpu' && !ai.backends.gpu) return ensureGPU().then(() => (ai.backends.gpu && (ai.active = 'gpu'), refreshBackends())); // first use: load it
+  ai.active = k;
+  refreshBackends();
+});
 window.__dmStarted = true; // the loading page's 15 s "script never started" message stands down
 
 // ---- loading page: the pencil drawing follows the download --------------------------------------
@@ -107,6 +111,7 @@ initAI(refreshBackends, (p) => {
 })
   .then(() => {
     aiReady = true;
+    handOver(); // the engine and the model have finished downloading: now they can go into the offline cache
     $('boot').style.setProperty('--p', 1);
     $('boot').classList.add('ready');
     bootText('Ready');
@@ -558,7 +563,10 @@ const ghost = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.3, 32).rotateX(-Math.
 ghost.renderOrder = 5;
 ghost.visible = false;
 world.scene.add(ghost);
-const ghostLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#f2c230', depthTest: false }));
+// the wall preview line: one fixed-size buffer (a line never crosses more than 2N cells), redrawn with a draw range
+const GHOST_MAX = 128, ghostPos = new THREE.BufferAttribute(new Float32Array(GHOST_MAX * 3), 3);
+const ghostLine = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', ghostPos), new THREE.LineBasicMaterial({ color: '#f2c230', depthTest: false }));
+ghostLine.frustumCulled = false;
 ghostLine.renderOrder = 5;
 world.scene.add(ghostLine);
 let dragFrom = null;
@@ -628,8 +636,10 @@ function showKbCursor() {
 
 function drawGhostLine(a, b) {
   if (!choice || choice.key === 'decoy' || DRAWABLES[choice.key].shape !== 'line') return;
-  const pts = lineCells(a, b).map((c) => new THREE.Vector3(c.x, groundAt(g.sim, c.x, c.z) + 0.3, c.z));
-  ghostLine.geometry.setFromPoints(pts);
+  const cells = lineCells(a, b).slice(0, GHOST_MAX);
+  cells.forEach((c, k) => ghostPos.setXYZ(k, c.x, groundAt(g.sim, c.x, c.z) + 0.3, c.z));
+  ghostPos.needsUpdate = true;
+  ghostLine.geometry.setDrawRange(0, cells.length);
   ghostLine.visible = true;
 }
 
@@ -1753,7 +1763,7 @@ function applyLook(next) {
   renderQuality();
 }
 function watchFrames(dt) {
-  if (quality !== 'auto' || look === 'low' || document.hidden || !['play', 'title'].includes(mode)) return;
+  if (quality !== 'auto' || look === 'low' || document.hidden || !['play', 'title', 'survive'].includes(mode)) return;
   frameSum += dt;
   frameN++;
   if (dt > 1 / 45) slowN++;
@@ -1870,17 +1880,23 @@ toTitle();
 showGuesses(null);
 requestAnimationFrame(frame);
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  navigator.serviceWorker
-    .register(`${import.meta.env.BASE_URL}sw.js`)
-    .then(() => navigator.serviceWorker.ready)
-    .then((reg) => {
-      // files fetched before the worker took over: hand them over so the next visit works offline
+// offline: register the worker now; hand it the files once the AI has loaded (a 15 MB engine still downloading
+// is not yet in the page's resource list, so an earlier hand-over missed it)
+const swReady = import.meta.env.PROD && 'serviceWorker' in navigator
+  ? navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).then(() => navigator.serviceWorker.ready)
+  : null;
+swReady?.catch((e) => console.info('Offline mode is not available here:', e.message)); // the game still runs online
+function handOver() {
+  swReady
+    ?.then((reg) => {
+      // files fetched before the worker took over: hand them over so the next visit works offline.
+      // The badge shows only once the worker says the page, the model and the AI engine are really in its cache.
       const urls = performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.startsWith(location.origin));
-      reg.active.postMessage({ cache: [location.pathname, ...urls] });
-      $('offline').hidden = false;
+      const ch = new MessageChannel();
+      ch.port1.onmessage = ({ data }) => ($('offline').hidden = !['sketch.onnx', '.wasm', location.pathname].every((n) => data.cached.some((u) => u.endsWith(n) || u.includes(`${n}?`))));
+      reg.active.postMessage({ cache: [location.pathname, ...urls] }, [ch.port2]);
     })
-    .catch(() => {});
+    .catch(() => {}); // reported once above
 }
 
 // dev-only handle for playtests and trailer capture (stripped from production builds)
