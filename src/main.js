@@ -89,7 +89,11 @@ const bootText = (t) => ($('boot-text').textContent = t);
 // ready. Touching it stops the automatic hand-off, so nobody is pulled away mid-drawing.
 let bootTouched = false, bootAuto = 0;
 const bootPad = createPad($('boot-pad'), { onStrokesChanged: bootGuess });
-$('boot-pad').addEventListener('inkstart', () => ((bootTouched = true), clearTimeout(bootAuto)));
+// anyone drawing, or about to (a touch or click anywhere on the card, a key), keeps the page until they press Enter the city
+const bootStay = () => ((bootTouched = true), clearTimeout(bootAuto));
+$('boot-pad').addEventListener('inkstart', bootStay);
+$('boot').addEventListener('pointerdown', bootStay);
+$('boot').addEventListener('keydown', bootStay);
 $('boot-clear').onclick = () => bootPad.clear();
 async function bootGuess(strokes) {
   const list = $('boot-guesses');
@@ -124,7 +128,7 @@ initAI(refreshBackends, (p) => {
     bootGuess(bootPad.strokes); // guess whatever was drawn while it loaded
     $('boot-go').hidden = false;
     $('boot-go').onclick = leaveBoot;
-    if (!bootTouched) bootAuto = setTimeout(leaveBoot, 2000); // nobody drawing: carry on by itself
+    if (!bootTouched && !bootPad.strokes.length) bootAuto = setTimeout(leaveBoot, 2500); // nobody drawing: carry on by itself
   })
   .catch((e) => {
     bootText(`The sketch AI did not load: ${e.message}.`);

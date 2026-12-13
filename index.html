@@ -20,7 +20,6 @@
       #boot h1 { font: 700 clamp(2.4rem, 7vw, 4.4rem)/1 Kalam, 'Segoe Print', cursive; margin: 0 0 2px; color: #1f3fae; }
       #boot .sub { margin: 0 0 12px; font: 700 1.15rem Kalam, 'Segoe Print', cursive; color: #5a6b68; }
       #boot .boot-row { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items: start; }
-      @media (max-width: 560px) { #boot .boot-row { grid-template-columns: 1fr; } }
       #boot .boot-doodle { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto 1fr; column-gap: 12px; }
       #boot .boot-prompt { grid-column: 1 / -1; margin: 0 0 6px; font: 700 1.15rem Kalam, 'Segoe Print', cursive; color: #1f3fae; }
       #boot-pad { grid-row: 2 / span 2; width: min(190px, 42vw); aspect-ratio: 1; display: block; touch-action: none; cursor: crosshair; background: rgba(255, 255, 255, 0.7); border: 1.5px dashed rgba(31, 63, 174, 0.45); border-radius: 3px; }
@@ -39,14 +38,16 @@
       #boot .boot-bar span { display: block; height: 100%; background: #1f3fae; transform-origin: left; transform: scaleX(var(--p)); }
       /* the flood: rises to 70% of the screen as the AI downloads. A transform eased on the GPU, so it stays smooth while the
          main thread is busy compiling the AI; the long ease-out glides between the download's progress steps */
-      #boot .flood { position: fixed; left: 0; right: 0; bottom: 0; height: var(--fh, 70vh); transform: translateY(calc((1 - var(--p)) * 100%)); transition: transform 1200ms cubic-bezier(0.23, 1, 0.32, 1); will-change: transform; }
+      /* --lv: the water level, 0 to 1 of --fh. It starts at 12%, so there is water (and a whole boat on it) from the first frame */
+      #boot { --lv: calc(0.12 + 0.88 * var(--p)); }
+      #boot .flood { position: fixed; left: 0; right: 0; bottom: 0; height: var(--fh, 70vh); transform: translateY(calc((1 - var(--lv)) * 100%)); transition: transform 1200ms cubic-bezier(0.23, 1, 0.32, 1); will-change: transform; }
       #boot .flood .body { position: absolute; inset: 14px 0 0; background: linear-gradient(#4a9fd6, #2467b0); }
       #boot .flood .wave { position: absolute; left: 0; top: 0; width: 200%; height: 28px; animation: boot-slide 2.4s linear infinite;
         background: radial-gradient(circle at 20px -6px, transparent 22px, #4a9fd6 23px) 0 0 / 40px 28px repeat-x; }
       /* the boat: in front of the card, in free space. It rides the water up a side margin when one is wide enough,
          otherwise it stays parked on the water below the card (phones). Placed by the script under the page. */
       #boot .ride { position: fixed; z-index: 3; left: var(--bx, 6%); top: calc(100% - 46px); width: 90px; pointer-events: none;
-        transform: translateY(calc(var(--fh, 70vh) * var(--p) * -1)); transition: transform 1200ms cubic-bezier(0.23, 1, 0.32, 1); }
+        transform: translateY(calc(var(--fh, 70vh) * var(--lv) * -1)); transition: transform 1200ms cubic-bezier(0.23, 1, 0.32, 1); }
       #boot.park .ride { top: auto; bottom: 10px; width: 64px; transform: none; }
       #boot .ride .boat { animation: boot-bob 1.6s ease-in-out infinite; }
       #boot .ride svg { display: block; width: 100%; height: auto; overflow: visible; }
@@ -57,6 +58,19 @@
       @keyframes boot-fall { to { transform: translateY(120vh); } }
       /* reduced motion: no flood, no rain, just a plain bar */
       @media (prefers-reduced-motion: reduce) { #boot .flood, #boot .ride, #boot .drop { display: none; } #boot .boot-bar { display: block; } }
+      /* after the rules it changes, so it wins */
+      @media (max-width: 560px) {
+        #boot .boot-row { grid-template-columns: 1fr; }
+        /* a phone: a big pad to draw on, the AI's guesses under it */
+        #boot .boot-doodle { grid-template-columns: 1fr; justify-items: center; }
+        #boot-pad { grid-row: auto; width: min(280px, 72vw); }
+        #boot-guesses { justify-self: stretch; margin-top: 8px; min-height: 2.6em; }
+        #boot .boot-link { grid-column: 1; justify-self: center; }
+        /* the card fills a phone, so the water rises over it, see-through, and taps go through it to the pad */
+        #boot .flood { z-index: 3; opacity: 0.28; pointer-events: none; }
+        #boot .ride { z-index: 4; }
+        #boot.ready .fact { display: none; } /* room for 'Enter the city' on a short phone (the fact sits under the pad, so the pad stays put) */
+      }
     </style>
   </head>
   <body>
