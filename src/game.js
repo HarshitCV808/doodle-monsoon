@@ -366,7 +366,7 @@ export function undoLast(g) {
   if (g.sim.time - o.at > UNDO_WINDOW) return { ok: false, why: `Too late to take it back: undo works for ${UNDO_WINDOW} seconds after you build.` };
   if (o.broken) return { ok: false, why: 'The storm already knocked it down.' };
   if (g.sim.clog !== u.clog) return { ok: false, why: 'Foam has blocked the drains since, so it stays.' };
-  if (u.moved || (o.key === 'boat' && g.boats.find((b) => b.mesh === o.mesh)?.state !== 'search'))
+  if (u.moved || (o.key === 'boat' && g.boats.find((b) => b.mesh === o.mesh)?.used))
     return { ok: false, why: 'People already moved because of it, so it stays.' };
   const { sim } = g;
   for (const c of u.cells) {
@@ -455,9 +455,11 @@ function sail(g, boat, dt) {
       m.visible = boat.state !== 'done';
     } else if (boat.state === 'go' && boat.job.house && d < 1.5) {
       rescue(g, boat.job, 'boat');
+      boat.used = true;
       boat.state = 'back';
     } else if (boat.state === 'go' && !boat.job.house && d < 3) {
       boat.job.done = true;
+      boat.used = true;
       g.events.site?.('delivered', boat.job);
       boat.state = 'search';
     }

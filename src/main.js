@@ -639,7 +639,13 @@ scene.addEventListener('pointermove', (e) => {
 // ---- turning and zooming the ward: right-drag or two fingers turn, the wheel or a pinch zooms (at the pointer),
 // Q / E turn by 45 degrees, + / - zoom, 0 resets; the three view buttons do the same for touch and keyboard ----------
 const touches = new Map();
-let turn = null, pinch = null;
+let turn = null, pinch = null, taps = 0;
+// a touch hint waits a moment: if a second finger lands (a pinch), it was not a tap on the map
+function hint(e, msg) {
+  if (e.pointerType !== 'touch') return hud.toast(msg);
+  const id = taps;
+  setTimeout(() => id === taps && mode === 'play' && hud.toast(msg), 250);
+}
 function zoomAt(z, x, y) {
   const v = world.view, z0 = v.zoom, z1 = Math.min(2.6, Math.max(1, z));
   const p = x != null && pick(world, x, y); // keep the point under the pointer where it is
@@ -665,6 +671,8 @@ scene.addEventListener('pointerdown', (e) => {
   if (mode !== 'play') return;
   if (e.pointerType === 'touch') {
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    scene.setPointerCapture(e.pointerId); // a finger that slides over the notebook still reports its lift, so none is left behind
+    taps++;
     if (touches.size === 2) {
       // a second finger: this is a pinch or a twist, not a build
       dragFrom = null;
@@ -681,8 +689,8 @@ scene.addEventListener('pointerdown', (e) => {
   if (e.button > 0) return;
   const p = pick(world, e.clientX, e.clientY);
   if (!p || (g.sim.clog && clearFoam(g, p))) return; // clicking the foam clears the drain, whatever tool is picked
-  if (!choice) return hud.toast(noToolHint()); // never a silent click
-  if (g.ink < inkCost(choice.key)) return hud.toast('Not enough ink yet. It refills every second.');
+  if (!choice) return hint(e, noToolHint()); // never a silent click
+  if (g.ink < inkCost(choice.key)) return hint(e, 'Not enough ink yet. It refills every second.');
   scene.setPointerCapture(e.pointerId);
   secondClick = !!lineFrom && isLineTool();
   dragFrom = lastPick = p;
@@ -718,6 +726,7 @@ scene.addEventListener('pointerup', (e) => {
   place(a, b, e);
 });
 
+scene.addEventListener('lostpointercapture', (e) => e.pointerType === 'touch' && endTouch(e));
 scene.addEventListener('pointercancel', (e) => (endTouch(e), (turn = null), (dragFrom = null), lineFrom || hideLine())); // a touch taken over by the browser drops the drag
 
 // keyboard placement: arrows move the ring (starting at the hospital), Enter places; lines take two Enters
@@ -1187,6 +1196,8 @@ function begin(i) {
   hud.clearTags();
   const lv = levelAt(i);
   world.resetView(); // every ward starts on the whole-ward view
+  $('tip').hidden = true;
+  $('hud').inert = false;
   g = startLevel(world, lv, events);
   $('ward-name').textContent = lv.name;
   goalText = '';
@@ -1260,6 +1271,7 @@ function fitCoach(reset) {
   const cost = (css) => {
     el.style.cssText = css;
     const r = el.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > innerHeight) return Infinity; // a short sideways phone: never push the card off the screen
     return avoid.reduce((s, a) => s + Math.max(0, Math.min(r.right, a.right) - Math.max(r.left, a.left)) * Math.max(0, Math.min(r.bottom, a.bottom) - Math.max(r.top, a.top)), 0);
   };
   const best = spots.map((css) => [cost(css), css]).sort((a, b) => a[0] - b[0])[0][1];
@@ -1381,7 +1393,8 @@ function showTip(text, r, go) {
   $('tip-text').textContent = text;
   $('tip-replay').hidden = !(g.rec?.length > 2);
   $('tip').hidden = false;
-  const close = () => ($('tip').hidden = true);
+  $('hud').inert = true; // a real modal, like the pause card: Tab can't reach Restart behind it
+  const close = () => (($('tip').hidden = true), ($('hud').inert = false));
   $('tip-go').onclick = () => (close(), go());
   $('tip-replay').onclick = () => (close(), showResult(r), startReplay());
   $('tip').onkeydown = (e) => e.key === 'Escape' && (e.stopPropagation(), close(), go());
@@ -2101,10 +2114,10 @@ const place3 = (el, x, y, z, pri = el.classList.contains('trapped') ? 2 : 0) => 
   tagsNow.push({ el, pri, ...toScreen(world, x, y, z) });
 };
 function layTags() {
-  const f = world.free || { top: 0, right: innerWidth, bottom: innerHeight }, done = [];
+  const f = world.free || { left: 0, top: 0, right: innerWidth, bottom: innerHeight }, done = [];
   tagsNow.sort((a, b) => b.pri - a.pri);
   for (const t of tagsNow) {
-    const { half, hh: h } = t.el, x = Math.min(f.right - half, Math.max(half, t.x)), lo = f.top + h + 4, hi = f.bottom - 4; // y is the tag's bottom edge
+    const { half, hh: h } = t.el, x = Math.min(f.right - half, Math.max(f.left + half, t.x)), lo = f.top + h + 4, hi = f.bottom - 4; // y is the tag's bottom edge
     let y = Math.min(hi, Math.max(lo, t.y));
     for (let i = 0; i < 6; i++) {
       const o = done.find((d) => Math.abs(d.x - x) < d.half + half - 8 && Math.abs(d.y - y) < h + 2);
@@ -2164,7 +2177,7 @@ function frame(now) {
   tickStickers();
   if (mode === 'play') {
     hud.showStatus(g);
-    const canUndo = !tutorial && !demo && g.built.length > 0 && g.sim.time - g.built.at(-1).at <= UNDO_WINDOW;
+    const canUndo = !tutorial && !demo && !g.over && g.built.length > 0 && g.sim.time - g.built.at(-1).at <= UNDO_WINDOW;
     if ($('undo-build').hidden === canUndo) $('undo-build').hidden = !canUndo;
     for (const f of g.groups) {
       // every family carries a tag, so players always know who they are protecting

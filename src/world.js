@@ -83,8 +83,9 @@ export function createWorld(canvas) {
     if (playing && status) document.documentElement.style.setProperty('--status-h', `${status.getBoundingClientRect().bottom}px`);
     // the part of the screen where map tags may sit: under the status bar, left of the notebook, above the phone sheet
     if (!playing) return;
-    const nb = pad.getBoundingClientRect(), hudBits = status ? [...status.querySelectorAll('.ward, .meters, .pause-btn')].map((e) => e.getBoundingClientRect()) : [];
-    world.free = { top: Math.max(0, ...hudBits.map((r) => r.bottom)), right: upright || !nb.width ? w : nb.left - 8, bottom: upright ? h - pad.offsetHeight : h };
+    const ctlEl = document.getElementById('view-ctl'), column = getComputedStyle(ctlEl).position === 'fixed'; // laptops: a column down the map's left edge; phones: in the top row
+    const nb = pad.getBoundingClientRect(), hudBits = status ? [...status.querySelectorAll(`.ward, .meters, :scope > .pause-btn${column ? '' : ', #view-reset'}`)].map((e) => e.getBoundingClientRect()) : [];
+    world.free = { left: column ? ctlEl.getBoundingClientRect().right + 8 : 0, top: Math.max(0, ...hudBits.map((r) => r.bottom)), right: upright || !nb.width ? w : nb.left - 8, bottom: upright ? h - pad.offsetHeight : h };
     // on a short laptop screen the notebook would reach up under the buttons and meters: shrink it until it clears them
     if (!upright && nb.width) {
       const over = Math.max(-Infinity, ...hudBits.filter((r) => r.right > nb.left).map((r) => r.bottom + 12 - nb.top));
