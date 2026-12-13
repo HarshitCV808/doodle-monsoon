@@ -25,5 +25,5 @@ self.addEventListener('fetch', (e) => {
   // pages: network first so a new deploy shows up; the model, sounds and fonts: cache first, refreshed in the background
   const fresh = fetch(req).then(save);
   fresh.catch(() => {}); // offline: the cached copy answers, no error needed
-  e.respondWith(req.mode === 'navigate' ? fresh.catch(() => caches.match(req)) : caches.match(req).then((hit) => hit || fresh));
+  e.respondWith(req.mode === 'navigate' ? fresh.catch(() => caches.match(req, { ignoreSearch: true })) : caches.match(req).then((hit) => hit || fresh)); // a page link with ?anything still opens offline
 });
