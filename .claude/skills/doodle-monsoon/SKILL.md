@@ -88,6 +88,15 @@ To add an object: add the entry and classes in `drawables.js`, a mesh in `object
 - Sounds are synthesised or reuse the existing splash (footsteps pitch by depth); no new audio files.
 - Playtest helper: steer with `g.input.stick` relative to `g.cam.yaw`; a fixed route wins with 3 stars in about 65 s. Never loop in `page.evaluate` without advancing time: it hangs the renderer.
 
+## Title screen, loading page, offline (gotchas)
+- Unlock rule: Endless and the secret ward need Ward 3 won with 1+ star (`wonWard`); a save without that drops `dm-secret-seen`.
+- Diorama clouds: ward clouds float 2.4 behind their landmark (`cloudZ`); the Endless and secret storms sit over the island's edge. A hidden cloud must start with `c.hidden = true` or `setSecret(true)` returns early. Three.js raycasts hit invisible meshes, so filter by `!c.hidden`.
+- Framing fits the island's real outline (not a box) and is held while the ward card (`#enter`) is open. Labels are spread by `spreadLabels` in diorama.js (tested), 44 px tall on touch screens.
+- Loading page: an inline script in index.html sets `--fh` (water stops under the card's subtitle) and `--bx` / `.park` (the boat goes in a side margin, or parked below the card on phones). To hold it open in Playwright, route `/\.wasm|sketch\.onnx/` and keep the routes; the tool sandbox has no `setTimeout`.
+- AI: the model is fetched once (the GPU engine reuses the bytes); the WebGPU engine (asyncify wasm) loads only via `ensureGPU()`: the GPU button or a benchmark.
+- Offline: the page hands its resource list to sw.js after the AI has loaded; the worker reports back what it cached and "Runs offline" shows only when the page, model and wasm are cached.
+- Measuring draws: `renderer.info.render.calls` resets per render pass; for per-frame numbers set `info.autoReset = false`, reset, count frames.
+
 ## Running and deploying
 - Dev: the "doodle-dev" launch config (Vite on :5195). The preview pane can't read Desktop files from `vite preview`, so for the production build run `npm run build`, copy `dist/` to `<scratchpad>/site/doodle-monsoon/`, and use the "doodle-dist" config (python http.server on :5196 → `/doodle-monsoon/`).
 - Deploy: `npm run deploy` (sim test, build, then copy `dist/` **on top of** the gh-pages branch). Never force-replace gh-pages: Pages caches HTML for ~10 min, and a cached page pointing at a deleted hashed script loads blank. Live about 1 min after the push.
