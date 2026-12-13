@@ -1429,7 +1429,7 @@ $('scene').addEventListener('pointerup', (e) => {
 let tagHover = -1, cloudHover = -1, hoverAt = null, hovered = -1;
 const clearHover = () => ((tagHover = cloudHover = -1), (hoverAt = null)); // hover never sticks across the confirm card
 $('scene').addEventListener('pointermove', (e) => titleUp() && e.pointerType === 'mouse' && (hoverAt = [e.clientX, e.clientY]));
-$('scene').addEventListener('pointerleave', () => ((hoverAt = null), (cloudHover = -1), ($('scene').style.cursor = '')));
+$('scene').addEventListener('pointerleave', () => ((hoverAt = null), (cloudHover = -1), (doodleTag.hidden = true), ($('scene').style.cursor = '')));
 function updateHover() {
   if (hoverAt) {
     cloudHover = diorama.pick(...hoverAt);
@@ -1564,7 +1564,7 @@ let last = performance.now();
 // Auto starts at High and steps down when a 2-second average runs under 45 fps; it never steps back up (no flicker).
 const LOOKS = ['high', 'medium', 'low'];
 let quality = LOOKS.includes(store.get('dm-quality')) ? store.get('dm-quality') : 'auto', look = quality === 'auto' ? 'high' : quality;
-let frameSum = 0, frameN = 0;
+let frameSum = 0, frameN = 0, slowN = 0;
 function applyLook(next) {
   look = next;
   world.renderer.setPixelRatio(look === 'high' ? Math.min(devicePixelRatio, 1.5) : 1);
@@ -1573,28 +1573,31 @@ function applyLook(next) {
   renderQuality();
 }
 function watchFrames(dt) {
-  if (quality !== 'auto' || look === 'low' || document.hidden || !['play', 'title'].includes(mode) || dt > 0.5) return; // a long pause is not a slow GPU
+  if (quality !== 'auto' || look === 'low' || document.hidden || !['play', 'title'].includes(mode)) return;
   frameSum += dt;
   frameN++;
+  if (dt > 1 / 45) slowN++;
   if (frameSum < 2) return;
-  if (frameSum / frameN > 1 / 45) applyLook(LOOKS[LOOKS.indexOf(look) + 1]);
-  frameSum = frameN = 0;
+  // most frames slow, not the mean: a few shader-compile hitches when a ward loads must not count as a slow GPU
+  if (slowN > frameN / 2) applyLook(LOOKS[LOOKS.indexOf(look) + 1]);
+  frameSum = frameN = slowN = 0;
 }
 function renderQuality() {
+  const seg = $('quality-seg'), hadFocus = seg.contains(document.activeElement);
   const names = { auto: `Auto (${look[0].toUpperCase() + look.slice(1)})`, high: 'High', medium: 'Medium', low: 'Low' };
-  $('quality-seg').replaceChildren(...['auto', ...LOOKS].map((q) => {
+  seg.replaceChildren(...['auto', ...LOOKS].map((q) => {
     const b = Object.assign(document.createElement('button'), { type: 'button', textContent: q === 'auto' && quality === 'auto' ? names.auto : names[q].split(' ')[0] });
     b.setAttribute('role', 'radio');
     b.setAttribute('aria-checked', String(q === quality));
     b.onclick = () => {
       quality = q;
       store.set('dm-quality', q);
-      frameSum = frameN = 0;
+      frameSum = frameN = slowN = 0;
       applyLook(q === 'auto' ? 'high' : q);
-      $('quality-seg').querySelector('[aria-checked="true"]')?.focus();
     };
     return b;
   }));
+  if (hadFocus) seg.querySelector('[aria-checked="true"]').focus(); // rebuilding the buttons must not drop keyboard focus
 }
 applyLook(look);
 const TAG_CLASS = { home: '', stranded: 'trapped', rising: 'trapped', safe: 'safe', roof: 'safe' };
@@ -1615,6 +1618,7 @@ function frame(now) {
   idle += dt;
   if (mode === 'title') {
     titleFrame(dt);
+    tickStickers(); // clears any sticker or tag left from the ward
     setRain(0.5);
     hud.tickPerf(dt);
     return requestAnimationFrame(frame);

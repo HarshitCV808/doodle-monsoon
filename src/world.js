@@ -37,9 +37,10 @@ export function createWorld(canvas) {
   world.rain = makeRain();
   scene.add(world.rain);
 
+  const seen = new THREE.Vector2();
   world.resize = () => {
     const w = canvas.clientWidth, h = canvas.clientHeight, upright = w / h <= 0.9; // same test as the CSS sheet layout (max-aspect-ratio: 9/10)
-    renderer.setSize(w, h, false);
+    if (renderer.getSize(seen).x !== w || seen.y !== h) renderer.setSize(w, h, false); // a same-size setSize would clear the drawn frame
     camera.aspect = w / h;
     // narrow screens (an upright phone): step back rather than widen the lens, so the whole ward still fits across
     const pad = document.getElementById('notebook'), playing = pad && !document.getElementById('hud').hidden;
