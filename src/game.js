@@ -238,7 +238,8 @@ export function build(g, key, a, b, strength, strokes) {
     const cells = lineCells(a, b);
     const first = cells[0], last = cells[cells.length - 1];
     if (y(first.x, first.z) < y(last.x, last.z)) cells.reverse(); // dig towards the lower end
-    const bed = Math.min(...cells.map((c) => y(c.x, c.z))) - 0.5;
+    const rims = cells.map((c) => y(c.x, c.z)); // the street before digging: the channel's water and kerbs are drawn to it
+    const bed = Math.min(...rims) - 0.5;
     cells.forEach((c, k) => {
       const i = idx(c.x, c.z);
       sim.ground[i] = Math.min(sim.ground[i], bed - k * 0.05);
@@ -246,7 +247,7 @@ export function build(g, key, a, b, strength, strokes) {
     const end = (extra.end = cells[cells.length - 1]);
     addSink(sim, end.x, end.z, 1.5, 0.35 * strength, Infinity);
     syncTerrain(world, sim);
-    mesh = O.drainMesh(cells.map((c) => ({ ...c, y: sim.ground[idx(c.x, c.z)] })));
+    mesh = O.drainMesh(cells.map((c, k) => ({ ...c, y: sim.ground[idx(c.x, c.z)], rim: rims[k] })));
     note = 'carries water into the city drain';
   } else if (key === 'tree') {
     addSink(sim, a.x, a.z, 2, 0.015 * strength, 0.6 * strength);

@@ -1985,11 +1985,30 @@ function setQuality(q) {
 $('quality-title').onclick = () => setQuality(['auto', ...LOOKS][(['auto', ...LOOKS].indexOf(quality) + 1) % 4]); // one small button on the title: each click picks the next
 applyLook(look);
 const TAG_CLASS = { home: '', stranded: 'trapped', rising: 'trapped', safe: 'safe', roof: 'safe' };
-const place3 = (el, x, y, z) => {
-  const p = toScreen(world, x, y, z);
-  const half = (el.half ||= el.offsetWidth / 2 + 6); // measured once per text (hud.tag resets it), not every frame
-  el.style.transform = `translate(${Math.min(innerWidth - half, Math.max(half, p.x))}px, ${p.y}px) translate(-50%, -100%)`; // never off the screen edge
+// map tags are collected each frame, then laid out together: trapped families first, nearest their house; the rest step
+// up (or down) until they no longer cover one another, and all stay on the visible map (world.free, set in world.resize)
+const tagsNow = [];
+const place3 = (el, x, y, z, pri = el.classList.contains('trapped') ? 2 : 0) => {
+  el.half ||= el.offsetWidth / 2 + 6; // measured once per text (hud.tag resets it), not every frame
+  el.hh ||= el.offsetHeight;
+  tagsNow.push({ el, pri, ...toScreen(world, x, y, z) });
 };
+function layTags() {
+  const f = world.free || { top: 0, right: innerWidth, bottom: innerHeight }, done = [];
+  tagsNow.sort((a, b) => b.pri - a.pri);
+  for (const t of tagsNow) {
+    const { half, hh: h } = t.el, x = Math.min(f.right - half, Math.max(half, t.x)), lo = f.top + h + 4, hi = f.bottom - 4; // y is the tag's bottom edge
+    let y = Math.min(hi, Math.max(lo, t.y));
+    for (let i = 0; i < 6; i++) {
+      const o = done.find((d) => Math.abs(d.x - x) < d.half + half - 8 && Math.abs(d.y - y) < h + 2);
+      if (!o) break;
+      y = o.y - h - 3 >= lo ? o.y - h - 3 : Math.min(hi, o.y + h + 3);
+    }
+    done.push({ x, y, half });
+    t.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+  }
+  tagsNow.length = 0;
+}
 let goalText = '';
 // the three stars as goals during play, each filled while it is being met (the endless storm has its one goal)
 const GOAL_LINES = ['Hospital open, half the people safe', 'Nobody left behind'];
@@ -2060,6 +2079,7 @@ function frame(now) {
       const c = g.sim.clog;
       place3(hud.tag('foam', 'Foam! Click to clear', 'trapped'), c.x, groundAt(g.sim, c.x, c.z) + 2.4, Math.min(c.z, 61));
     }
+    layTags();
     if (road.length) syncRoute();
     if (g.level.goal) showGoals();
     if (idle > IDLE_PLAY) toTitle();

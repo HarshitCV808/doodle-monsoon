@@ -10,7 +10,7 @@
   --grid: #c9d8d2;
   --ink: #1f3fae;
   --ink-text: #24324a; /* body text on paper */
-  --muted: #5a6b68;
+  --muted: #4a5956; /* 6.3:1 on the paper, 4.9:1 where it crosses a grid line */
   --auto: #f2c230; /* auto-rickshaw yellow: attention */
   --alert: #c8323b;
   --you: #3557c8;
@@ -28,7 +28,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f4f1e8; /* 
 button { font: inherit; cursor: pointer; }
 :focus-visible { outline: 3px solid var(--auto); outline-offset: 2px; }
 /* on paper the yellow ring is only 1.5:1, so paper surfaces use ink */
-#notebook :focus-visible, .result-card :focus-visible, .coach :focus-visible, #guesses li button:focus-visible { outline-color: var(--ink); }
+#title :focus-visible, .pause-card :focus-visible, #notebook :focus-visible, .result-card :focus-visible, .coach :focus-visible, #guesses li button:focus-visible { outline-color: var(--ink); }
 [hidden] { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
@@ -76,7 +76,7 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
 
 /* ---- the notebook ---- */
 #notebook {
-  position: fixed; right: 22px; bottom: 22px; width: min(400px, 36vw, 49vh);
+  position: fixed; right: 22px; bottom: 22px; width: calc(min(400px, 36vw, 49vh) - var(--nb-shrink, 0px));
   background-color: var(--paper);
   background-image:
     linear-gradient(var(--grid) 1px, transparent 1px),
@@ -94,7 +94,7 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
   position: absolute; top: -12px; left: 50%; width: 92px; height: 26px; transform: translateX(-50%) rotate(2deg);
   background: rgba(242, 194, 48, 0.75); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
 }
-.pad-prompt { margin: 0 0 6px 24px; font: 700 1.25rem/1.2 var(--hand); color: var(--ink); }
+.pad-prompt { margin: 8px 0 6px 24px; font: 700 1.25rem/1.2 var(--hand); color: var(--ink); }
 /* the drawing area: a faint shape to trace sits behind the transparent canvas; the AI only ever reads the strokes */
 .pad-wrap { position: relative; aspect-ratio: 1; background: rgba(255, 255, 255, 0.35); border-radius: 2px; outline: 1.5px dashed rgba(31, 63, 174, 0.35); outline-offset: -1px; }
 .trace { position: absolute; inset: 6%; width: 88%; height: 88%; fill: none; stroke: rgba(74, 159, 214, 0.6); stroke-width: 2.4; stroke-dasharray: 2.5 3.5; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
@@ -165,7 +165,14 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
   position: fixed; left: 50%; transform: translateX(-50%); max-width: min(560px, 90vw);
   padding: 10px 16px; border-radius: 8px; text-align: center; pointer-events: none;
 }
-.director { top: 86px; background: rgba(27, 42, 51, 0.92); border: 2px solid var(--auto); }
+.director { top: calc(var(--status-h, 96px) + 8px); background: rgba(27, 42, 51, 0.92); border: 2px solid var(--auto); } /* under the status bar, never over the goals */
+/* on a laptop both notes centre on the map, left of the notebook, so neither slides under it */
+@media (min-aspect-ratio: 9 / 10) and (min-width: 761px) {
+  .director, .toast { left: calc((100vw - min(400px, 36vw, 49vh) - 22px) / 2); }
+  .director { max-width: min(560px, calc(100vw - min(400px, 36vw, 49vh) - 70px)); }
+  /* the toast sits in the gap between the Sketch AI panel (bottom left, about 240 px) and the notebook */
+  .toast { left: calc(240px + (100vw - min(400px, 36vw, 49vh) - 262px) / 2); max-width: min(440px, calc(100vw - min(400px, 36vw, 49vh) - 312px)); min-width: 0; }
+}
 .director strong { color: var(--auto); }
 .director, .toast { transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out); }
 @starting-style { .director, .toast { opacity: 0; transform: translate(-50%, 6px); } }
@@ -437,9 +444,9 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
     padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; align-items: start;
   }
   #notebook::before, #notebook .tape, .pad-prompt, #perf { display: none; }
-  .pad-wrap { grid-column: 1; grid-row: 1 / span 4; width: min(50vw, 30vh); }
-  .trace-bar, #guesses, .build-hint, .pad-foot { grid-column: 2; margin-left: 0; }
-  .trace-bar { margin-top: 0; }
+  .pad-wrap { grid-column: 1; grid-row: 1 / span 3; width: max(200px, min(54vw, 30vh)); }
+  #guesses, .build-hint, .pad-foot { grid-column: 2; margin-left: 0; }
+  .trace-bar { grid-column: 1 / -1; grid-row: 4; margin: 8px 0 0; flex-wrap: nowrap; }
   .trace-bar::before { display: none; }
   #guesses { min-height: 0; margin-top: 6px; }
   #guesses li { font-size: 0.95rem; }
@@ -624,3 +631,10 @@ html.style-old #grain { display: none; }
 #sv-edges { position: fixed; inset: 0; pointer-events: none; }
 .sv-edge { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 4px; padding: 3px 8px 3px 4px; border-radius: 999px; background: #fff6cf; color: #1f2a44; border: 2px solid #1f2a44; font-size: 0.8rem; white-space: nowrap; }
 .sv-edge svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* touch screens: every control in the ward is a full 44 px finger target (WCAG 2.5.5) */
+@media (pointer: coarse) {
+  .pause-btn { width: 44px; height: 44px; }
+  #guesses li button { min-height: 44px; align-content: center; }
+  .trace-bar button, #notebook .ghost, .ghost.small, .ward-arrow, .primary, .ghost { min-height: 44px; min-width: 44px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; }
+}

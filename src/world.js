@@ -51,7 +51,7 @@ export function createWorld(canvas) {
     // narrow screens (an upright phone): step back rather than widen the lens, so the whole ward still fits across
     const pad = document.getElementById('notebook'), playing = pad && !document.getElementById('hud').hidden;
     const free = upright && playing ? h - pad.offsetHeight : h; // the notebook sheet covers the bottom of an upright phone
-    const k = Math.min(3.4, Math.max(1, 1.65 / (w / free)));
+    const k = Math.min(3.4, Math.max(1, (upright ? 1.45 : 1.65) / (w / free))); // upright: the ward fills the phone's width
     camera.position.copy(back).multiplyScalar(k).add(target);
     camera.lookAt(target);
     scene.fog.near = 70 * k;
@@ -65,6 +65,16 @@ export function createWorld(canvas) {
     // the status bar wraps to two or three rows on a phone: notes and the coach start below it, never over its buttons
     const status = document.querySelector('#hud .status');
     if (playing && status) document.documentElement.style.setProperty('--status-h', `${status.getBoundingClientRect().bottom}px`);
+    // the part of the screen where map tags may sit: under the status bar, left of the notebook, above the phone sheet
+    if (!playing) return;
+    const nb = pad.getBoundingClientRect(), hudBits = status ? [...status.querySelectorAll('.ward, .meters, .pause-btn')].map((e) => e.getBoundingClientRect()) : [];
+    world.free = { top: Math.max(0, ...hudBits.map((r) => r.bottom)), right: upright || !nb.width ? w : nb.left - 8, bottom: upright ? h - pad.offsetHeight : h };
+    // on a short laptop screen the notebook would reach up under the buttons and meters: shrink it until it clears them
+    if (!upright && nb.width) {
+      const over = Math.max(-Infinity, ...hudBits.filter((r) => r.right > nb.left).map((r) => r.bottom + 12 - nb.top));
+      world.nbShrink = isFinite(over) ? Math.max(0, (world.nbShrink || 0) + over) : 0;
+      document.documentElement.style.setProperty('--nb-shrink', `${Math.round(world.nbShrink)}px`);
+    }
   };
   addEventListener('resize', world.resize);
   // the notebook grows when guesses and hints appear: re-frame so the ward never slides under it

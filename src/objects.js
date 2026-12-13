@@ -1,37 +1,62 @@
 // 3D builds for each drawable, from simple shapes. Each returns a THREE.Group; `update` animates it.
 import { THREE } from './world.js';
 import { crayon } from './look.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const M = (color) => crayon(color); // your builds are coloured in with crayon
 const mats = {
   sand: M('#c9ad7a'), wood: M('#8a5a35'), orange: M('#e8742c'), white: M('#f2f2ee'), leaf: M('#3f8a3e'),
   trunk: M('#6b4a2f'), yellow: M('#f2c230'), steel: M('#7f8b93'), grate: M('#2b3136'), flower: M('#e85d9a'),
-  soil: M('#5b4630'), plank: M('#b07a45'),
+  soil: M('#5b4630'), plank: M('#b07a45'), channel: M('#3d8fd6'), kerb: M('#2a3550'),
 };
 const bag = new THREE.CapsuleGeometry(0.28, 0.5, 2, 6).rotateZ(Math.PI / 2).scale(1, 0.6, 1);
 
-// cells: [{x, z, y}] along a dragged line
+// cells: [{x, z, y}] along a dragged line. One merged stack of bags per cell (two bags thick, a bag taller than the
+// water it holds back), all cells sharing one geometry, so a 14 m wall is 14 meshes and its ink outlines are built once.
+const stacks = new Map();
+function bagStack(height) {
+  const rows = Math.max(3, Math.round(height / 0.3) + 1), key = rows;
+  if (!stacks.has(key)) {
+    const parts = [];
+    for (let r = 0; r < rows; r++)
+      for (const d of r === rows - 1 ? [0] : [-0.22, 0.22]) parts.push(bag.clone().translate((r % 2) * 0.3, 0.17 + r * 0.3, d));
+    stacks.set(key, mergeGeometries(parts));
+    parts.forEach((g) => g.dispose());
+  }
+  return stacks.get(key);
+}
 export function wallMesh(cells, height) {
-  const g = new THREE.Group();
-  const rows = Math.max(2, Math.round(height / 0.3));
-  for (const c of cells)
-    for (let r = 0; r < rows; r++) {
-      const b = new THREE.Mesh(bag, mats.sand);
-      b.position.set(c.x + (r % 2) * 0.3, c.y + 0.17 + r * 0.3, c.z);
-      b.rotation.y = c.angle;
-      g.add(b);
-    }
+  const g = new THREE.Group(), geo = bagStack(height);
+  for (const c of cells) {
+    const m = new THREE.Mesh(geo, mats.sand);
+    m.position.set(c.x, c.y, c.z);
+    m.rotation.y = c.angle;
+    g.add(m);
+  }
   return g;
 }
 
+// a clear blue channel dug along the line: water up to just under the street (c.rim, the ground before digging),
+// with dark ink kerbs standing a little above it on both sides so it reads from the sky camera
+const chan = new THREE.BoxGeometry(1.2, 1, 1).translate(0, 0.5, 0);
+const kerb = new THREE.BoxGeometry(1.2, 1, 0.18).translate(0, 0.5, 0);
 export function drainMesh(cells) {
   const g = new THREE.Group();
-  const geo = new THREE.BoxGeometry(0.9, 0.08, 0.9);
   cells.forEach((c, i) => {
-    if (i % 2) return;
-    const m = new THREE.Mesh(geo, mats.grate);
-    m.position.set(c.x, c.y + 0.05, c.z);
-    g.add(m);
+    const a = cells[Math.max(0, i - 1)], b = cells[Math.min(cells.length - 1, i + 1)], rim = c.rim ?? c.y + 0.5;
+    const seg = new THREE.Group();
+    seg.position.set(c.x, c.y, c.z);
+    seg.rotation.y = Math.atan2(-(b.z - a.z), b.x - a.x);
+    const w = new THREE.Mesh(chan, mats.channel);
+    w.scale.y = Math.max(0.05, rim - 0.04 - c.y);
+    seg.add(w);
+    for (const z of [-0.58, 0.58]) {
+      const k = new THREE.Mesh(kerb, mats.kerb);
+      k.position.z = z;
+      k.scale.y = rim + 0.22 - c.y;
+      seg.add(k);
+    }
+    g.add(seg);
   });
   return g;
 }
