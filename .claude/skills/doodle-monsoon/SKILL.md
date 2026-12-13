@@ -80,6 +80,14 @@ To add an object: add the entry and classes in `drawables.js`, a mesh in `object
 - Screens change through `turnPage(label, swap)` (one at a time); `introTitle` runs once after the loading page.
 - Dev hook: `window.__dm` = { world, g (getter), build(key, a, b, strength, strokes), play(i), update(dt), step(what, c) }. Note update takes dt only.
 
+## Secret ward: Survive the Flood (src/survive.js)
+- On foot, no pad or AI. Ward index 4 (`__dm.play(4)`), unlocks with Endless (finish Ward 3); dev unlock `?dev=1&unlock=secret` on localhost. `?dev=1` shows a debug overlay. Stars key `dm-stars-survive`; does not add to people-saved totals or badges.
+- Level data is `SURVIVE` in levels.js (houses, terrace + stairs, boat `at: 90`, manholes, wire, underpass, checkpoints, bursts). Retune the flood with timings in `scripts/survive.test.mjs` (they must keep passing): the low street and underpass are over 0.9 m by 65 s, the high road stays under 0.3 m.
+- Water rules live in one tested function, `waterRules(depth, flow)`; `flowAt` uses `FLOW_CAL`. Units are game scale: 1 cell is about 8 m across, but heights are metres; walk 1.1, run 1.85 cells/s.
+- Collision: boxes in `g.solids` (`STEP` 0.55 is the step-up height, needed by the stairs). The camera also avoids `world.canopies` (tree crowns). In this ward cars are parked (solid, they rock as water lifts them), not moving.
+- Sounds are synthesised or reuse the existing splash (footsteps pitch by depth); no new audio files.
+- Playtest helper: steer with `g.input.stick` relative to `g.cam.yaw`; a fixed route wins with 3 stars in about 65 s. Never loop in `page.evaluate` without advancing time: it hangs the renderer.
+
 ## Running and deploying
 - Dev: the "doodle-dev" launch config (Vite on :5195). The preview pane can't read Desktop files from `vite preview`, so for the production build run `npm run build`, copy `dist/` to `<scratchpad>/site/doodle-monsoon/`, and use the "doodle-dist" config (python http.server on :5196 → `/doodle-monsoon/`).
 - Deploy: `npm run deploy` (sim test, build, then copy `dist/` **on top of** the gh-pages branch). Never force-replace gh-pages: Pages caches HTML for ~10 min, and a cached page pointing at a deleted hashed script loads blank. Live about 1 min after the push.
