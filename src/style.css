@@ -365,7 +365,7 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
 .learned b { color: var(--ink); }
 .result-actions { display: flex; gap: 12px; margin-top: 20px; flex-wrap: wrap; }
 /* the result's buttons stay in view while the card scrolls under them */
-#result-actions { position: sticky; bottom: 0; margin: 20px -30px -22px; padding: 12px 30px 16px; background: var(--paper); border-top: 1px solid var(--grid); border-radius: 0 0 var(--radius-paper) var(--radius-paper); z-index: 1; }
+#result-actions { position: sticky; bottom: -24px; margin: 20px -30px -22px; padding: 12px 30px 40px; /* -24px: over the screen's own padding, so no text shows below the buttons */ background: var(--paper); border-top: 1px solid var(--grid); border-radius: 0 0 var(--radius-paper) var(--radius-paper); z-index: 1; }
 .result-actions .ghost { color: var(--ink); }
 
 /* pause and the start-of-ward countdown */
