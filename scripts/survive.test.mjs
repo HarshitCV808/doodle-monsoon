@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createSim, N } from '../src/sim.js';
 import { SURVIVE } from '../src/levels.js';
 import { freshLevel, stormStep, TICK } from '../src/storm.js';
-import { waterRules, flowAt, surfaceAt, heightAt, hazardAt, MANHOLE_R } from '../src/survive.js';
+import { waterRules, flowAt, surfaceAt, heightAt, hazardAt, MANHOLE_R, starsFor } from '../src/survive.js';
 
 // ---- the water rules: depth (m) and flow (m/s) -> how you may move
 const r = waterRules;
@@ -63,4 +63,9 @@ assert.equal(r(0.05, 0.7).fastWarn, false);
   const home = SURVIVE.houses.find((h) => h.home);
   assert.equal(hazardAt(SURVIVE, home.x + 1.5, home.z - 2.6), null, 'you do not start in a hazard');
 }
+// ---- stars: safety first, then neighbours, then no slips; nothing without reaching safety
+assert.deepEqual(starsFor({ reached: true, saved: 3, slips: 0 }), [true, true, true]);
+assert.deepEqual(starsFor({ reached: true, saved: 0, slips: 0 }), [true, false, true], 'a win with no neighbours');
+assert.deepEqual(starsFor({ reached: true, saved: 3, slips: 2 }), [true, true, false]);
+assert.deepEqual(starsFor({ reached: false, saved: 3, slips: 0 }), [false, false, false], 'a timeout earns nothing');
 console.log('survive ok');

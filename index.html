@@ -125,6 +125,8 @@
 
       <div id="sv-hud" class="sv-hud" hidden>
         <p class="sv-time" role="timer" aria-label="Time left"><span id="sv-time">3:00</span></p>
+        <p class="sv-pill" id="sv-nb"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="7" r="3"/><circle cx="17" cy="9" r="2.4"/><path d="M3 21v-3a5 5 0 0 1 10 0v3M13.5 21v-2.5a3.5 3.5 0 0 1 7 0V21"/></svg>Neighbours with you: <b id="sv-nb-n">0/3</b></p>
+        <p class="sv-pill" id="sv-boat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14h18l-3 5H6zM12 3v11M12 4l6 7h-6"/></svg><span id="sv-boat-t">Rescue boat in 1:30</span></p>
         <div class="sv-gauge" id="sv-gauge" role="meter" aria-label="Water at your legs" aria-valuemin="0" aria-valuemax="1.2" aria-valuenow="0">
           <div class="sv-tube" aria-hidden="true"><span id="sv-fill"></span></div>
           <ol aria-hidden="true">
@@ -137,6 +139,7 @@
         <p id="sv-warn" class="sv-warn" hidden><svg viewBox="0 0 24 16" aria-hidden="true"><path d="M2 4h12M6 8h16M2 12h12"/></svg>Fast water</p>
         <p id="sv-live" class="sr-only" aria-live="polite"></p>
       </div>
+      <p id="sv-prompt" class="sv-prompt" aria-live="polite" hidden></p>
       <div id="sv-slip" class="sv-slip" role="alert" hidden><div><h2>A rescuer pulled you out</h2><p id="sv-tip"></p></div></div>
       <pre id="sv-debug" class="sv-debug" hidden></pre>
       <div id="sv-touch" class="sv-touch" hidden>

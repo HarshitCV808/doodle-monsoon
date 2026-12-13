@@ -571,3 +571,11 @@ html.style-old #grain { display: none; }
   .sv-hud { top: auto; bottom: 230px; translate: none; right: 12px; }
   .sv-gauge li small { display: none; }
 }
+.sv-pill { margin: 0; display: flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; background: var(--paper); color: var(--ink-text); font-size: 0.9rem; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3); }
+.sv-pill svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sv-pill b { font-variant-numeric: tabular-nums; }
+.sv-pill.here { box-shadow: 0 0 0 3px var(--ink), 0 4px 10px rgba(0, 0, 0, 0.3); font-weight: 700; }
+.sv-prompt { position: fixed; left: 50%; bottom: 96px; translate: -50% 0; z-index: 5; margin: 0; padding: 8px 16px; border-radius: 999px; background: #fff; color: var(--ink-text); font-weight: 700; box-shadow: 0 0 0 3px var(--ink), 0 6px 14px rgba(0, 0, 0, 0.35); pointer-events: none; }
+.sv-prompt[hidden] { display: none; }
+#result.survive .chart, #result.survive #result-ai, #result.survive .result-stats { display: none; }
+@media (max-aspect-ratio: 9/10) { .sv-prompt { bottom: 200px; } }

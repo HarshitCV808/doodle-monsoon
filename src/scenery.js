@@ -48,6 +48,44 @@ export function cityExtras(layer, palms, roofs) {
   layer.add(instanced(G.tank, M.tank, roofs));
 }
 
+function parked(world, level, sim) {
+  // distance from a point to a road's centre line
+  const off = (x, z, [x0, z0, x1, z1]) => {
+    const dx = x1 - x0, dz = z1 - z0, t = Math.max(0, Math.min(1, ((x - x0) * dx + (z - z0) * dz) / (dx * dx + dz * dz)));
+    return Math.hypot(x - x0 - dx * t, z - z0 - dz * t);
+  };
+  const spots = [];
+  // at a kerb, not on any road (where roads meet), not on a hazard or safe zone, not against a house or another car
+  const clear = (x, z) =>
+    !(level.keepClear || []).some(([x0, z0, x1, z1]) => x > x0 - 1 && x < x1 + 1 && z > z0 - 1 && z < z1 + 1) &&
+    !level.houses.some((h) => Math.abs(x - h.x) < 2.6 && Math.abs(z - h.z) < 2.6) &&
+    !level.roads.some((r) => off(x, z, r.seg) < r.w + 0.6) &&
+    !spots.some((p) => Math.hypot(x - p.x, z - p.z) < 2.5);
+  for (const [ri, r] of level.roads.entries()) {
+    const [x0, z0, x1, z1] = r.seg, len = Math.hypot(x1 - x0, z1 - z0), nx = -(z1 - z0) / len, nz = (x1 - x0) / len;
+    const heading = Math.atan2(-(z1 - z0), x1 - x0);
+    for (let k = 0; k < 3; k++) {
+      const t = (k * 0.33 + 0.17 + ri * 0.07) % 1, side = k % 2 ? 1 : -1;
+      const x = x0 + (x1 - x0) * t + nx * side * (r.w + 0.8), z = z0 + (z1 - z0) * t + nz * side * (r.w + 0.8); // the kerb
+      if (!clear(x, z)) continue;
+      spots.push({ x, z });
+      const a = new THREE.Mesh(k === 2 ? carGeo(ri + level.id.length) : autoGeo(), MODEL_MAT), y0 = ground(sim, x, z), phase = ri * 1.7 + k;
+      a.position.set(x, y0, z);
+      a.rotation.y = heading + (side > 0 ? 0 : Math.PI);
+      world.layer.add(a);
+      world.solids.push({ x, z, hw: 0.6, hd: 0.6, top: y0 + 1.1 });
+      world.objects.push({
+        update(dt, time) {
+          const d = water(sim, x, z), lift = Math.min(1, d / 0.6); // knee-deep starts to rock it, waist-deep floats it
+          a.position.y = y0 + Math.max(0, d - 0.45) * 0.7 + Math.sin(time * 1.3 + phase) * 0.03 * lift;
+          a.rotation.z = (0.12 + Math.sin(time * 0.9 + phase) * 0.06) * lift;
+          a.rotation.x = Math.sin(time * 0.7 + phase) * 0.05 * lift;
+        },
+      });
+    }
+  }
+}
+
 export function decorate(world, level, sim) {
   const layer = world.layer;
 
@@ -65,8 +103,11 @@ export function decorate(world, level, sim) {
   const bulbs = instanced(G.bulb, M.bulbOn, lights);
   layer.add(bulbs);
 
+  // On foot (the secret ward) the traffic has stopped: autos and cars left at the kerb, solid to walk round,
+  // rocking and tipping as the water lifts them. Never on a hazard or a safe zone (level.keepClear).
+  if (level.survive) parked(world, level, sim);
   // autos and cars drive up and down the roads, and stall where the water gets deep
-  for (const [ri, r] of level.roads.entries()) {
+  else for (const [ri, r] of level.roads.entries()) {
     for (let k = 0; k < 3; k++) {
       const a = new THREE.Mesh(k === 2 ? carGeo(ri + level.id.length) : autoGeo(), MODEL_MAT);
       const [x0, z0, x1, z1] = r.seg;
@@ -125,5 +166,13 @@ export function decorate(world, level, sim) {
   }
 
   // the power cut puts the street lights out
-  world.objects.push({ update() { bulbs.material = world.dark ? M.bulbOff : M.bulbOn; } });
+  // on foot at dusk the supply is shaky: a short blink every few seconds (rare and slow: no strobing; none with reduced motion)
+  const shaky = level.survive && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let blink = 0;
+  world.objects.push({
+    update(dt) {
+      if (shaky) blink = blink > 0 ? blink - dt : Math.random() < dt / 4 ? 0.12 : 0;
+      bulbs.material = world.dark || blink > 0 ? M.bulbOff : M.bulbOn;
+    },
+  });
 }

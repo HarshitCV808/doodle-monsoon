@@ -12,6 +12,7 @@ export const SPEED = { walk: 1.1, run: 1.85 }; // game m/s on dry ground (3 and 
 const RADIUS = 0.35; // the player's footprint, for walls
 const JUMP = 3.2; // m/s up: enough to hop onto a 0.6 m ledge
 const GRAVITY = 9;
+const STEP = 0.55; // m: what you walk up without climbing: two stair steps (your 0.35 footprint is wider than one 0.28 step) plus uneven ground
 
 // ---- terrain ------------------------------------------------------------------------------------
 
@@ -72,7 +73,7 @@ export function surfaceAt(sim, x, z) {
 // push a circle out of every box footprint it overlaps (boxes the player stands on top of don't block)
 export function collide(p, solids, r = RADIUS) {
   for (const s of solids) {
-    if (p.y >= s.top - 0.05) continue;
+    if (p.y >= s.top - STEP) continue; // low enough to step onto: floorAt lifts you
     const nx = Math.max(s.x - s.hw, Math.min(s.x + s.hw, p.x)), nz = Math.max(s.z - s.hd, Math.min(s.z + s.hd, p.z));
     const dx = p.x - nx, dz = p.z - nz, d2 = dx * dx + dz * dz;
     if (d2 >= r * r) continue;
@@ -273,6 +274,282 @@ export function stopSurvive(g) {
   hz.rush.stop();
 }
 
+// ---- safe zones, neighbours, stars ----------------------------------------------------------------
+
+export const STAR_LINES = ['You reached safety in time', 'All 3 neighbours made it with you', 'No safety slips'];
+// the three stars; nothing counts unless you reached safety
+export function starsFor({ reached, saved, slips, total = 3 }) {
+  return [reached, reached && saved >= total, reached && slips === 0];
+}
+const NB = { child: { coat: '#f2b632', scale: 0.85 }, elder: { coat: '#7a5ea8', hair: '#d9d6cf', scale: 1.15 }, adult: { coat: '#3f7fbf', scale: 1.25 } };
+const HELP_R = 2; // m (game scale): how close you must be to help someone
+const FOLLOW_GAP = 1.1; // path distance between people walking in a line
+
+// a speech-bubble sign that floats over a place and shows through buildings (a waypoint). sign.userData.draw(text) repaints it.
+function label(text, w = 3) {
+  const c = document.createElement('canvas'), x = c.getContext('2d');
+  c.width = 320;
+  c.height = 112;
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const draw = (txt) => {
+    x.clearRect(0, 0, 320, 112);
+    x.fillStyle = '#fffdf6';
+    x.strokeStyle = '#1b1e22';
+    x.lineWidth = 8;
+    x.beginPath();
+    x.roundRect(6, 6, 308, 84, 22);
+    x.fill();
+    x.stroke();
+    x.beginPath(); // the bubble's pointer
+    x.moveTo(146, 88);
+    x.lineTo(160, 108);
+    x.lineTo(174, 88);
+    x.fill();
+    x.fillStyle = '#1b1e22';
+    x.textAlign = 'center';
+    x.font = 'bold 40px system-ui, sans-serif';
+    x.fillText(txt, 160, 62);
+    t.needsUpdate = true;
+  };
+  draw(text);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+  s.scale.set(w, w * 0.35, 1);
+  s.renderOrder = 10;
+  s.userData.draw = draw;
+  return s;
+}
+
+function buildSafeZones(g) {
+  const { level: lv, sim, world } = g, L = world.layer;
+  const t = lv.terrace;
+  if (t) {
+    // a 3-storey block; its roof is the terrace. Stairs climb its west wall from the south-west corner.
+    let lo = Infinity, hi = -Infinity;
+    for (let z = t.z - 3; z <= t.z + 3; z++) for (let x = t.x - 3; x <= t.x + 3; x++) (lo = Math.min(lo, heightAt(sim, x, z))), (hi = Math.max(hi, heightAt(sim, x, z)));
+    const top = hi + 4.2, block = new THREE.Group();
+    const walls = new THREE.Mesh(new THREE.BoxGeometry(6, top - lo + 0.3, 6).translate(0, (top - lo + 0.3) / 2, 0), toon('#d9c9a8'));
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(6.3, 0.18, 6.3).translate(0, top - lo + 0.3, 0), toon('#b7a888'));
+    block.add(walls, slab);
+    for (let k = 0; k < 3; k++)
+      for (const s of [-1, 1]) {
+        const win = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.7, 0.05), toon('#3b4a5c'));
+        win.position.set(s * 1.5, 1.1 + k * 1.45, 3.02);
+        block.add(win);
+      }
+    // parapet: a low wall round the terrace
+    for (const [w, d, x, z] of [[6.3, 0.15, 0, 3.1], [6.3, 0.15, 0, -3.1], [0.15, 6.3, 3.1, 0], [0.15, 4.6, -3.1, -0.85]]) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.5, d).translate(0, top - lo + 0.55, 0), toon('#b7a888'));
+      m.position.set(x, 0, z);
+      block.add(m);
+    }
+    block.position.set(t.x, lo - 0.3, t.z);
+    g.solids.push({ x: t.x, z: t.z, hw: 3, hd: 3, top: top + 0.09 });
+    // the stairs: a straight flight north along the west wall, from the corner to the roof
+    const x0 = t.x - 3.6, z0 = t.z + 3.4, z1 = t.z - 2.2, base = heightAt(sim, x0, z0), n = Math.ceil((top + 0.09 - base) / 0.25);
+    const stairs = new THREE.Group(), stepM = toon('#9a8f7c'), run = (z0 - z1) / n;
+    for (let k = 0; k < n; k++) {
+      const stepTop = base + ((k + 1) * (top + 0.09 - base)) / n, sz = z0 - (k + 0.5) * run;
+      const h = stepTop - (lo - 0.3);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(1.2, h, run + 0.02).translate(0, h / 2, 0), stepM);
+      m.position.set(x0, lo - 0.3, sz);
+      stairs.add(m);
+      g.solids.push({ x: x0, z: sz, hw: 0.6, hd: run / 2, top: stepTop });
+    }
+    // the landing at the top joins the stairs to the roof
+    g.solids.push({ x: x0, z: z1 - 0.4, hw: 0.6, hd: 0.45, top: top + 0.09 });
+    const landing = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.15, 0.9), stepM);
+    landing.position.set(x0, top + 0.02, z1 - 0.4);
+    stairs.add(landing);
+    inkAll(block);
+    inkAll(stairs);
+    L.add(block, stairs);
+    g.terrace = { x: t.x, z: t.z, top: top + 0.09 };
+    g.terraceSign = label('Safe: roof', 3.2);
+    g.terraceSign.position.set(t.x, top + 2.2, t.z);
+    L.add(g.terraceSign);
+  }
+  const b = lv.boat;
+  if (b) {
+    // the rescue team drives in along the main road with an inflatable boat; it stops at the top at b.at seconds
+    const truck = new THREE.Group();
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.1, 1.3).translate(0, 1.05, 1.4), toon('#e8e4da'));
+    const bed = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.35, 2.6).translate(0, 0.65, -0.5), toon('#4b5560'));
+    const boat = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 1.7, 3, 8).rotateX(Math.PI / 2).scale(1.5, 0.75, 1).translate(0, 1.15, -0.5), toon('#f07a28'));
+    truck.add(cab, bed, boat);
+    for (const [x, z] of [[-0.75, 1.3], [0.75, 1.3], [-0.75, -1.2], [0.75, -1.2]]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.25, 10).rotateZ(Math.PI / 2), toon('#22262b'));
+      w.position.set(x, 0.32, z);
+      truck.add(w);
+    }
+    const crew = [makePerson({ coat: '#f07a28', scale: 1.25 }), makePerson({ coat: '#f07a28', scale: 1.25 })];
+    crew.forEach((c, k) => { c.position.set(k ? 1.4 : -1.4, 0, -1); c.visible = false; truck.add(c); });
+    inkAll(truck);
+    L.add(truck);
+    g.boat = { ...b, truck, crew, here: false, warned: false };
+    g.boatSign = label('Rescue boat', 3.2);
+    L.add(g.boatSign);
+    placeTruck(g, 0);
+  }
+}
+
+// where the truck is at a given time: off the north edge, then down the main road, parked by b.at
+function placeTruck(g, t) {
+  const b = g.boat, from = 2, k = Math.max(0, Math.min(1, (t - (b.at - 12)) / 12)), e = 1 - (1 - k) ** 3;
+  const z = from + (b.z - from) * e, x = b.x + 0.6;
+  b.truck.visible = t > b.at - 12;
+  b.truck.position.set(x, heightAt(g.sim, x, z), z);
+  b.truck.rotation.y = 0;
+  b.truck.rotation.x = Math.atan2(heightAt(g.sim, x, z - 1) - heightAt(g.sim, x, z + 1), 2) * 0.8;
+  g.boatSign.position.set(b.x, heightAt(g.sim, b.x, b.z) + 3.6, b.z);
+}
+
+function buildNeighbours(g) {
+  g.neighbours = [];
+  g.followers = [];
+  g.trail = [];
+  g.world.houses.forEach((h, k) => {
+    const house = g.level.houses[k];
+    if (house.home) return h.people.visible = false;
+    h.people.visible = false; // drawn here instead, as people who can walk
+    const kind = NB[house.kind] || NB.adult, x = house.x + 1.9, z = house.z + 1.6;
+    const mesh = makePerson(kind);
+    const bubble = label('Help!', 1.6);
+    g.world.layer.add(mesh, bubble);
+    const n = { name: house.family, kind: house.kind || 'adult', x, z, y: heightAt(g.sim, x, z), home: { x, z }, mesh, bubble, state: 'waiting', i: 0, moving: 0, heading: 0 };
+    mesh.position.set(x, n.y, z);
+    g.neighbours.push(n);
+  });
+}
+
+// your recent safe footsteps: the path neighbours walk, so they never cut through a hazard
+function recordTrail(g) {
+  const p = g.player, tr = g.trail, last = tr[tr.length - 1];
+  if (g.slip || g.danger > 0 || g.water.rules.slip || !p.grounded) return;
+  if (!last || Math.hypot(p.x - last.x, p.z - last.z) > 0.3) tr.push({ x: p.x, z: p.z, y: p.y });
+  if (tr.length > 400) {
+    tr.splice(0, 100);
+    for (const f of g.followers) f.i = Math.max(0, f.i - 100);
+  }
+}
+
+// the trail index that is `gap` metres behind you along the path
+function indexBehind(tr, gap) {
+  let d = 0;
+  for (let k = tr.length - 1; k > 0; k--) {
+    d += Math.hypot(tr[k].x - tr[k - 1].x, tr[k].z - tr[k - 1].z);
+    if (d >= gap) return k - 1;
+  }
+  return 0;
+}
+
+function tickNeighbours(g, dt) {
+  const p = g.player, t = g.time;
+  let near = null;
+  for (const n of g.neighbours) {
+    const d = Math.hypot(n.x - p.x, n.z - p.z);
+    if (n.state === 'waiting') {
+      n.mesh.userData.armR.rotation.x = -2.6 + Math.sin(t * 6 + n.x) * 0.5; // waving for help
+      n.mesh.userData.armR.rotation.z = 0.3;
+      n.bubble.visible = !g.over;
+      n.bubble.position.set(n.x, n.y + n.mesh.scale.y * 1.4 + 0.5, n.z);
+      if (d < HELP_R && !g.slip && !g.over) near = n;
+    }
+  }
+  g.near = near;
+  if (g.input.help && near) join(g, near);
+  g.input.help = false;
+  recordTrail(g);
+  const tr = g.trail;
+  const line = [...g.followers].sort((a, b) => b.i - a.i); // place in line: whoever is furthest along goes first
+  g.followers.forEach((f, k) => {
+    // walk the trail point by point, up to a place in line behind you
+    const stop = indexBehind(tr, FOLLOW_GAP * (line.indexOf(f) + 1));
+    let goal = f.i <= stop ? tr[f.i] : null;
+    if (goal && Math.hypot(goal.x - f.x, goal.z - f.z) < 0.15) (f.i++, (goal = f.i <= stop ? tr[f.i] : null));
+    // never into danger: wait while the next step is too deep, too fast or a hazard
+    if (goal) {
+      const depth = Math.max(0, surfaceAt(g.sim, goal.x, goal.z) - heightAt(g.sim, goal.x, goal.z));
+      if (waterRules(depth, flowAt(g.sim, goal.x, goal.z).speed).slip || hazardAt(g.level, goal.x, goal.z)) goal = null;
+    }
+    f.blocked = !goal && f.i <= stop; // wants to walk on but the next step is dangerous
+    f.placed = f.i > stop; // in line behind you
+    const myDepth = Math.max(0, surfaceAt(g.sim, f.x, f.z) - f.y);
+    const lag = tr.length - 1 - f.i, speed = 0.85 * (lag > 12 ? SPEED.run : SPEED.walk) * waterRules(myDepth, 0).speed;
+    if (goal) {
+      const dx = goal.x - f.x, dz = goal.z - f.z, d = Math.hypot(dx, dz), s = Math.min(d, speed * dt);
+      f.x += (dx / d) * s;
+      f.z += (dz / d) * s;
+      f.heading += wrap(Math.atan2(dx, dz) - f.heading) * Math.min(1, dt * 10);
+      f.y = floorAt(g, f.x, f.z, Math.max(f.y, goal.y)); // up the stairs as your footsteps go up
+    }
+    f.moving += ((goal ? 1 : 0) - f.moving) * Math.min(1, dt * 8);
+    f.mesh.position.set(f.x, f.y, f.z);
+    f.mesh.rotation.y = f.heading;
+    animate(f.mesh, t + k, { moving: f.moving, run: lag > 12, grounded: true });
+  });
+}
+
+function join(g, n) {
+  n.state = 'following';
+  n.bubble.visible = false;
+  n.mesh.userData.armR.rotation.z = 0;
+  n.i = g.trail.length; // starts from your next step
+  g.trail.push({ x: n.x, z: n.z, y: n.y }, { x: g.player.x, z: g.player.z, y: g.player.y });
+  g.followers.push(n);
+  setCheckpoint(g, { x: n.x, z: n.z, name: `${n.name}'s house` });
+  g.events.joined?.(n, g.followers.length);
+}
+
+// after a slip everyone with you is brought back too
+function regroup(g) {
+  const p = g.player;
+  g.trail.length = 0;
+  g.trail.push({ x: p.x, z: p.z, y: p.y });
+  g.followers.forEach((f, k) => {
+    const a = p.heading + Math.PI + (k - 1) * 0.6, x = p.x + Math.sin(a) * 1.1, z = p.z + Math.cos(a) * 1.1;
+    Object.assign(f, { x, z, y: heightAt(g.sim, x, z), i: 0 });
+  });
+}
+
+function tickSafety(g) {
+  const p = g.player, b = g.boat, t = g.sim.time;
+  // the waypoint signs show through walls; close up you can see the place itself
+  if (g.terraceSign) g.terraceSign.visible = Math.hypot(p.x - g.terrace.x, p.z - g.terrace.z) > 6;
+  if (b) g.boatSign.visible = Math.hypot(p.x - b.x, p.z - b.z) > 6;
+  if (b) {
+    placeTruck(g, t);
+    if (!b.here && t >= b.at) {
+      b.here = true;
+      b.crew.forEach((c) => (c.visible = true));
+      g.boatSign.userData.draw('Safe: boat');
+      g.events.boat?.();
+    }
+    const d = Math.hypot(p.x - b.x, p.z - b.z);
+    if (d < 2.6 && !g.slip) {
+      if (b.here) return arrive(g, 'boat');
+      if (!b.warned) (b.warned = true), g.events.notHere?.(Math.ceil(b.at - t));
+    }
+  }
+  const tz = g.terrace;
+  if (tz && !g.slip && Math.abs(p.x - tz.x) < 3 && Math.abs(p.z - tz.z) < 3 && p.y > tz.top - 0.15) arrive(g, 'terrace');
+}
+
+// You are safe. Neighbours still walking your path get up to 10 s to catch up before the result
+// (they walk at 85% of your speed, so a runner arrives first); the storm and clock keep going.
+function arrive(g, where) {
+  if (g.arrived) return;
+  g.arrived = { where, t: 0 };
+  if (g.followers.some((f) => !f.placed)) g.events.arrived?.();
+}
+function tickArrival(g, dt) {
+  const a = g.arrived;
+  a.t += dt;
+  if (a.t > 10 || g.followers.every((f) => f.placed || f.blocked)) finish(g, 'safe', a.where);
+}
+// neighbours more than 10 m behind you, for the HUD
+export const lagging = (g) => g.followers.filter((f) => Math.hypot(f.x - g.player.x, f.z - g.player.z) > 10).length;
+
 // ---- the level ------------------------------------------------------------------------------------
 
 export function startSurvive(world, level, events) {
@@ -300,6 +577,9 @@ export function startSurvive(world, level, events) {
   g.waterline.visible = false;
   world.layer.add(g.waterline);
   buildHazards(g);
+  buildSafeZones(g);
+  buildNeighbours(g);
+  g.trail.push({ ...start, y: g.player.y });
   return g;
 }
 
@@ -337,6 +617,7 @@ function tickSlip(g, dt) {
     Object.assign(g.player, { x: at.x, z: at.z, y: heightAt(g.sim, at.x, at.z), vy: 0 });
     g.cam.yaw = g.player.heading + Math.PI;
     g.cam.snap = true;
+    regroup(g);
     g.events.back?.(at);
   }
   if (s.t >= SLIP.back) g.slip = null;
@@ -350,7 +631,7 @@ export function updateSurvive(g, dt) {
   while (g.acc >= TICK && !g.over) {
     g.acc -= TICK;
     stormStep(g.sim, g.level);
-    if (g.sim.time >= g.level.duration) finish(g, 'time');
+    if (g.sim.time >= g.level.duration) finish(g, g.arrived ? 'safe' : 'time', g.arrived?.where); // safe in time, still waiting for neighbours
   }
   if (g.slip) tickSlip(g, dt);
   move(g, Math.min(dt, 0.05));
@@ -359,6 +640,9 @@ export function updateSurvive(g, dt) {
     const h = hazardAt(g.level, g.player.x, g.player.z);
     if (h) slipOver(g, h);
   }
+  tickNeighbours(g, Math.min(dt, 0.05));
+  if (g.arrived) tickArrival(g, dt);
+  else if (!g.over) tickSafety(g);
   for (const c of g.level.checkpoints || [])
     if (g.checkpoint.name !== c.name && Math.hypot(g.player.x - c.x, g.player.z - c.z) < c.r) setCheckpoint(g, c);
 }
@@ -385,9 +669,14 @@ function feelWater(g, dt) {
 }
 const near = (p, o, r) => !!o && Math.hypot(p.x - o.x, p.z - o.z) < r;
 
-function finish(g, why) {
+function finish(g, why, where = null) {
+  if (g.over) return;
   g.over = true;
-  g.events.over?.({ why, level: g.level, time: g.sim.time, reached: why === 'safe', slips: g.slips, tips: g.tips, stars: [why === 'safe', false, g.slips === 0] });
+  const p = g.player, reached = why === 'safe';
+  // neighbours who made it: the ones walking with you, close behind
+  const saved = g.followers.filter((f) => Math.hypot(f.x - p.x, f.z - p.z) < 8).length;
+  const people = g.neighbours.map((n) => ({ name: n.name, joined: n.state === 'following', with: n.state === 'following' && Math.hypot(n.x - p.x, n.z - p.z) < 8 }));
+  g.events.over?.({ why, where, people, level: g.level, time: g.sim.time, reached, saved, joined: g.followers.length, slips: g.slips, tips: g.tips, stars: starsFor({ reached, saved, slips: g.slips }) });
 }
 
 // ---- moving -----------------------------------------------------------------------------------
@@ -397,7 +686,7 @@ function move(g, dt) {
   // stick/keys are relative to the camera: up is "away from the camera"
   let ix = inp.x, iz = inp.z;
   if (inp.stick) (ix = inp.stick.x), (iz = inp.stick.z);
-  if (g.slip) ix = iz = 0; // frozen while a rescuer pulls you out
+  if (g.slip || g.arrived) ix = iz = 0; // frozen while a rescuer pulls you out, and once you are safe
   const mag = Math.min(1, Math.hypot(ix, iz));
   const run = (inp.run || (inp.stick && mag > 0.95)) && mag > 0.1 && rules.run; // no running in knee-deep water
   const speed = mag * (run ? SPEED.run : SPEED.walk) * rules.speed;
@@ -431,7 +720,7 @@ function move(g, dt) {
 // the ground, or the top of a box the player is standing on
 function floorAt(g, x, z, y) {
   let f = heightAt(g.sim, x, z);
-  for (const s of g.solids) if (y >= s.top - 0.3 && Math.abs(x - s.x) <= s.hw && Math.abs(z - s.z) <= s.hd) f = Math.max(f, s.top);
+  for (const s of g.solids) if (y >= s.top - STEP && Math.abs(x - s.x) <= s.hw && Math.abs(z - s.z) <= s.hd) f = Math.max(f, s.top);
   return f;
 }
 

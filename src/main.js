@@ -1,6 +1,6 @@
 import { createWorld, render, syncWater, pick, toScreen, groundAt, THREE } from './world.js';
 import { LEVELS, PRACTICE, ENDLESS, SURVIVE } from './levels.js';
-import { startSurvive, updateSurvive, aimCamera, attachInput, stopSurvive, SLIP } from './survive.js';
+import { startSurvive, updateSurvive, aimCamera, attachInput, stopSurvive, lagging, SLIP, STAR_LINES } from './survive.js';
 import { idx } from './sim.js';
 import { startLevel, update, build, inkCost, lineCells, jobStatus, clearFoam, COMBOS, INK } from './game.js';
 import { createPad } from './pad.js';
@@ -1127,6 +1127,7 @@ function tickCountdown(dt) {
 
 function showResult(r) {
   mode = 'result';
+  $('result').classList.remove('survive');
   awardBadges(r);
   $('hud').hidden = true; // the notebook and meters don't belong behind the results (they peek out under the card on phones)
   countdown = 0;
@@ -1578,7 +1579,7 @@ function toTitle() {
   $('scene').setAttribute('aria-label', '3D city of Bengaluru: each rain cloud is a level');
   world.follow = false;
   $('hud').classList.remove('survive');
-  $('sv-hud').hidden = $('sv-slip').hidden = $('sv-debug').hidden = $('sv-touch').hidden = true;
+  $('sv-hud').hidden = $('sv-slip').hidden = $('sv-debug').hidden = $('sv-touch').hidden = $('sv-prompt').hidden = true;
   detachSurvive();
   renderTitle();
   if (!$('boot')) revealSecret();
@@ -1634,6 +1635,10 @@ function playSurvive(i) {
     slip: (s) => ($('sv-tip').textContent = s.tip),
     checkpoint: (c) => hud.toast(`Checkpoint: <b>${c.name}</b>. A rescuer will bring you back here.`, 3000),
     notice: (kind, html) => hud.toast(html, 4500),
+    joined: (n, k) => (hud.toast(`<b>${n.name}</b> is with you (${k} of 3). Lead the way.`, 3500), sfx.saved()),
+    boat: () => (hud.toast('The <b>rescue boat</b> is here, at the top of the main road.', 4500), sfx.horn()),
+    arrived: () => hud.toast('You are safe. Waiting for your neighbours to catch up…', 4000),
+    notHere: (s) => hud.toast(`The rescue boat is not here yet. It arrives in <b>${s} s</b>. Wait, or climb to the roof.`, 4000),
   });
   $('sv-hud').hidden = false;
   $('sv-debug').hidden = !DEV;
@@ -1669,6 +1674,13 @@ function surviveFrame(dt) {
   $('sv-warn').hidden = !w.rules.fastWarn;
   const left = Math.max(0, g.level.duration - g.sim.time);
   $('sv-time').textContent = clock(Math.ceil(left));
+  const behind = lagging(g), nb = `${g.followers.length}/3${behind ? ` (${behind} far behind)` : ''}`;
+  if ($('sv-nb-n').textContent !== nb) $('sv-nb-n').textContent = nb;
+  const b = g.boat;
+  $('sv-boat-t').textContent = b.here ? 'Rescue boat is here' : `Rescue boat in ${clock(Math.ceil(b.at - g.sim.time))}`;
+  $('sv-boat').classList.toggle('here', b.here);
+  const prompt = g.near && !g.slip ? `${matchMedia('(pointer: coarse)').matches ? 'Tap Help' : 'Press E'} to help ${g.near.name}` : '';
+  if ($('sv-prompt').textContent !== prompt) ($('sv-prompt').textContent = prompt), ($('sv-prompt').hidden = !prompt);
   // a slip: a short freeze, the page turns paper-white, a rescuer brings you back, the page clears (about 3 s)
   const s = g.slip;
   $('sv-slip').hidden = !s;
@@ -1676,12 +1688,13 @@ function surviveFrame(dt) {
   if (DEV) $('sv-debug').textContent = `depth ${w.depth.toFixed(2)} m  flow ${w.flow.toFixed(2)} m/s  ${band}${w.rules.slip ? ` slip:${w.rules.slip}` : ''}\ncheckpoint ${g.checkpoint.name}  slips ${g.slips}\nfollowers ${(g.followers || []).length}/3  time ${g.sim.time.toFixed(1)} s\nxz ${g.player.x.toFixed(1)}, ${g.player.z.toFixed(1)}`;
   syncWater(world, g.sim, dt);
   $('clock-bar').style.transform = `scaleX(${Math.max(0, 1 - g.sim.time / g.level.duration)})`;
+  if (g.input.stick || g.player.moving > 0.1) idle = 0; // a held stick sends no events, but it is someone playing
   if (idle > IDLE_PLAY) toTitle();
 }
 function showSurvive(r) {
   mode = 'result';
   detachSurvive();
-  $('sv-hud').hidden = $('sv-slip').hidden = $('sv-debug').hidden = true;
+  $('sv-hud').hidden = $('sv-slip').hidden = $('sv-debug').hidden = $('sv-prompt').hidden = true;
   $('hud').hidden = true;
   countdown = 0;
   showCount('');
@@ -1689,17 +1702,30 @@ function showSurvive(r) {
   idle = 0;
   const got = r.stars.filter(Boolean).length, key = `dm-stars-${r.level.id}`;
   store.set(key, Math.max(got, +store.get(key) || 0));
-  $('result-title').textContent = r.reached ? 'You made it to safety' : 'The rescue team reached you';
-  $('result-stars').innerHTML = `<small>${starText(got)}</small>`;
-  $('result-sub').textContent = '';
-  $('result-families').innerHTML = $('result-stats').innerHTML = $('learned').innerHTML = '';
+  $('result').classList.add('survive'); // no flood chart or AI panel here: this ward has no drawing
+  $('result-title').textContent = !r.reached ? 'The rescue team reached you' : r.where === 'boat' ? 'You made it to the rescue boat' : 'You made it to the roof';
+  $('result-sub').textContent = !r.reached
+    ? 'They found you before the water got worse. Next time, take the high road early and skip the short cuts.'
+    : `${r.saved ? `${r.saved} of 3 neighbours made it with you` : 'You came alone; your neighbours waited for rescue teams'}${r.slips ? `, after ${r.slips} safety slip${r.slips > 1 ? 's' : ''}` : ''}.`;
+  const starSpans = [0, 1, 2].map((k) => `<span class="star${r.stars[k] ? ' got' : ''}" style="--d:${200 + k * 140}ms">${r.stars[k] ? '★' : '☆'}</span>`).join('');
+  $('result-stars').innerHTML = `<span aria-hidden="true">${starSpans}</span><span class="sr-only">${got} of 3 stars.</span>
+    <small>${r.stars.map((ok, k) => `${ok ? '✓' : '✗'} ${STAR_LINES[k]}`).join(' · ')}</small>`;
+  $('result-stars').classList.remove('best');
+  $('result-families').innerHTML = r.people.map((n) => `<li class="${n.with ? '' : 'lost'}"><b>${n.name}</b>: ${n.with ? 'made it with you' : n.joined ? 'fell behind; rescue teams brought them out' : 'waited for rescue teams'}</li>`).join('');
+  $('result-stats').innerHTML = '';
+  $('learned').innerHTML = r.tips.length
+    ? `<p><b>Safety tips you learned</b></p>${r.tips.map((t) => `<p>${t}</p>`).join('')}`
+    : '<p><b>No slips.</b> The rule you followed: never walk through moving water, and go up, not through.</p>';
   $('next').textContent = 'Back to the map';
   $('result').hidden = false;
   $('replay-btn').hidden = true;
-  $('result-actions').prepend($('retry'));
-  $('retry').className = 'primary';
-  $('next').className = 'ghost';
-  $('retry').focus();
+  // a timeout puts Play again first; a win puts the way back first
+  const [first, second] = r.reached ? [$('next'), $('retry')] : [$('retry'), $('next')];
+  $('result-actions').prepend(first);
+  first.className = 'primary';
+  second.className = 'ghost';
+  if (r.reached) sfx.combo();
+  first.focus();
 }
 
 for (const ev of ['pointerdown', 'keydown', 'pointermove']) addEventListener(ev, () => (idle = 0), { passive: true });
