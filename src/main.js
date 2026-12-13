@@ -1806,17 +1806,49 @@ function playSurvive(i) {
   startCountdown();
 }
 let detachSurvive = () => {}, svBand = '', svBursts = 0;
-const BAND_SAY = { ankle: 'Water at your ankles', knee: 'Water at your knees: slow down, no running', waist: 'Water at your waist: the current pushes you', danger: 'Too deep: turn back' };
+// A neighbour waving off screen, or right at its edge, shows as a small named arrow on the edge of the view
+// instead of a big 'Help!' bubble cut in half.
+const EDGE_V = new THREE.Vector3();
+function edgeArrows(g) {
+  const box = $('sv-edges'), W = innerWidth, H = innerHeight, cx = W / 2, cy = H / 2;
+  // the free part of the screen: below the goal line and any pills along the top (phones), left of the
+  // gauge and pills on the right (desktop), 60 px in from the other edges
+  const pills = ['sv-gauge', 'sv-nb', 'sv-boat', 'sv-compass'].map((id) => $(id).getBoundingClientRect()).filter((r) => r.width);
+  const top = pills.filter((r) => r.bottom < H / 4), side = pills.filter((r) => r.bottom >= H / 4 && r.left > cx);
+  const fr = { l: 60, r: Math.min(W - 60, ...side.map((r) => r.left - 12)), t: Math.max(60, $('hud').querySelector('.status').getBoundingClientRect().bottom + 24, ...top.map((r) => r.bottom + 12)), b: H - 60 };
+  const shown = [];
+  g.neighbours.forEach((n, k) => {
+    const el = box.children[k] || box.appendChild(Object.assign(document.createElement('span'), { className: 'sv-edge', innerHTML: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h12M10 4l6 6-6 6"/></svg><b></b>' }));
+    const v = EDGE_V.copy(n.bubble.position).project(g.world.camera), behind = v.z > 1;
+    let dx = (behind ? -v.x : v.x) * cx, dy = -(behind ? -v.y : v.y) * cy; // from the middle of the screen, in px
+    if (behind && Math.hypot(dx, dy) < 1) dy = 1; // straight behind: point down
+    const s = Math.max(dx > 0 ? dx / (fr.r - cx) : dx / (fr.l - cx), dy > 0 ? dy / (fr.b - cy) : dy / (fr.t - cy));
+    const off = n.state === 'waiting' && !g.over && (behind || s > 1);
+    el.hidden = !off;
+    if (n.state === 'waiting' && !g.over) n.bubble.visible = !off;
+    if (!off) return;
+    if (el.lastChild.textContent !== n.name) el.lastChild.textContent = n.name;
+    const w = el.offsetWidth, h = el.offsetHeight; // the whole arrow inside the frame, not just its middle
+    const at = { x: Math.min(fr.r - w / 2, Math.max(fr.l - 40 + w / 2, cx + dx / s)), y: Math.min(fr.b - h / 2, Math.max(fr.t + h / 2, cy + dy / s)), w, h };
+    // never on top of another arrow: step down (or up, at the bottom) until clear
+    for (let i = 0; i < 4 && shown.some((o) => Math.abs(o.x - at.x) < (o.w + at.w) / 2 && Math.abs(o.y - at.y) < (o.h + at.h) / 2 + 4); i++) at.y += at.y > H - 100 ? -(at.h + 6) : at.h + 6;
+    shown.push(at);
+    el.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, -50%)`;
+    el.firstChild.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+  });
+}
+const BAND_SAY = { dry: 'Dry ground', ankle: 'Water at your ankles', knee: 'Water at your knees: slow down, no running', waist: 'Water at your waist: the current pushes you', danger: 'Too deep: turn back' };
 function surviveFrame(dt) {
   tickCountdown(dt);
   updateSurvive(g, dt);
   aimCamera(g, dt, reduceMotion);
+  edgeArrows(g);
   // compass: the doodled arrow turns towards the nearest safe place, as seen from the camera
   const tgt = safeTarget(g);
   $('sv-arrow').style.transform = `rotate(${bearing(g.player, tgt, g.cam.yaw)}rad)`;
   if ($('sv-target').textContent !== tgt.name) $('sv-target').textContent = tgt.name;
   // depth gauge: the fill shows the depth, the current band is marked with an arrow (not colour alone)
-  const w = g.water, band = w.depth > 0.9 ? 'danger' : w.rules.band;
+  const w = g.water, band = w.depth > 0.9 ? 'danger' : w.depth < 0.03 ? 'dry' : w.rules.band;
   $('sv-fill').style.transform = `scaleY(${Math.min(1, w.depth / 1.2)})`;
   if (band !== svBand) {
     svBand = band;

@@ -135,6 +135,7 @@ export function buildLevel(world, level, sim) {
     g.position.set(house.x, groundAt(sim, house.x, house.z), house.z);
     world.layer.add(g);
     world.solids.push({ x: house.x, z: house.z, hw: 1.5, hd: 1.5, top: g.position.y + (g.userData.roof ?? 2) });
+    world.props.push({ x: house.x, z: house.z, r: 1.7, mesh: g }); // fades when it stands between the on-foot camera and you
     const people = makePeople(house.people);
     people.position.set(house.x + 1.9, groundAt(sim, house.x + 2, house.z), house.z + 1.6);
     people.add(Object.assign(new THREE.Mesh(BLOB, blobMaterial()), { renderOrder: 1 })); // a soft shadow grounds the family
@@ -214,12 +215,14 @@ function scatterCity(world, level, sim) {
       const s = 0.7 + rnd() * 0.6;
       trees.setMatrixAt(trees.count++, m4.compose(v.set(x, y, z), q0, sc.setScalar(s)));
       world.canopies.push({ x, z, hw: 0.7 * s, hd: 0.7 * s, top: y + 3.1 * s });
+      world.props.push({ x, z, r: 0.8 * s, inst: [trees], k: trees.count - 1 });
     } else if (y > 1.4) {
       const paint = paints[(rnd() * paints.length) | 0];
       sc.set(1.6 + rnd() * 1.4, 1.2 + rnd() * 3.5, 1.6 + rnd() * 1.4);
       blocks.setMatrixAt(blocks.count, m4.compose(v.set(x, y - 0.2, z), q0, sc));
       blocks.setColorAt(blocks.count++, paint);
       world.solids.push({ x, z, hw: sc.x / 2, hd: sc.z / 2, top: y - 0.2 + sc.y });
+      world.props.push({ x, z, r: Math.max(sc.x, sc.z) / 2 + 0.2, inst: [blocks], k: blocks.count - 1 });
       if (rnd() < 0.7) roofs.push({ x: x + sc.x * 0.2, y: y - 0.2 + sc.y, z: z - sc.z * 0.2 }); // the black Sintex tank on every roof
     }
   }

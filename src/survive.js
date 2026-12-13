@@ -636,7 +636,7 @@ export function startSurvive(world, level, events) {
     level: lv, sim, world, events, acc: 0, over: false, paused: false,
     solids: world.solids,
     player: { x: start.x, z: start.z, y: heightAt(sim, start.x, start.z), vy: 0, heading: Math.PI, speed: 0, grounded: true, moving: 0, run: false, wade: 0, fall: 0, step: 0 },
-    cam: { yaw: 0, pitch: 0.42, dist: 5.2, dragAt: -99, pos: new THREE.Vector3(), snap: true },
+    cam: { yaw: 0, pitch: 0.42, dist: 5.2, dragAt: -99, pos: new THREE.Vector3(), snap: true, fwd: 0 },
     input: { x: 0, z: 0, run: false, jump: false, help: false, stick: null },
     time: 0,
     water: { depth: 0, flow: 0, vx: 0, vz: 0, rules: waterRules(0, 0) },
@@ -656,6 +656,8 @@ export function startSurvive(world, level, events) {
   buildFx(g);
   g.props = [...world.props, ...g.neighbours.map((n) => ({ get x() { return n.x; }, get z() { return n.z; }, r: 0.55, mesh: n.mesh }))];
   aimStart(g);
+  g.mesh.position.set(g.player.x, g.player.y, g.player.z); // in place for the countdown (move() only runs once it ends)
+  g.mesh.rotation.y = g.player.heading;
   pathHint(g);
   world.camera.near = 0.1; // the camera can come close to a wall here; the drawing wards keep 0.5
   world.camera.updateProjectionMatrix();
@@ -783,6 +785,7 @@ function move(g, dt) {
   p.speed = speed;
   p.run = run;
   p.moving += ((mag > 0.05 ? 1 : 0) - p.moving) * Math.min(1, dt * 10);
+  cam.fwd = mag > 0.3 && -iz > Math.abs(ix) ? cam.fwd + dt : 0; // how long you have been walking straight ahead
   p.x = Math.max(1, Math.min(N - 2, p.x));
   p.z = Math.max(1, Math.min(N - 2, p.z));
   // jump / climb: a small hop that clears low ledges
@@ -812,18 +815,19 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 // ---- camera: behind the player, never through a wall ------------------------------------------------
 
-const head = new THREE.Vector3(), want = new THREE.Vector3(), dir = new THREE.Vector3();
+const head = new THREE.Vector3(), want = new THREE.Vector3(), dir = new THREE.Vector3(), CAM_MIN = 2.5;
 export function aimCamera(g, dt, reduceMotion) {
   const p = g.player, cam = g.cam, camera = g.world.camera;
-  // keyboard-only players: the camera swings round behind them as they walk (after any mouse drag settles)
-  // only while walking mostly away from the camera: walking towards it must not spin the view round (and you with it)
+  // The view only turns when you drag it, or eases slowly round behind you after 1 s of walking straight ahead:
+  // backing up (S) or side-stepping never swings it, so it can't whip round and turn your controls with it.
   const off = wrap(p.heading + Math.PI - cam.yaw);
-  if (p.moving > 0.3 && g.time - cam.dragAt > 2.5 && Math.abs(off) < 1.9) cam.yaw += off * Math.min(1, dt * 1.6);
+  if (cam.fwd > 1 && g.time - cam.dragAt > 2.5 && Math.abs(off) < 1.9) cam.yaw += off * Math.min(1, dt * 0.8);
   head.set(p.x, p.y + 1.35, p.z);
   want.set(Math.sin(cam.yaw) * Math.cos(cam.pitch), Math.sin(cam.pitch), Math.cos(cam.yaw) * Math.cos(cam.pitch));
   let d = cam.dist * (camera.aspect < 0.9 ? 1.4 : 1); // an upright phone: further back, so the street ahead fits
-  const hit = Math.min(rayBoxes(head, want, g.solids, d), rayBoxes(head, want, g.world.canopies, d)); // walls and tree crowns pull it in
-  if (hit < d) d = Math.max(0.6, hit - 0.25);
+  // a wall or tree crown behind you pulls it in, but never closer than 2.5 m: what is still in the way fades (clearView)
+  const hit = Math.min(rayBoxes(head, want, g.solids, d), rayBoxes(head, want, g.world.canopies, d));
+  if (hit < d) d = Math.max(CAM_MIN, hit - 0.25);
   dir.copy(want).multiplyScalar(d).add(head);
   dir.y = Math.max(dir.y, heightAt(g.sim, dir.x, dir.z) + 0.4); // never under the ground
   if (cam.snap || reduceMotion) cam.pos.copy(dir), (cam.snap = false);

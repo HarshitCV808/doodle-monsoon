@@ -197,7 +197,7 @@ export const SURVIVE = ward({
   canals: [],
   // storm drains keep up with steady rain, not with a cloudburst: that is when the underpass and low street fill
   outlets: [{ x: 0, z: 56, r: 2.5, rate: 0.15 }, { x: 30, z: 32, r: 2, rate: 0.04 }, { x: 30, z: 50, r: 3, rate: 0.015 }],
-  keepClear: [[26, 28, 34, 36], [48, 8, 58, 16], [52, 36, 60, 44], [14, 22, 20, 28], [21, 48, 27, 52], [34, 48, 40, 52]], // underpass, terrace stairs, boat landing, wire, manholes
+  keepClear: [[26, 28, 34, 36], [48, 8, 58, 16], [52, 36, 60, 44], [14, 22, 20, 28], [24, 48, 30, 52], [34, 48, 40, 52]], // underpass, terrace stairs, boat landing, wire, manholes
   houses: [
     { x: 12, z: 52, people: 0, family: 'Your house', note: '', home: true },
     { x: 22, z: 46, people: 1, family: 'Little Meera', note: 'Her parents are stuck at work across town.', kind: 'child' },
@@ -207,7 +207,7 @@ export const SURVIVE = ward({
   start: { x: 17.6, z: 50 }, // on the street in front of your house, so the camera starts over open road
   terrace: { x: 52, z: 12, stairs: { x: 49, z: 15 } }, // the apartment's roof terrace, reached by stairs on its south-west corner
   boat: { x: 56, z: 40, at: 90 }, // the rescue boat reaches the top of the main road at 90 s
-  manholes: [{ x: 24, z: 50 }, { x: 37, z: 50 }],
+  manholes: [{ x: 27, z: 50 }, { x: 37, z: 50 }], // the first 9 m from the start: no hazard within 8 m of it
   wire: { x: 16, z: 26, r: 2 }, // 2 m danger radius, at the player's scale (the player is drawn about 1.7 units tall)
   underpass: { x: 30, z: 32 },
   // where a rescuer brings you back to (besides your house and wherever a neighbour joins you)
