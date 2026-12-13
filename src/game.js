@@ -14,6 +14,7 @@ const RESCUE_WAIT = 22; // seconds a trapped family can wait before the flood ca
 const ROOF_WAIT = 25; // seconds on a roof once the water reaches the ward's roofRisk depth
 const LINE_MAX = 14; // cells
 const SUBSTATION_DEEP = 0.35; // m: the transformers short out
+export const SUB_RING = 5; // m: a drain with an end this close to the substation protects it (shown as a ring in Ward 1)
 const ROAD_DEEP = 0.45; // m: deeper than an ambulance can drive through
 export { unclog };
 
@@ -93,15 +94,26 @@ function tick(g) {
   }
   if (g.route.length && Math.round(sim.time / TICK) % 10 === 0) g.flooded = floodedRoad(g);
 
-  const hd = depthAt(sim, level.hospital.x, level.hospital.z, 3.5);
+  const hd = depthAt(sim, level.hospital.x, level.hospital.z, 3.5), was = g.hospital;
   g.hospital = Math.min(100, g.hospital + Math.max(0, hd - PLINTH) * 55 * TICK);
+  if (g.hospital > was) {
+    g.hospitalRiseAt = sim.time; // the HUD bar flashes while this is recent
+    if (Math.round(sim.time / TICK) % 10 === 0 || !g.inflow) g.inflow = inflowAt(sim, level.hospital); // where the water comes from
+    if (was < 3 && g.hospital >= 3) g.events.hospital?.('rising');
+  } else if (sim.time - (g.hospitalRiseAt ?? -1e9) > 3) g.inflow = null;
+  if (g.hospital >= 100 && !g.hospitalFlooded) {
+    // a flooded hospital costs the first star, not the ward: the storm goes on and families still need you
+    g.hospitalFlooded = true;
+    g.inflow = null;
+    g.events.hospital?.('flooded');
+  }
 
   g.damage += damageTick(sim, level);
   g.ink = Math.min(INK.max, g.ink + INK.regen * TICK);
   if (Math.round(sim.time / TICK) % 20 === 0) g.series.push(meanAssetDepth(sim, level));
 
-  if (g.hospital >= 100) finish(g, 'hospital');
-  else if (sim.time >= level.duration) finish(g, 'time');
+  if (level.endless && g.hospital >= 100) finish(g, 'hospital'); // the endless storm is "how long the hospital holds"
+  else if (sim.time >= level.duration) finish(g, g.hospitalFlooded ? 'hospital' : 'time');
 }
 
 function finish(g, why) {
@@ -124,15 +136,31 @@ function finish(g, why) {
     routeOpen: !floodedRoad(g).length,
     delivered: g.towers.filter((t) => t.done).length,
   };
-  r.stars = wardStars({ hospitalOpen: why === 'time', safe, total, caught: g.groups.some((f) => f.state === 'caught'), goalMet: !!g.level.goal?.check(r) });
+  r.stars = wardStars({ hospitalOpen: !g.hospitalFlooded && g.hospital < 100, safe, total, caught: g.groups.some((f) => f.state === 'caught'), goalMet: !!g.level.goal?.check(r) });
   g.events.over?.(r);
 }
 
 // You vs the Monsoon AI. The first star is the win itself: the hospital stayed open and at least half the people
-// are safe. The other two (nobody left behind, the ward's own job) only count in a won ward.
+// are safe. The other two (nobody left behind, the ward's own job) each count on their own, as long as at least
+// half the people are safe (so doing nothing never earns a star): a flooded hospital costs only the first.
 export function wardStars({ hospitalOpen, safe, total, caught, goalMet }) {
-  const won = hospitalOpen && safe * 2 >= total;
-  return [won, won && !caught, won && goalMet];
+  const half = safe * 2 >= total;
+  return [hospitalOpen && half, half && !caught, half && goalMet];
+}
+
+// the high-water side of the hospital: of the points on a ring around it, the one with the highest water surface
+// (water runs downhill, so that is where it comes from)
+function inflowAt(sim, h) {
+  let best = null;
+  for (let k = 0; k < 24; k++) {
+    const a = (k / 24) * Math.PI * 2, x = Math.round(h.x + Math.cos(a) * 6), z = Math.round(h.z + Math.sin(a) * 6);
+    if (!inside(x, z)) continue;
+    const i = idx(x, z);
+    if (sim.water[i] < 0.05) continue;
+    const top = sim.ground[i] + sim.water[i];
+    if (!best || top > best.top) best = { x, z, top };
+  }
+  return best;
 }
 
 // the three goals while the storm is still on, each on its own (the final stars also need the win), for the HUD
@@ -140,7 +168,7 @@ export function liveGoals(g) {
   const safe = g.groups.filter((f) => SAFE.includes(f.state)).reduce((s, f) => s + f.n, 0);
   const total = g.groups.reduce((s, f) => s + f.n, 0);
   const facts = { powerCut: g.powerCut, routeOpen: !floodedRoad(g).length, delivered: g.towers.filter((t) => t.done).length };
-  return [g.hospital < 100 && safe * 2 >= total, !g.groups.some((f) => f.state === 'caught'), !!g.level.goal?.check(facts)];
+  return [g.hospital < 100 && safe * 2 >= total, !g.groups.some((f) => f.state === 'caught'), !!g.level.goal?.check(facts)]; // shown live, each on its own
 }
 
 // Two tools that work better side by side. Placing the second within reach of the first triggers it.
@@ -253,9 +281,16 @@ export function build(g, key, a, b, strength, strokes) {
     });
     const end = (extra.end = cells[cells.length - 1]);
     addSink(sim, end.x, end.z, 1.5, 0.35 * strength, Infinity);
+    // Ward 1's job: a drain with either end in the circle beside the substation takes water away from it (the game
+    // picks the lower end as the outlet by itself, so "which end" must not matter to the player)
+    const sub = g.level.substation, near = sub && [cells[0], end].find((c) => Math.hypot(c.x - sub.x, c.z - sub.z) <= SUB_RING);
+    if (near) {
+      if (near !== end) addSink(sim, near.x, near.z, 2, 0.35 * strength, Infinity);
+      extra.guards = true;
+    }
     syncTerrain(world, sim);
     mesh = O.drainMesh(cells.map((c, k) => ({ ...c, y: sim.ground[idx(c.x, c.z)], rim: rims[k] })));
-    note = 'carries water into the city drain';
+    note = extra.guards ? 'carries water into the city drain. <b>Good: this drain protects the substation</b>' : 'carries water into the city drain';
   } else if (key === 'tree') {
     addSink(sim, a.x, a.z, 2, 0.015 * strength, 0.6 * strength);
     forDisc(a.x, a.z, 3, (i) => { sim.rainMul[i] *= 1 - 0.4 * strength; });

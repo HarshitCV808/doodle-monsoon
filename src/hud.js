@@ -113,6 +113,7 @@ export function showStatus(g) {
   $('clock-bar').style.transform = `scaleX(${Math.max(0, 1 - g.sim.time / g.level.duration)})`;
   $('hospital-bar').style.transform = `scaleX(${g.hospital / 100})`;
   $('hospital-meter').classList.toggle('danger', g.hospital > 50);
+  $('hospital-meter').classList.toggle('rising', !g.over && g.sim.time - (g.hospitalRiseAt ?? -1e9) < 1.5); // flashes while water gets in
   const safe = g.groups.filter((f) => SAFE.includes(f.state)).reduce((s, f) => s + f.n, 0);
   const total = g.groups.reduce((s, f) => s + f.n, 0);
   $('people-count').textContent = `${safe} of ${total}`;
@@ -134,12 +135,19 @@ export function hideMessages() {
   clearTimeout(dirTimer);
   $('toast').hidden = $('director').hidden = true;
 }
-export function directorMsg(html, ms = 4200) {
+let dirAbout = null; // what the Monsoon AI's message is about (a family), so it can go as soon as it no longer applies
+export function directorMsg(html, ms = 4200, about = null) {
   const t = $('director');
   t.innerHTML = html;
   t.hidden = false;
+  dirAbout = about;
   clearTimeout(dirTimer);
   dirTimer = setTimeout(() => (t.hidden = true), ms);
+}
+export function dropDirector(about) {
+  if (dirAbout !== about || $('director').hidden) return;
+  clearTimeout(dirTimer);
+  $('director').hidden = true;
 }
 
 // floating tags that follow a 3D point

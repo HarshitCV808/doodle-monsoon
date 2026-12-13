@@ -56,8 +56,9 @@ const steps = (s, ds) => ds.reduce((n, d) => n + Math.abs(s.feed(d)), 0);
 {
   const ward = (id, extra = {}) => ({ level: { id }, groups: [{ state: 'home' }], stars: [true, true, false], combos: [], time: 60, powerCut: false, routeOpen: true, delivered: 0, ...extra });
   const ids = (r, have = []) => newBadges(r, have).map((b) => b.id);
-  assert.deepEqual(ids(ward('koramangala')), ['nobody', 'lights'], 'a dry substation and nobody caught');
-  assert.deepEqual(ids(ward('koramangala'), ['nobody', 'lights']), [], 'badges are earned once');
+  assert.deepEqual(ids(ward('koramangala', { stars: [true, true, true] })), ['nobody', 'master', 'lights'], 'a dry substation and nobody caught');
+  assert.deepEqual(ids(ward('koramangala'), ['nobody']), [], 'badges are earned once');
+  assert.ok(!ids(ward('bellandur', { stars: [false, true, false], delivered: 3 })).includes('medicine'), 'a ward-job badge needs its star (no badge while the star shows a cross)');
   assert.ok(ids(ward('silkboard', { groups: [{ state: 'roof' }], combos: [{}] })).includes('lifeline'), 'a family on a roof counts as a rescue');
   assert.ok(!ids(ward('koramangala', { routeOpen: true })).includes('corridor'), 'Green corridor is only for Silk Board');
   assert.ok(ids(ward('bellandur', { stars: [true, true, true], delivered: 3 })).includes('master'));

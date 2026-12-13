@@ -39,7 +39,7 @@ const WARDS = [
     oneAtATime: 30, // and one trapped family at a time for the first 30 s,
     trapGap: 6, // then no two trapped within 6 s of each other
     unlocks: ['wall', 'drain', 'tree', 'ladder'],
-    goal: { text: 'Keep the power substation dry', hint: 'Walls trap rain inside. Dig a storm drain whose end sits right beside the yellow substation.', check: (r) => !r.powerCut },
+    goal: { text: 'Keep the power substation dry', hint: 'Walls trap rain inside. Dig a storm drain that starts or ends inside the blue circle beside the yellow substation.', check: (r) => !r.powerCut },
     taunt: 'Your park is a bowl, and your power station sits right at its edge.',
     substation: { x: 36, z: 32 },
     twists: [{ at: 28, who: 'Monsoon AI', text: '“Let’s see your city in the dark.” A cloudburst is heading for the substation.', bursts: [{ x: 40, z: 27, r: 6, rate: 0.03, len: 8 }] }],
@@ -89,7 +89,7 @@ const WARDS = [
   ward({
     id: 'bellandur',
     name: 'Bellandur Lake edge',
-    blurb: 'Apartments were built on the old lake bed. When the lake overflows, the water comes back.',
+    blurb: 'Apartments were built on the old lake bed. When the lake overflows, the water comes back. Watch for lake foam: it clogs the storm drain, and clicking the white foam clears it.',
     duration: 100,
     rain: 0.0055,
     unlocks: ['pump', 'garden'],

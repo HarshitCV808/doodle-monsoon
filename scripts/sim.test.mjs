@@ -174,6 +174,6 @@ await import('./input.test.mjs'); // the input rules too, so npm test and every 
 assert.deepEqual(wardStars({ hospitalOpen: true, safe: 0, total: 20, caught: false, goalMet: true }), [false, false, false], 'nobody safe: no stars, even with the job done');
 assert.deepEqual(wardStars({ hospitalOpen: true, safe: 10, total: 20, caught: false, goalMet: true }), [true, true, true]);
 assert.deepEqual(wardStars({ hospitalOpen: true, safe: 9, total: 20, caught: false, goalMet: true }), [false, false, false], 'under half');
-assert.deepEqual(wardStars({ hospitalOpen: false, safe: 20, total: 20, caught: false, goalMet: true }), [false, false, false], 'hospital flooded');
+assert.deepEqual(wardStars({ hospitalOpen: false, safe: 20, total: 20, caught: false, goalMet: true }), [false, true, true], 'hospital flooded: only the first star is lost');
 assert.deepEqual(wardStars({ hospitalOpen: true, safe: 15, total: 20, caught: true, goalMet: false }), [true, false, false]);
 console.log('stars ok');

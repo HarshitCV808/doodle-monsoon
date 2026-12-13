@@ -2,7 +2,7 @@ import { createWorld, render, syncWater, pick, toScreen, groundAt, THREE } from 
 import { LEVELS, PRACTICE, ENDLESS, SURVIVE, wonWard } from './levels.js';
 import { startSurvive, updateSurvive, aimCamera, attachInput, stopSurvive, lagging, SLIP, STAR_LINES, safeTarget, bearing } from './survive.js';
 import { idx } from './sim.js';
-import { startLevel, update, build, undoLast, UNDO_WINDOW, inkCost, lineCells, jobStatus, liveGoals, clearFoam, COMBOS, INK } from './game.js';
+import { startLevel, update, build, undoLast, UNDO_WINDOW, SUB_RING, inkCost, lineCells, jobStatus, liveGoals, clearFoam, COMBOS, INK } from './game.js';
 import { createPad } from './pad.js';
 import { rasterize } from './raster.js';
 import { ai, initAI, classify, benchmark, ensureGPU, LOCAL } from './ai.js';
@@ -29,8 +29,11 @@ const diorama = createDiorama(world.renderer, ['practice', 'koramangala', 'silkb
 let g = null, levelIndex = 0, mode = 'title', choice = null, tutorial = null, idle = 0, aiReady = false;
 const SECRET = LEVELS.length + 1; // the secret ward's index, after the endless storm
 const levelAt = (i) => (i === SECRET ? SURVIVE : i < 0 ? PRACTICE : LEVELS[i] || ENDLESS); // -1 is the practice ward, 3 the endless storm
-// winning the last ward (1+ star) opens both the endless storm and the secret ward
-const wardsDone = () => wonWard(store.get(`dm-stars-${LEVELS.at(-1).id}`));
+// a ward is won with its first star (hospital open, half the people safe). dm-won-<id> keeps that (stars 2-3 can now be
+// earned without it); saves from before it existed fall back to the star count, when any star meant a win.
+const wardWon = (id) => { const w = store.get(`dm-won-${id}`); return w != null ? w === '1' : wonWard(store.get(`dm-stars-${id}`)); };
+// winning the last ward opens both the endless storm and the secret ward
+const wardsDone = () => wardWon(LEVELS.at(-1).id);
 // dev only: ?dev=1&unlock=secret on localhost opens the secret ward without finishing Ward 3
 const DEV = ['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).get('dev') === '1';
 const secretOpen = () => wardsDone() || (DEV && new URLSearchParams(location.search).get('unlock') === 'secret');
@@ -260,7 +263,7 @@ function record() {
   for (let i = 0; i < w.length; i++) w[i] = Math.min(255, Math.round(g.sim.water[i] * DEPTH_STEP));
   (g.rec ||= []).push(w);
 }
-let replay = null;
+let replay = null, subRing = null;
 const DEMO_HINT = $('demo-caption').querySelector('small').textContent;
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 function startReplay() {
@@ -497,8 +500,10 @@ async function recognise(strokes) {
   hud.showInference(res.ms);
   refreshBackends();
   // forgiving: while you trace a tool, it wins if the AI lists it anywhere near the top
-  let top = res.ranked.slice(0, 3);
-  const traced = trace && res.ranked.slice(0, 8).find((r) => interpret([r]).key === trace);
+  // a tool from a later ward is left out of the list: naming it here only to say "locked" confused players
+  const ranked = res.ranked.filter((r) => { const k = interpret([r]).key; return !k || !unlocksAt(k); });
+  let top = ranked.slice(0, 3);
+  const traced = trace && ranked.slice(0, 8).find((r) => interpret([r]).key === trace);
   if (traced && !top.includes(traced)) top = [traced, ...top.slice(0, 2)];
   showGuesses(top, traced ? top.indexOf(traced) : -1);
 }
@@ -629,7 +634,7 @@ scene.addEventListener('pointermove', (e) => {
   }
   if (mode === 'play' && !dragFrom && e.pointerType === 'mouse') hoverDoodle(e);
   if (mode !== 'play' || !choice) return (ghost.visible = false);
-  const p = onMap(e) ? pick(world, e.clientX, e.clientY) : null;
+  const p = onMap(e) ? (isLineTool() ? pick(world, e.clientX, e.clientY) : pickFor(e)) : null;
   if (p && dragFrom) lastPick = p;
   ghost.visible = !!p;
   if (p) ghost.position.set(p.x, p.y + 0.15, p.z);
@@ -667,6 +672,24 @@ scene.addEventListener('wheel', (e) => {
   e.preventDefault();
   zoomAt(world.view.zoom * Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
 }, { passive: false });
+// a ladder is for a family: a click on their tag or right by their house means that house, even when the map point
+// under the pointer is a few metres away (a tag floats above its house). Not the footbridge: on the road it must go
+// exactly where it was put.
+function familyAt(e) {
+  if (choice?.key !== 'ladder') return null;
+  let best = null, bd = 56; // px
+  for (const f of g.groups) {
+    const t = hud.tags.get(f.house.family)?.getBoundingClientRect();
+    if (t && e.clientX >= t.left - 6 && e.clientX <= t.right + 6 && e.clientY >= t.top - 6 && e.clientY <= t.bottom + 6) return f;
+    const h = toScreen(world, f.house.x, groundAt(g.sim, f.house.x, f.house.z) + 1, f.house.z), d = Math.hypot(h.x - e.clientX, h.y - e.clientY);
+    if (d < bd) (bd = d), (best = f);
+  }
+  return best;
+}
+const pickFor = (e) => {
+  const f = familyAt(e);
+  return f ? { x: f.house.x, z: f.house.z, y: groundAt(g.sim, f.house.x, f.house.z) } : pick(world, e.clientX, e.clientY);
+};
 scene.addEventListener('pointerdown', (e) => {
   if (mode !== 'play') return;
   if (e.pointerType === 'touch') {
@@ -687,7 +710,7 @@ scene.addEventListener('pointerdown', (e) => {
     return (turn = { x: e.clientX, yaw: world.view.yaw, moved: false });
   }
   if (e.button > 0) return;
-  const p = pick(world, e.clientX, e.clientY);
+  const p = pickFor(e);
   if (!p || (g.sim.clog && clearFoam(g, p))) return; // clicking the foam clears the drain, whatever tool is picked
   if (!choice) return hint(e, noToolHint()); // never a silent click
   if (g.ink < inkCost(choice.key)) return hint(e, 'Not enough ink yet. It refills every second.');
@@ -939,6 +962,7 @@ function startTutorial() {
   // the practice ward reports to the tutorial instead of the usual toasts and result screen
   g.events = { ...events, family: (f, what) => (familySound(what), tutorialStep(what, f)), over: practiceOver };
   // two yellow posts show where the wall should go
+  POST[1].color.set('#f2c230');
   posts = new THREE.Group();
   for (const p of [g.level.guide.from, g.level.guide.to]) {
     const m = new THREE.Mesh(...POST);
@@ -977,9 +1001,17 @@ function tutorialStep(what, c) {
       return coach(`The AI thinks that's ${withA(c.label)}. Press <b>Clear</b> and try again: ${tip}.`, 'pad');
     }
     const sure = `${Math.round(c.p * 100)}% sure`;
+    // the trace outline lets a shaky tool win from low on the list; a scribble that the AI barely sees as one doesn't
+    if (c.p < 0.1) {
+      choice = null;
+      $('build-hint').textContent = '';
+      $('scene').classList.remove('placing');
+      const thing = { wall: 'a fence', drain: 'a river', ladder: 'a ladder', boat: 'a boat' }[want];
+      return coach(`That doesn't look like ${thing} yet. Press <b>Clear</b> and trace the grey outline on the notebook.`, 'pad');
+    }
     if (want === 'ladder') return coach(`A <b>ladder</b>, ${sure}. Now <b>click next to the trapped house</b>.`);
     if (want === 'boat') return coach(`A <b>boat</b>, ${sure}. <b>Click anywhere on the water</b> to launch it. It finds the family by itself.`);
-    if (want === 'drain') return coach(`A <b>river</b>, ${sure}, so it becomes a <b>storm drain</b>. <b>Drag from one yellow post to the other, or click one post and then the other.</b>`);
+    if (want === 'drain') return coach(`A <b>river</b>, ${sure}, so it becomes a <b>storm drain</b>. Start at the <b>blue post in the pool</b> behind your wall and drag out to the <b>blue post on the valley side</b>: the water runs along it, away from the houses.`);
     t.step = 'place';
     coach(`The AI is <b>${sure}</b> that's a fence, so it becomes a <b>sandbag wall</b>. Its other guesses are listed too: click one to use it instead. Now <b>drag from one yellow post to the other, or click one post and then the other</b>.`, 'guesses');
   } else if (what === 'placed' && t.step === 'place') {
@@ -991,9 +1023,9 @@ function tutorialStep(what, c) {
     later(8000, () => {
       t.step = 'drain';
       g.paused = true;
-      showPosts(g.level.drainGuide);
+      showPosts(g.level.drainGuide, '#3d8fd6');
       const lees = g.groups[0].house, held = g.sim.water[idx(Math.round(lees.x), Math.round(lees.z))] < 0.15;
-      coach(`${held ? 'Your wall held and <b>the Lees</b> stay dry.' : 'Some water got round your wall: in a real ward, build it right across the water\'s path, between the posts.'} The water is piling up behind it. Give it somewhere to go: draw a <b>river</b> (one long wavy line) to dig a <b>storm drain</b>.`, 'pad');
+      coach(`${held ? 'Your wall held and <b>the Lees</b> stay dry.' : 'Some water got round your wall: in a real ward, build it right across the water\'s path, between the posts.'} The water is piling up behind it. Give it somewhere to go: draw a <b>river</b> (one long wavy line) to dig a <b>storm drain</b> between the two blue posts.`, 'pad');
     });
   } else if (what === 'placed' && t.step === 'drain' && c.key === 'drain') {
     t.step = 'watch2';
@@ -1038,7 +1070,7 @@ function practiceMiss(key, a, b) {
     const cells = lineCells(a, b), pool = g.level.drainGuide.from, ends = [cells[0], cells.at(-1)];
     const d = (c) => Math.hypot(c.x - pool.x, c.z - pool.z), [inPool, out] = d(ends[0]) < d(ends[1]) ? ends : [ends[1], ends[0]];
     if (d(inPool) <= 6 && Math.abs(out.x - pool.x) >= 7 && out.z < g.level.guide.from.z) return null;
-    return 'Close. Drag from one yellow post to the other: from the water behind your wall out over the side of the valley.';
+    return 'Close. Start at the blue post in the pool behind your wall and drag out to the blue post on the valley side.';
   }
   if (key === 'ladder' && t.step === 'ladder' && t.trapped) {
     if (Math.hypot(a.x - t.trapped.x, a.z - t.trapped.z) <= 5) return null; // as close as a ladder reaches (game.js)
@@ -1047,7 +1079,8 @@ function practiceMiss(key, a, b) {
   return null;
 }
 
-function showPosts(guide) {
+function showPosts(guide, color = '#f2c230') {
+  POST[1].color.set(color); // yellow for the wall, blue for the drain: each step has its own markers
   posts.children.forEach((m, k) => {
     const p = k ? guide.to : guide.from;
     m.position.set(p.x, groundAt(g.sim, p.x, p.z) + 2.5, p.z);
@@ -1126,12 +1159,22 @@ const events = {
       hud.toast(`<b>${f.house.family} ${isAre(f.house.family)} trapped.</b> ${f.house.note}${f.house.kind === 'bus' ? '' : ` Send ${rescuersIn(g.level)}.`}`, 5000);
       // the Monsoon AI names the one thing to do next, in its own voice
       const k = f.house.kind === 'bus' ? 'boat' : g.level.tools.find((t) => DRAWABLES[t].rescue);
-      if (k) hud.directorMsg(`<strong>Monsoon AI:</strong> “${f.house.family} ${isAre(f.house.family) === 'are' ? 'need' : 'needs'} ${withA(DRAWABLES[k].name.toLowerCase())}. Draw one before my water reaches the roof.”`, 6000);
-    }
+      if (k) hud.directorMsg(`<strong>Monsoon AI:</strong> “${f.house.family} ${isAre(f.house.family) === 'are' ? 'need' : 'needs'} ${withA(DRAWABLES[k].name.toLowerCase())}. Draw one before my water reaches the roof.”`, 6000, f);
+    } else hud.dropDirector(f); // they are on the roof, safe, dry again or gone: the call for help no longer applies
     if (what === 'caught') hud.toast(`<b>${f.house.family} waited too long.</b> Rescue teams will reach them after the storm.`);
     if (what === 'safe') hud.toast(`<b>${f.house.family} ${isAre(f.house.family)} safe.</b>`);
     if (what === 'roof') hud.toast(`<b>${f.house.family} climbed onto their roof.</b>${g.level.roofRisk ? ' If the water keeps rising, send a boat.' : ''}`);
     if (what === 'rising') hud.toast(`<b>The water is reaching ${f.house.family}'s roof.</b> Send a rescue boat.`, 5000);
+  },
+  hospital(what) {
+    if (what === 'rising') {
+      sfx.warn();
+      hud.directorMsg('<strong>Monsoon AI:</strong> “The hospital is flooding: wall it off or drain it.” The red tag shows where the water gets in.', 7000);
+    } else {
+      if (!reduceMotion) world.flash = 0.6;
+      sfx.lost();
+      hud.toast('<b>The hospital flooded.</b> Patients are being moved out, so the first star is lost. The storm goes on: keep saving families.', 6000);
+    }
   },
   broke() {
     hud.toast('<b>The Monsoon AI knocked down your wobbly wall.</b> Walls the AI is sure about stand firm: draw them clearly.', 5000);
@@ -1156,7 +1199,7 @@ const events = {
     const ward = g; // only if the player is still on this ward (not restarted or back at the title)
     setTimeout(() => {
       if (g !== ward || mode !== 'play') return;
-      const go = () => turnPage(r.why === 'hospital' ? 'The hospital flooded' : 'The rain stops', () => showResult(r));
+      const go = () => turnPage(r.level.endless && r.why === 'hospital' ? 'The hospital flooded' : 'The rain stops', () => showResult(r));
       const tip = r.level.id === LEVELS[0].id && !demo && wentWrong(r); // Ward 1: one line on the main mistake first
       tip ? showTip(tip, r, go) : go();
     }, 600);
@@ -1199,6 +1242,13 @@ function begin(i) {
   $('tip').hidden = true;
   $('hud').inert = false;
   g = startLevel(world, lv, events);
+  if (lv.substation) {
+    // where a drain must start or end to protect the substation (game.js SUB_RING); it goes once one does
+    subRing = new THREE.Mesh(new THREE.RingGeometry(SUB_RING - 0.6, SUB_RING, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#3d8fd6', transparent: true, opacity: 0.85, depthTest: false }));
+    subRing.renderOrder = 4;
+    subRing.position.set(lv.substation.x, groundAt(g.sim, lv.substation.x, lv.substation.z) + 0.3, lv.substation.z);
+    world.layer.add(subRing);
+  } else subRing = null;
   $('ward-name').textContent = lv.name;
   goalText = '';
   $('goal').textContent = lv.goal ? `Ward goal: ${lv.goal.text}` : '';
@@ -1245,7 +1295,7 @@ function startCards(lv, remembers) {
   const cards = [
     lv.taunt && `<b>Monsoon AI:</b> “${lv.taunt}${remembers}”`,
     first && jobHtml(lv),
-    lv.blurb && `${lv.blurb}${!first && lv.newTools?.length ? ` <b>New here: ${toolNames(lv.newTools).join(' and ')}.</b>` : ''}`,
+    lv.blurb && `${lv.blurb}${!first && lv.newTools?.length ? ` <b>New here: ${toolNames(lv.newTools).join(' and ')}.</b>` : ''}${!first && lv.goal ? ` <b>Your job here:</b> ${lv.goal.text.replace(/^./, (c) => c.toLowerCase())}, and keep the hospital dry.` : ''}`,
   ].filter(Boolean);
   g.paused = true;
   const guided = first ? (lv.newTools || []).filter((k) => GUIDED.includes(k)) : [];
@@ -1302,7 +1352,7 @@ function jobHtml(lv) {
   const tools = (lv.newTools || []).map((k) => `<li><b>${DRAWABLES[k].name}</b> (${DRAWABLES[k].hint.toLowerCase()}): ${DRAWABLES[k].does}</li>`).join('');
   const combo = COMBOS.find((c) => (lv.newTools || []).some((k) => k === c.a || k === c.b) && lv.tools.includes(c.a) && lv.tools.includes(c.b));
   const name = (k) => DRAWABLES[k].name.toLowerCase();
-  return `<b>Your job here:</b> ${lv.goal.text.replace(/^./, (c) => c.toLowerCase())}. ${lv.goal.hint}${tools ? `</p><p><b>New here:</b></p><ul class="coach-tools">${tools}</ul><p>` : ''}${combo ? ` <b>Combo to try:</b> a ${name(combo.a)} next to a ${name(combo.b)}.` : ''}`;
+  return `<b>Your job here:</b> ${lv.goal.text.replace(/^./, (c) => c.toLowerCase())}, and keep the hospital dry. ${lv.goal.hint}${tools ? `</p><p><b>New here:</b></p><ul class="coach-tools">${tools}</ul><p>` : ''}${combo ? ` <b>Combo to try:</b> a ${name(combo.a)} next to a ${name(combo.b)}.` : ''}`;
 }
 
 // ---- ward jobs on the map: the ambulance road, the clogging foam --------------------------------
@@ -1381,10 +1431,10 @@ function tickCountdown(dt) {
 function wentWrong(r) {
   const lost = r.groups.find((f) => f.state === 'caught'), waiting = r.groups.find((f) => f.state === 'waiting');
   const name = (f) => f.house.family;
-  if (r.why === 'hospital') return 'Water got into the hospital. Next time, put a wall or a drain on the uphill side of it before the rain gets heavy.';
+  if (r.why === 'hospital') return 'Water got into the hospital, so the first star was lost. When its meter flashes, wall off or drain the side the red "water gets in here" tag points to.';
   if (lost) return `${name(lost)} waited too long. When a tag turns pink, draw a ladder and click right by their house straight away.`;
   if (!r.stars[0]) return 'Fewer than half the people stayed safe. Send a ladder as soon as a family\'s tag turns pink.';
-  if (r.powerCut) return 'The substation flooded. Draw a river from its yard to the canal before the cloudburst at 0:28.';
+  if (r.powerCut) return 'The substation flooded. Draw a river that starts or ends in the blue circle beside it, before the cloudburst at 0:28.';
   if (waiting) return `${name(waiting)} were still waiting for help when the rain stopped. Send a ladder the moment a tag turns pink.`;
   return null;
 }
@@ -1420,8 +1470,15 @@ function showResult(r) {
   const key = `dm-stars-${r.level.id}`;
   const best = got > (+store.get(key) || 0); // read before it is overwritten
   store.set(key, Math.max(got, +store.get(key) || 0));
-  const starLines = ['The hospital stayed open and half the people were safe', 'Nobody was left behind', r.level.goal.text];
-  const starSpans = [0, 1, 2].map((k) => `<span class="star${k < got ? ' got' : ''}" style="--d:${200 + k * 140}ms">${k < got ? '★' : '☆'}</span>`).join('');
+  store.set(`dm-won-${r.level.id}`, r.stars[0] || wardWon(r.level.id) ? '1' : '0');
+  const caughtN = r.groups.filter((f) => f.state === 'caught').length, under = r.safe * 2 < r.total;
+  const starLines = [
+    r.why === 'hospital' ? 'The hospital stayed open (it flooded)' : 'The hospital stayed open and half the people were safe',
+    // say why the cross is there, so "everyone safe" and "left behind" never seem to disagree
+    caughtN ? `Nobody was left behind (${caughtN} ${caughtN > 1 ? 'families were' : 'family was'} caught by the water)` : under ? 'Nobody was left behind (needs half the people safe)' : 'Nobody was left behind',
+    r.stars[2] || !under ? r.level.goal.text : `${r.level.goal.text} (needs half the people safe)`,
+  ];
+  const starSpans = [0, 1, 2].map((k) => `<span class="star${r.stars[k] ? ' got' : ''}" style="--d:${200 + k * 140}ms">${r.stars[k] ? '★' : '☆'}</span>`).join('');
   $('result-stars').innerHTML = `<span aria-hidden="true">${starSpans}</span><span class="sr-only">${got} of 3 stars.</span>
     <small>You vs the Monsoon AI: ${r.stars.map((ok, k) => `${ok ? '✓' : '✗'} ${starLines[k]}`).join(' · ')}</small>`;
   $('result-stars').classList.toggle('best', best);
@@ -1430,10 +1487,10 @@ function showResult(r) {
     .map((f) => `<li class="${f.state === 'caught' ? 'lost' : ''}"><b>${f.house.family}</b>: ${fate[f.state] || f.state}</li>`)
     .join('');
   $('result-title').textContent =
-    r.why === 'hospital' ? 'The hospital flooded' : r.safe === r.total ? `${r.level.name} came through` : `${r.safe} of ${r.total} people kept safe`;
+    r.why === 'hospital' ? `${r.safe} of ${r.total} people safe, but the hospital flooded` : r.safe === r.total ? `${r.level.name} came through` : `${r.safe} of ${r.total} people kept safe`;
   $('result-sub').textContent =
     r.why === 'hospital'
-      ? 'Patients had to be moved out in the rain. Protect the hospital first: walls and drains upstream of it work best.'
+      ? 'Patients had to be moved out in the rain, so the first star is lost and the ward is not won yet. When the hospital meter flashes, wall off or drain the side the red tag marks.'
       : !r.stars[0]
         ? `Fewer than half the people were safe, so the ward is not won yet. When a family's tag turns pink, send ${rescuersIn(r.level)} right away.`
       : last
@@ -1453,13 +1510,16 @@ function showResult(r) {
     ? `<p><b>In the real city</b></p>${r.used.map((k) => `<p><b>${DRAWABLES[k].name}.</b> ${DRAWABLES[k].fact}</p>`).join('')}`
     : '<p>Next time, try drawing a fence in front of the houses, or a river to dig a drain.</p>';
   $('next').textContent = last ? 'Try the endless storm' : `Next ward: ${LEVELS[levelIndex + 1].name}`;
+  $('next').hidden = last && !wardsDone(); // the endless storm stays locked until Ward 3 is won, as the map says
+  $('to-map').hidden = false;
+  $('result-ai-fold').hidden = false;
+  closeAIFold();
   $('result').hidden = false;
   $('result').scrollTop = 0; // open on the headline and stars, whatever was scrolled last time
   $('replay-btn').hidden = !(g.rec?.length > 2);
   hud.drawChart(r.series, r.baseline, r.level.duration);
-  showAIProof($('result-ai'), lastSketch);
-  // a rough ward: offer the replay first
-  const retryFirst = got <= 1 && !last;
+  // a rough ward (or the last ward, not won yet): offer the replay first
+  const retryFirst = (got <= 1 && !last) || $('next').hidden;
   $('retry').className = retryFirst ? 'primary' : 'ghost';
   $('next').className = retryFirst ? 'ghost' : 'primary';
   $('result-actions').prepend(retryFirst ? $('retry') : $('next'));
@@ -1487,17 +1547,24 @@ function showEndless(r) {
     .map(([a, b]) => `<div class="stat"><strong>${a}</strong><span>${b}</span></div>`).join('');
   $('learned').innerHTML = '';
   $('next').textContent = 'Play again from the start';
+  $('next').hidden = false;
+  $('to-map').hidden = false;
+  $('result-ai-fold').hidden = false;
+  closeAIFold();
   $('result').hidden = false;
   $('result').scrollTop = 0; // open on the headline and stars, whatever was scrolled last time
   $('replay-btn').hidden = !(g.rec?.length > 2);
   hud.drawChart(r.series, [], Math.max(1, secs));
-  showAIProof($('result-ai'), lastSketch);
   $('result-actions').prepend($('retry'));
   $('retry').className = 'primary';
   $('next').className = 'ghost';
   $('retry').focus({ preventScroll: true });
 }
 $('retry').onclick = () => go(levelIndex);
+$('to-map').onclick = () => turnPage('Doodle Monsoon', toTitle);
+// the speed test is for the curious (and the judges): folded away, and only run when opened
+const closeAIFold = () => ($('result-ai-fold').open = false);
+$('result-ai-fold').addEventListener('toggle', () => $('result-ai-fold').open && showAIProof($('result-ai'), lastSketch));
 
 // ---- moving between screens: a notebook page falls over the screen, names the next one, and turns away ----
 let turning = false;
@@ -1597,7 +1664,7 @@ function renderTitle() {
   deselect(true);
 }
 // practice first time, then the first ward without 3 stars
-const recommended = () => (!store.get('dm-practised') ? 0 : 1 + Math.max(0, LEVELS.findIndex((lv) => (+store.get(`dm-stars-${lv.id}`) || 0) < 3)));
+const recommended = () => (!store.get('dm-practised') ? 0 : 1 + Math.max(0, LEVELS.findIndex((lv) => !wardWon(lv.id)))); // the first ward not won yet
 function pickWard(k, instant, dir = k > picked ? 1 : -1) {
   const changed = k !== picked, fromNone = picked < 0;
   picked = k;
@@ -2024,14 +2091,18 @@ function showSurvive(r) {
     : `${r.saved ? `${r.saved} of 3 neighbours made it with you` : 'You came alone; your neighbours waited for rescue teams'}${r.slips ? `, after ${r.slips} safety slip${r.slips > 1 ? 's' : ''}` : ''}.`;
   const starSpans = [0, 1, 2].map((k) => `<span class="star${r.stars[k] ? ' got' : ''}" style="--d:${200 + k * 140}ms">${r.stars[k] ? '★' : '☆'}</span>`).join('');
   $('result-stars').innerHTML = `<span aria-hidden="true">${starSpans}</span><span class="sr-only">${got} of 3 stars.</span>
-    <small>${r.stars.map((ok, k) => `${ok ? '✓' : '✗'} ${STAR_LINES[k]}`).join(' · ')}</small>`;
+    <small>${r.stars.map((ok, k) => `${ok ? '✓' : '✗'} ${STAR_LINES[k]}${!ok && k && !r.reached ? ' (you need to reach safety for this star)' : ''}`).join(' · ')}</small>`;
   $('result-stars').classList.remove('best');
   $('result-families').innerHTML = r.people.map((n) => `<li class="${n.with ? '' : 'lost'}"><b>${n.name}</b>: ${n.with ? 'made it with you' : n.joined ? 'fell behind; rescue teams brought them out' : 'waited for rescue teams'}</li>`).join('');
   $('result-stats').innerHTML = '';
   $('learned').innerHTML = r.tips.length
     ? `<p><b>Safety tips you learned</b></p>${r.tips.map((t) => `<p>${t}</p>`).join('')}`
-    : '<p><b>No slips.</b> The rule you followed: never walk through moving water, and go up, not through.</p>';
+    : `<p><b>No slips${r.reached ? '' : ', but you need to reach safety for that star'}.</b> The rule you followed: never walk through moving water, and go up, not through.</p>`;
   $('next').textContent = 'Back to the map';
+  $('next').hidden = false;
+  $('to-map').hidden = true; // "Back to the map" is already the next button here
+  closeAIFold();
+  $('result-ai-fold').hidden = true; // no sketch AI on foot
   $('result').hidden = false;
   $('result').scrollTop = 0; // open on the headline and stars, whatever was scrolled last time
   $('replay-btn').hidden = true;
@@ -2200,8 +2271,11 @@ function frame(now) {
     }
     // the ward's job, on the map and in the goal line
     const s = g.level.substation;
+    if (subRing) subRing.visible = !g.powerCut && !g.built.some((o) => o.guards);
     if (s) place3(hud.tag('sub', g.powerCut ? 'Substation flooded' : 'Substation', g.powerCut ? 'caught' : ''), s.x + 1, groundAt(g.sim, s.x, s.z) + 0.3, s.z + 3); // below the yard, clear of the family tags above
     for (const t of g.towers) place3(hud.tag(t.name, t.done ? `${t.name}: medicine in` : `${t.name}: needs medicine`, t.done ? 'safe' : 'trapped'), t.x, groundAt(g.sim, t.x, t.z) + 8.6, t.z);
+    if (g.inflow && !g.over) place3(hud.tag('inflow', 'Water gets into the hospital here', 'trapped'), g.inflow.x, groundAt(g.sim, g.inflow.x, g.inflow.z) + 1.2, g.inflow.z, 3);
+    else hud.untag('inflow');
     if (g.sim.clog) {
       const c = g.sim.clog;
       place3(hud.tag('foam', 'Foam! Click to clear', 'trapped'), c.x, groundAt(g.sim, c.x, c.z) + 2.4, Math.min(c.z, 61));

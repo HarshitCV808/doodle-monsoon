@@ -71,7 +71,7 @@ export function directorStep(dir, sim, targets) {
   const reason = learned ? `you usually defend the ${fav} side, so it came from the ${up.side}`
     : around ? 'it found a way around your wall'
     : best.d > 0.15
-    ? `the water there is already ${best.d.toFixed(1)} m deep`
+    ? `the water there is already ${best.d >= 1.5 ? 'more than 1.5 m' : `${best.d.toFixed(1)} m`} deep` // the sim's low spots can read deeper than any street gets
     : best.defended ? 'it is the lowest ground left' : 'nothing is protecting it yet';
   dir.pending = { at: t + WARN, x: up.x, z: up.z, r: 7, rate: 0.028 * intensity, len: 8, target: best.name, reason, intensity };
   return { warn: dir.pending };
