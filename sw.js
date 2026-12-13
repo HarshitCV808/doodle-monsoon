@@ -2,14 +2,21 @@
 const CACHE = 'doodle-monsoon-v1';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+// the page hands over what it loaded before the worker took over; each file on its own (one failure must not drop
+// the rest), then the page is told what is really cached, so 'Runs offline' is never shown when it isn't true
 self.addEventListener('message', (e) => {
-  if (e.data?.cache) e.waitUntil(caches.open(CACHE).then((c) => c.addAll(e.data.cache).catch(() => {})));
+  if (!e.data?.cache) return;
+  e.waitUntil(caches.open(CACHE).then(async (c) => {
+    const got = await Promise.all(e.data.cache.map((u) => c.match(u).then((hit) => hit || c.add(u)).then(() => new URL(u, location.href).href, () => null)));
+    e.ports[0]?.postMessage({ cached: got.filter(Boolean) });
+  }));
 });
 self.addEventListener('fetch', (e) => {
   const req = e.request, url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin) return;
+  // keep the worker alive until the copy is stored (a 15 MB engine takes a while)
   const save = (res) => {
-    if (res.ok) caches.open(CACHE).then((c) => c.put(req, res.clone()));
+    if (res.ok) e.waitUntil(caches.open(CACHE).then((c) => c.put(req, res.clone())).catch(() => {}));
     return res;
   };
   // build files carry a hash in their name and never change: a cached copy needs no network at all
