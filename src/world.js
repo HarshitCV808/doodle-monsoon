@@ -120,6 +120,7 @@ export function buildLevel(world, level, sim) {
   // hospital (the secret ward has none); solids: building footprints {x, z, hw, hd, top} the player walks around
   const h = level.hospital;
   world.solids = [];
+  world.canopies = []; // tree crowns: the on-foot camera stays out of them (you can still walk past a trunk)
   world.hospital = h ? makeHospital(h, groundAt(sim, h.x, h.z)) : null;
   if (h) world.layer.add(world.hospital);
 
@@ -201,9 +202,13 @@ function scatterCity(world, level, sim) {
     const x = 2 + rnd() * (N - 5), z = 2 + rnd() * (N - 5);
     if (taken(Math.round(x), Math.round(z))) continue;
     const y = groundAt(sim, x, z);
-    if (rnd() < 0.15) palms.push({ x, y, z, ry: rnd() * 6, sy: 0.8 + rnd() * 0.5 }); // coconut palms
-    else if (rnd() < 0.4) {
-      trees.setMatrixAt(trees.count++, m4.compose(v.set(x, y, z), q0, sc.setScalar(0.7 + rnd() * 0.6)));
+    if (rnd() < 0.15) {
+      palms.push({ x, y, z, ry: rnd() * 6, sy: 0.8 + rnd() * 0.5 }); // coconut palms
+      world.canopies.push({ x, z, hw: 0.8, hd: 0.8, top: y + 3.4 * palms[palms.length - 1].sy });
+    } else if (rnd() < 0.4) {
+      const s = 0.7 + rnd() * 0.6;
+      trees.setMatrixAt(trees.count++, m4.compose(v.set(x, y, z), q0, sc.setScalar(s)));
+      world.canopies.push({ x, z, hw: 0.7 * s, hd: 0.7 * s, top: y + 3.1 * s });
     } else if (y > 1.4) {
       const paint = paints[(rnd() * paints.length) | 0];
       sc.set(1.6 + rnd() * 1.4, 1.2 + rnd() * 3.5, 1.6 + rnd() * 1.4);

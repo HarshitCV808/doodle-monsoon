@@ -6,7 +6,7 @@ import { createSim, N } from './sim.js';
 import { buildLevel, THREE } from './world.js';
 import { freshLevel, stormStep, TICK } from './storm.js';
 import { toon, inkAll } from './look.js';
-import { placed } from './audio.js';
+import { placed, sfx } from './audio.js';
 
 export const SPEED = { walk: 1.1, run: 1.85 }; // game m/s on dry ground (3 and 5 m/s, scaled so a safe zone is 60-90 s away)
 const RADIUS = 0.35; // the player's footprint, for walls
@@ -486,7 +486,7 @@ function tickNeighbours(g, dt) {
     f.moving += ((goal ? 1 : 0) - f.moving) * Math.min(1, dt * 8);
     f.mesh.position.set(f.x, f.y, f.z);
     f.mesh.rotation.y = f.heading;
-    animate(f.mesh, t + k, { moving: f.moving, run: lag > 12, grounded: true });
+    animate(f.mesh, t + k, { moving: f.moving, run: lag > 12, grounded: true, wade: Math.min(1, Math.max(0, myDepth - 0.1) / 0.5) });
   });
 }
 
@@ -550,6 +550,72 @@ function tickArrival(g, dt) {
 // neighbours more than 10 m behind you, for the HUD
 export const lagging = (g) => g.followers.filter((f) => Math.hypot(f.x - g.player.x, f.z - g.player.z) > 10).length;
 
+// ---- water you can feel: ripples round your legs, footsteps by depth, floating debris --------------
+
+const RIPPLES = 6, DEBRIS = 14;
+function buildFx(g) {
+  const L = g.world.layer, fx = (g.fx = { ripples: [], next: 0, debris: null, drift: [] });
+  for (let k = 0; k < RIPPLES; k++) {
+    const m = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.38, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, depthWrite: false }));
+    m.visible = false;
+    m.userData.age = 1;
+    L.add(m);
+    fx.ripples.push(m);
+  }
+  // planks, bottles and leaves riding the current: one instanced draw
+  const geo = new THREE.BoxGeometry(1, 1, 1), mesh = new THREE.InstancedMesh(geo, toon(), DEBRIS), colours = ['#8a6a48', '#6f8a4a', '#d8d2c0', '#4f7fa8'];
+  for (let k = 0; k < DEBRIS; k++) {
+    const kind = k % 4, size = [[0.9, 0.06, 0.18], [0.3, 0.03, 0.22], [0.12, 0.12, 0.3], [0.16, 0.16, 0.16]][kind];
+    fx.drift.push({ x: 0, z: 0, size, spin: Math.random() * 6, live: false });
+    mesh.setColorAt(k, new THREE.Color(colours[kind]));
+  }
+  mesh.count = DEBRIS;
+  mesh.frustumCulled = false;
+  L.add(mesh);
+  fx.debris = mesh;
+}
+
+const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v3 = new THREE.Vector3(), sc3 = new THREE.Vector3();
+function tickFx(g, dt) {
+  const fx = g.fx, p = g.player, w = g.water, sim = g.sim;
+  // ripples: a ring at your legs every few steps while you wade, growing and fading
+  fx.next -= dt;
+  if (w.depth > 0.04 && p.moving > 0.3 && fx.next <= 0 && !g.slip) {
+    fx.next = 0.35;
+    const r = fx.ripples.find((m) => m.userData.age >= 1) || fx.ripples[0];
+    r.userData.age = 0;
+    r.position.set(p.x, p.y + w.depth + 0.015, p.z);
+  }
+  for (const r of fx.ripples) {
+    r.userData.age = Math.min(1, r.userData.age + dt);
+    const a = r.userData.age;
+    r.visible = a < 1;
+    r.scale.setScalar(1 + a * 2.2);
+    r.material.opacity = 0.7 * (1 - a);
+  }
+  // footsteps: one sound per footfall, louder and wetter as the water deepens
+  const phase = g.time * (p.run ? 11 : 7.5 - p.wade * 3), foot = Math.floor(phase / Math.PI);
+  if (p.moving > 0.5 && p.grounded && !g.slip && foot !== p.step) sfx.step(w.depth);
+  p.step = foot;
+  // debris: carried by the flow; anything stranded on dry ground reappears in water near you
+  fx.drift.forEach((d, k) => {
+    const depth = surfaceAt(sim, d.x, d.z) - heightAt(sim, d.x, d.z);
+    if (!d.live || depth < 0.06 || Math.hypot(d.x - p.x, d.z - p.z) > 22) {
+      d.live = false;
+      const x = p.x + (Math.random() - 0.5) * 30, z = p.z + (Math.random() - 0.5) * 30;
+      if (x > 1 && z > 1 && x < N - 2 && z < N - 2 && surfaceAt(sim, x, z) - heightAt(sim, x, z) > 0.15) Object.assign(d, { x, z, live: true });
+    } else {
+      const f = flowAt(sim, d.x, d.z);
+      d.x += f.vx * 0.6 * dt;
+      d.z += f.vz * 0.6 * dt;
+      d.spin += dt * (0.2 + f.speed);
+    }
+    const y = d.live ? surfaceAt(sim, d.x, d.z) + 0.02 + Math.sin(g.time * 2 + k) * 0.02 : -50;
+    fx.debris.setMatrixAt(k, m4.compose(v3.set(d.x, y, d.z), q.setFromEuler(e.set(Math.sin(g.time + k) * 0.15, d.spin, 0)), sc3.set(...d.size)));
+  });
+  fx.debris.instanceMatrix.needsUpdate = true;
+}
+
 // ---- the level ------------------------------------------------------------------------------------
 
 export function startSurvive(world, level, events) {
@@ -561,7 +627,7 @@ export function startSurvive(world, level, events) {
   const g = {
     level: lv, sim, world, events, acc: 0, over: false, paused: false,
     solids: world.solids,
-    player: { x: start.x, z: start.z, y: heightAt(sim, start.x, start.z), vy: 0, heading: Math.PI, speed: 0, grounded: true, moving: 0, run: false },
+    player: { x: start.x, z: start.z, y: heightAt(sim, start.x, start.z), vy: 0, heading: Math.PI, speed: 0, grounded: true, moving: 0, run: false, wade: 0, fall: 0, step: 0 },
     cam: { yaw: 0, pitch: 0.42, dist: 5.2, dragAt: -99, pos: new THREE.Vector3(), snap: true },
     input: { x: 0, z: 0, run: false, jump: false, help: false, stick: null },
     time: 0,
@@ -579,6 +645,7 @@ export function startSurvive(world, level, events) {
   buildHazards(g);
   buildSafeZones(g);
   buildNeighbours(g);
+  buildFx(g);
   g.trail.push({ ...start, y: g.player.y });
   return g;
 }
@@ -636,6 +703,7 @@ export function updateSurvive(g, dt) {
   if (g.slip) tickSlip(g, dt);
   move(g, Math.min(dt, 0.05));
   if (!g.slip) feelWater(g, Math.min(dt, 0.05));
+  tickFx(g, Math.min(dt, 0.05));
   if (!g.slip) {
     const h = hazardAt(g.level, g.player.x, g.player.z);
     if (h) slipOver(g, h);
@@ -714,6 +782,8 @@ function move(g, dt) {
   else if (p.y - floor > 0.05) p.grounded = false;
   g.mesh.position.set(p.x, p.y, p.z);
   g.mesh.rotation.y = p.heading;
+  p.wade += (Math.min(1, Math.max(0, g.water.depth - 0.1) / 0.5) - p.wade) * Math.min(1, dt * 6);
+  p.fall = g.slip && g.slip.t < SLIP.white ? Math.min(1, g.slip.t / 0.35) : 0;
   animate(g.mesh, g.time, p);
 }
 
@@ -738,7 +808,7 @@ export function aimCamera(g, dt, reduceMotion) {
   head.set(p.x, p.y + 1.35, p.z);
   want.set(Math.sin(cam.yaw) * Math.cos(cam.pitch), Math.sin(cam.pitch), Math.cos(cam.yaw) * Math.cos(cam.pitch));
   let d = cam.dist * (camera.aspect < 0.9 ? 1.4 : 1); // an upright phone: further back, so the street ahead fits
-  const hit = rayBoxes(head, want, g.solids, d);
+  const hit = Math.min(rayBoxes(head, want, g.solids, d), rayBoxes(head, want, g.world.canopies, d));
   if (hit < d) d = Math.max(0.6, hit - 0.25);
   dir.copy(want).multiplyScalar(d).add(head);
   dir.y = Math.max(dir.y, heightAt(g.sim, dir.x, dir.z) + 0.4); // never under the ground
@@ -796,16 +866,27 @@ export function makePerson({ coat = '#e0444e', skin = SKIN[0], scale = 1, hair =
 }
 
 // walk / run cycles from sines; the stride follows the speed so feet don't skate
+// idle, walk, run, wade (arms out for balance, high slow steps), climb (arms up in the air) and stumble (a fall
+// backwards while a rescuer reaches you). p: { moving 0..1, run, grounded, wade 0..1, fall 0..1 }
 export function animate(mesh, t, p) {
   const { body, legL, legR, armL, armR } = mesh.userData;
-  const s = p.moving, phase = t * (p.run ? 11 : 7.5), swing = (p.run ? 0.8 : 0.5) * s;
+  const wade = p.wade || 0, s = p.moving, phase = t * (p.run ? 11 : 7.5 - wade * 3), swing = (p.run ? 0.8 : 0.5 + wade * 0.35) * s;
   legL.rotation.x = Math.sin(phase) * swing;
   legR.rotation.x = -Math.sin(phase) * swing;
-  armL.rotation.x = -Math.sin(phase) * swing * 0.8;
-  armR.rotation.x = Math.sin(phase) * swing * 0.8;
+  armL.rotation.x = -Math.sin(phase) * swing * 0.8 * (1 - wade);
+  armR.rotation.x = Math.sin(phase) * swing * 0.8 * (1 - wade);
+  armL.rotation.z = -0.7 * wade; // wading: arms out to the sides
+  armR.rotation.z = 0.7 * wade;
   body.position.y = Math.abs(Math.sin(phase)) * 0.04 * s;
-  body.rotation.x = (p.run ? 0.18 : 0.06) * s; // lean into the stride
+  body.rotation.x = (p.run ? 0.18 : 0.06) * s - 0.1 * wade; // lean into the stride; back against the water
+  body.scale.y = 1 + Math.sin(t * 2.2) * 0.012 * (1 - s); // breathing, standing still
   if (!p.grounded) (legL.rotation.x = 0.5), (legR.rotation.x = -0.3), (armL.rotation.x = armR.rotation.x = -2.4); // arms up: climbing
+  if (p.fall) {
+    body.rotation.x = -1.3 * p.fall; // knocked over backwards
+    armL.rotation.x = armR.rotation.x = -2 * p.fall + Math.sin(t * 20) * 0.3 * p.fall;
+    legL.rotation.x = 0.6 * p.fall;
+    legR.rotation.x = 0.9 * p.fall;
+  }
 }
 
 // ---- input ------------------------------------------------------------------------------------

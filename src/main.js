@@ -1643,6 +1643,7 @@ function playSurvive(i) {
   $('sv-hud').hidden = false;
   $('sv-debug').hidden = !DEV;
   svBand = '';
+  svBursts = 0;
   const touchUI = matchMedia('(pointer: coarse)').matches;
   $('sv-touch').hidden = !touchUI;
   const sv = g, offInput = attachInput(g, $('scene'), { stick: $('sv-stick'), knob: $('sv-stick').firstElementChild, climb: $('sv-climb'), help: $('sv-help') });
@@ -1655,7 +1656,7 @@ function playSurvive(i) {
   countdown = 0;
   startCountdown();
 }
-let detachSurvive = () => {}, svBand = '';
+let detachSurvive = () => {}, svBand = '', svBursts = 0;
 const BAND_SAY = { ankle: 'Water at your ankles', knee: 'Water at your knees: slow down, no running', waist: 'Water at your waist: the current pushes you', danger: 'Too deep: turn back' };
 function surviveFrame(dt) {
   tickCountdown(dt);
@@ -1686,6 +1687,15 @@ function surviveFrame(dt) {
   $('sv-slip').hidden = !s;
   if (s) $('sv-slip').style.opacity = s.t < 0.3 ? 0 : s.t < SLIP.white ? (s.t - 0.3) / (SLIP.white - 0.3) : s.t < 2.4 ? 1 : Math.max(0, (SLIP.back - s.t) / 0.6);
   if (DEV) $('sv-debug').textContent = `depth ${w.depth.toFixed(2)} m  flow ${w.flow.toFixed(2)} m/s  ${band}${w.rules.slip ? ` slip:${w.rules.slip}` : ''}\ncheckpoint ${g.checkpoint.name}  slips ${g.slips}\nfollowers ${(g.followers || []).length}/3  time ${g.sim.time.toFixed(1)} s\nxz ${g.player.x.toFixed(1)}, ${g.player.z.toFixed(1)}`;
+  // lightning: a distant strike about every 14 s, and a close one (louder, sooner thunder) as each cloudburst starts
+  if (!g.paused && !g.over) {
+    const opened = g.level.bursts.filter((b) => b.at <= g.sim.time).length, close = opened > svBursts;
+    svBursts = opened;
+    if (close || Math.random() < dt / 14) {
+      if (!reduceMotion) (world.flash = close ? 0.9 : 0.5), OLD || bolt(innerWidth * (0.15 + Math.random() * 0.7), innerHeight * 0.06, true);
+      sfx.thunder(close ? 0.9 : 0.45, close ? 0.2 : 0.5 + Math.random());
+    }
+  }
   syncWater(world, g.sim, dt);
   $('clock-bar').style.transform = `scaleX(${Math.max(0, 1 - g.sim.time / g.level.duration)})`;
   if (g.input.stick || g.player.moving > 0.1) idle = 0; // a held stick sends no events, but it is someone playing

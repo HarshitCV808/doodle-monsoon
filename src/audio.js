@@ -208,6 +208,11 @@ export const sfx = {
   hover: () => tone({ freq: 1320, type: 'sine', gain: 0.035, decay: 0.07 }), // soft: plays on every new cloud under the pointer
   select: () => tone({ freq: 660, to: 990, type: 'triangle', gain: 0.08, decay: 0.14 }),
   locked: () => [233, 196].forEach((f, k) => tone({ freq: f, type: 'triangle', gain: 0.07, decay: 0.16, delay: k * 0.09 })), // a soft 'nope'
+  // a footstep: a scuff on dry ground, a splash that gets heavier and lower as the water deepens
+  step: (depth) =>
+    depth < 0.04
+      ? burst({ type: 'highpass', freq: 1800, Q: 0.7, gain: 0.03, attack: 0.002, decay: 0.05 })
+      : play('splash', { gain: Math.min(0.5, 0.12 + depth * 0.6), rate: Math.max(0.7, 1.7 - depth * 1.4), len: 0.6 }) || burst({ freq: 900 - depth * 400, Q: 0.8, gain: 0.08 + depth * 0.2, attack: 0.005, decay: 0.18 }),
   horn: () => [0, 0.55].forEach((d) => [233, 294].forEach((f) => tone({ freq: f, type: 'sawtooth', gain: 0.06, decay: 0.45, delay: d }))),
   confirm: () => [784, 1175].forEach((f, k) => tone({ freq: f, type: 'triangle', gain: 0.09, decay: 0.22, delay: k * 0.07 })),
 };
