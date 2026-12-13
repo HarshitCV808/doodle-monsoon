@@ -186,7 +186,7 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
 /* the tutorial highlights the thing it is talking about */
 .spotlight, #pad.spotlight { outline: 3px dashed var(--auto); outline-offset: 4px; border-radius: 4px; }
 
-#labels { position: fixed; inset: 0; pointer-events: none; }
+#labels { position: fixed; inset: 0; pointer-events: none; z-index: 0; } /* family tags: above the grain, under every card (the coach, toasts, the status bar) */
 .tag {
   position: absolute; left: 0; top: 0; will-change: transform; padding: 2px 8px; border-radius: 10px; white-space: nowrap;
   font-size: 0.92rem; font-weight: 700; background: var(--auto); color: var(--slate);
