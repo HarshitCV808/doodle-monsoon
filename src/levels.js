@@ -135,7 +135,8 @@ export const ENDLESS = {
   endless: true,
   blurb: 'Every tool you have unlocked, and rain that gets heavier every minute.',
   duration: 600,
-  rainGrowth: 1 / 45, // the rain gets one base-rate heavier every 45 s
+  rainGrowth: 1 / 60, // the rain gets one base-rate heavier every minute
+  hospitalDrain: 0.03, // m/s: the hospital's own yard drains, so a wall ring around it keeps it dry for a while
   twists: [],
   substation: undefined,
   tools: LEVELS.at(-1).tools,

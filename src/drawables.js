@@ -33,7 +33,7 @@ export const DRAWABLES = {
   },
   pump: {
     name: 'Pump', classes: ['garden hose', 'bucket', 'fire hydrant'], ink: 40,
-    hint: 'Draw a hose or bucket', does: 'Pumps water out fast for 25 seconds.',
+    hint: 'Draw a hose or bucket', does: 'Pumps water out fast for 25 seconds once water reaches it.',
     fact: 'Dewatering pumps clear underpasses and basements after a cloudburst, but they need fuel and power.',
   },
   bridge: {

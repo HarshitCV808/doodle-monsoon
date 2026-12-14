@@ -13,6 +13,7 @@ export const INK = { start: 60, max: 100, regen: 3.5 };
 const RESCUE_WAIT = 22; // seconds a trapped family can wait before the flood catches them
 const ROOF_WAIT = 25; // seconds on a roof once the water reaches the ward's roofRisk depth
 const LINE_MAX = 14; // cells
+const PUMP_ON = 0.05; // m of water under a pump before it switches on
 const SUBSTATION_DEEP = 0.35; // m: the transformers short out
 export const SUB_RING = 5; // m: a drain with an end this close to the substation protects it (shown as a ring in Ward 1)
 const ROAD_DEEP = 0.45; // m: deeper than an ambulance can drive through
@@ -22,6 +23,7 @@ export function startLevel(world, level, events) {
   const lv = freshLevel(level);
   const sim = createSim(lv);
   buildLevel(world, lv, sim);
+  if (lv.hospitalDrain) addSink(sim, lv.hospital.x, lv.hospital.z, 3.5, lv.hospitalDrain, Infinity); // its own yard drains
   const g = {
     level: lv, sim, world, events,
     baseline: lv.practice || lv.endless ? { damage: 0, series: [], cum: [0] } : runBaseline(level),
@@ -73,7 +75,9 @@ function tick(g) {
     }
 
   for (const p of g.pumps) {
-    if (p.left <= 0) continue;
+    // float switch: a pump waits, without burning fuel, until there is water to lift
+    p.on = p.left > 0 && depthAt(sim, p.x, p.z, 2.5) > PUMP_ON;
+    if (!p.on) continue;
     p.left -= TICK;
     forDisc(p.x, p.z, 2.5, (i) => { sim.water[i] -= Math.min(sim.water[i], p.rate * TICK); });
   }
@@ -304,8 +308,8 @@ export function build(g, key, a, b, strength, strokes) {
     const p = (extra.pump = { x: a.x, z: a.z, rate: 0.16 * strength, left: 25 });
     g.pumps.push(p);
     mesh = O.pumpMesh();
-    mesh.userData.update = (m, t) => { m.userData.spray.visible = p.left > 0 && Math.sin(t * 20) > -0.6; };
-    note = 'pumps for 25 seconds';
+    mesh.userData.update = (m, t) => { m.userData.spray.visible = p.on && Math.sin(t * 20) > -0.6; };
+    note = 'pumps for 25 seconds once water reaches it';
   } else if (key === 'ladder') {
     const near = nearestFamily(g, a, 5);
     const fam = near?.house.kind === 'bus' ? null : near;

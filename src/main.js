@@ -1613,10 +1613,10 @@ function showEndless(r) {
   const secs = Math.floor(r.time), best = +store.get('dm-best-endless') || 0;
   store.set('dm-best-endless', Math.max(secs, best));
   $('result-title').textContent = `The hospital held for ${clock(secs)}`;
-  $('result-stars').innerHTML = `<small>${secs > best ? (best ? `A new best: ${clock(best)} before.` : 'Your first endless storm.') : `Your best is ${clock(best)}.`}</small>`;
+  $('result-stars').innerHTML = `<small>${secs > best ? (best ? `A new best. Your old best was ${clock(best)}.` : 'Your first endless storm.') : `Your best is ${clock(best)}.`}</small>`;
   $('result-sub').textContent = r.combos.length
     ? `You found ${r.combos.length} combo${r.combos.length > 1 ? 's' : ''}. Tools placed side by side work harder against heavier rain.`
-    : 'Try combos: a wall next to a drain, a tree beside a drain, a pump beside a rain garden.';
+    : 'Wall the hospital in, keep pumps running beside it, and try combos: a wall next to a drain, a pump beside a rain garden.';
   $('result-families').innerHTML = r.groups.map((f) => `<li class="${f.state === 'caught' ? 'lost' : ''}"><b>${f.house.family}</b>: ${f.state === 'caught' ? 'had to be rescued after the storm' : 'safe'}</li>`).join('');
   $('result-stats').innerHTML = [[clock(secs), 'the hospital stayed open'], [`${r.safe} of ${r.total}`, 'people safe']]
     .map(([a, b]) => `<div class="stat"><strong>${a}</strong><span>${b}</span></div>`).join('');
