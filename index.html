@@ -32,6 +32,9 @@
       #boot .fact b { color: #1f3fae; }
       #boot-text { margin: 12px 0 0; font-size: 0.85rem; color: #5a6b68; font-variant-numeric: tabular-nums; } /* the % is for screen readers mostly: the water shows it */
       #boot-go { margin-top: 10px; font: 700 1.25rem Kalam, 'Segoe Print', cursive; padding: 0.4em 1.2em; border-radius: 8px; border: 0; background: #f2c230; color: #1f3fae; cursor: pointer; }
+      #boot-asap { margin: 10px auto 0; display: block; }
+      #boot-asap[aria-pressed='true'] { background: rgba(31, 63, 174, 0.1); }
+      #boot.ready #boot-asap { display: none; }
       #boot-go:focus-visible, #boot .boot-link:focus-visible { outline: 3px solid #1f3fae; outline-offset: 2px; }
       #boot button:not(#boot-go):not(.boot-link) { margin-top: 14px; font: 700 1rem system-ui, sans-serif; padding: 0.6em 1.2em; border-radius: 8px; border: 0; background: #1f3fae; color: #eef3ec; cursor: pointer; }
       #boot .boot-bar { display: none; height: 6px; margin-top: 12px; border-radius: 3px; background: rgba(31, 63, 174, 0.15); overflow: hidden; }
@@ -65,7 +68,7 @@
         #boot .boot-doodle { grid-template-columns: 1fr; justify-items: center; }
         #boot-pad { grid-row: auto; width: min(280px, 72vw); }
         #boot-guesses { justify-self: stretch; margin-top: 8px; min-height: 2.6em; }
-        #boot .boot-link { grid-column: 1; justify-self: center; }
+        #boot .boot-link { grid-column: 1; justify-self: center; min-width: 44px; min-height: 44px; padding: 8px 16px; } /* a thumb-sized target */
         /* the card fills a phone, so the water rises over it, see-through, and taps go through it to the pad */
         #boot .flood { z-index: 3; opacity: 0.28; pointer-events: none; }
         #boot .ride { z-index: 4; }
@@ -89,6 +92,7 @@
         </div>
         <div class="boot-bar" aria-hidden="true"><span></span></div>
         <p id="boot-text" role="status">Opening the notebook…</p>
+        <button id="boot-asap" class="boot-link" type="button" aria-pressed="false">Enter as soon as it's ready</button>
         <button id="boot-go" type="button" hidden>Enter the city</button>
       </div>
       <!-- the flood rises with --p (the download, 0 to 1). Moving parts are HTML boxes animated with transform,

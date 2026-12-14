@@ -209,7 +209,10 @@ export function createDiorama(renderer, ids) {
   // The camera never flies to a cloud: it frames the whole city so every cloud and label is always on screen.
   // `band` is the free strip of screen between the title and the ward card (client px, set by main.js); the camera
   // distance is the smallest one at which the island fits the screen and every cloud and label fits the band.
-  const DIR = new THREE.Vector3(0, 36, 44).normalize(), CENTER = new THREE.Vector3(1, 1.5, 0);
+  // an upright phone looks at the island from its east end: it is wider (40) than deep (26), so from the south it
+  // filled only the middle third of a tall screen; turned (and from 60 degrees up), its long side runs down the screen
+  const SIDE = new THREE.Vector3(0, 36, 44).normalize(), STEEP = new THREE.Vector3(30, 52, 0).normalize(), UP = new THREE.Vector3(0, 1, 0);
+  const DIR = SIDE.clone(), CENTER = new THREE.Vector3(1, 1.5, 0);
   const PTS = []; // [point, mustFitBand]
   // the island's real outline (top and bottom of the slab), not a box round it: a box's front corners stick out in
   // perspective and shrank the island on phones
@@ -227,6 +230,7 @@ export function createDiorama(renderer, ids) {
   let fitD = 60, band = null, bandKey = 0;
   function refit(w, h) {
     const b = band || { top: h * 0.3, bottom: h * 0.8 };
+    DIR.copy(w / h < 0.8 ? STEEP : SIDE);
     camera.aspect = w / h;
     camera.setViewOffset(w, h, 0, -((b.top + b.bottom) / 2 - h / 2), w, h); // centre the picture on the free band
     const top = 1 - (2 * b.top) / h, bottom = 1 - (2 * b.bottom) / h;
@@ -251,7 +255,7 @@ export function createDiorama(renderer, ids) {
   function aim() {
     const a = Math.sin(time * 0.15) * 0.05; // a slow drift keeps the city alive
     lookTo.copy(CENTER);
-    camTo.set(Math.sin(a) * DIR.z * fitD, DIR.y * fitD, Math.cos(a) * DIR.z * fitD).add(CENTER);
+    camTo.copy(DIR).applyAxisAngle(UP, a).multiplyScalar(fitD).add(CENTER);
   }
 
   return {

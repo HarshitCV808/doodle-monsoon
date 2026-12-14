@@ -112,7 +112,13 @@ async function bootGuess(strokes) {
   }).join('');
 }
 
-let bootStep = -1;
+let bootStep = -1, bootAsap = false;
+// pressed while it loads: go straight in the moment the AI is ready, even if you were drawing
+$('boot-asap').onclick = (e) => {
+  bootAsap = !bootAsap;
+  e.currentTarget.setAttribute('aria-pressed', bootAsap);
+  e.currentTarget.textContent = bootAsap ? 'Entering when ready (tap to stay)' : "Enter as soon as it's ready";
+};
 initAI(refreshBackends, (p) => {
   $('boot').style.setProperty('--p', p);
   // the status is a live region: announce every 10%, not every 1%, so screen readers aren't flooded
@@ -128,6 +134,7 @@ initAI(refreshBackends, (p) => {
     bootGuess(bootPad.strokes); // guess whatever was drawn while it loaded
     $('boot-go').hidden = false;
     $('boot-go').onclick = leaveBoot;
+    if (bootAsap) return leaveBoot(); // 'Enter as soon as it's ready' was pressed while it loaded
     if (!bootTouched && !bootPad.strokes.length) bootAuto = setTimeout(leaveBoot, 2500); // nobody drawing: carry on by itself
   })
   .catch((e) => {
@@ -1023,6 +1030,12 @@ function tickStickers() {
       continue;
     }
     const p = toScreen(world, s.obj.x, s.obj.mesh.position.y + 2.6, s.obj.z);
+    // never over a family's tag (a pump beside a house covered the Bhats' 'help!'): step sideways off it, the shorter way
+    for (const t of hud.tags.values()) {
+      const r = !t.hidden && t.getBoundingClientRect();
+      if (r?.width && p.x + 32 > r.left - 4 && p.x - 32 < r.right + 4 && p.y > r.top - 4 && p.y - 64 < r.bottom + 4)
+        p.x = p.x - r.left < r.right - p.x ? r.left - 38 : r.right + 38;
+    }
     s.el.style.transform = `translate(${p.x}px, ${p.y}px)`;
   }
 }
@@ -1525,10 +1538,20 @@ function startCountdown() {
   g.paused = true;
   showCount('5');
 }
+// the countdown digit goes where nothing needs reading: the first of a few spots clear of the hospital, the substation
+// and every family tag (in the middle it sat on the hospital at the start of a ward)
+const COUNT_SPOTS = [[0.5, 0.42], [0.25, 0.4], [0.75, 0.4], [0.5, 0.68], [0.25, 0.68], [0.75, 0.68]];
+function countSpot() {
+  if (!g || mode !== 'play') return COUNT_SPOTS[0];
+  const pts = [g.level.hospital, g.level.substation].filter(Boolean).map((o) => toScreen(world, o.x, groundAt(g.sim, o.x, o.z) + 1.5, o.z));
+  for (const t of hud.tags.values()) { const r = !t.hidden && t.getBoundingClientRect(); if (r?.width) pts.push({ x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }); }
+  return COUNT_SPOTS.find(([fx, fy]) => pts.every((q) => Math.abs(q.x - fx * innerWidth) > 110 || Math.abs(q.y - fy * innerHeight) > 100)) || COUNT_SPOTS[0];
+}
 function showCount(text) {
   const el = $('countdown');
   el.hidden = !text;
   el.textContent = text;
+  if (text) { const [fx, fy] = countSpot(); el.style.left = `${fx * 100}%`; el.style.top = `${fy * 100}%`; }
   el.classList.remove('tick');
   void el.offsetWidth; // restart the pop for each number
   el.classList.add('tick');
@@ -2462,11 +2485,13 @@ requestAnimationFrame(frame);
 
 // offline: register the worker now; hand it the files once the AI has loaded (a 15 MB engine still downloading
 // is not yet in the page's resource list, so an earlier hand-over missed it)
-// A failed first fetch of the worker (a slow or busy connection) gets one more try 3 s later.
-const swRegister = () => navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`);
-const swReady = import.meta.env.PROD && 'serviceWorker' in navigator
-  ? swRegister().catch(() => new Promise((r) => setTimeout(r, 3000)).then(swRegister)).then(() => navigator.serviceWorker.ready)
-  : null;
+// Chrome's 'An unknown error occurred when fetching the script' is the worker's own download failing: it is
+// registered after the page has loaded (not while the 15 MB AI engine is still coming in), skips the HTTP cache, and a
+// failure gets three more tries, 2, 6 and 15 s later.
+const swRegister = (tries = [2000, 6000, 15000]) => navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { updateViaCache: 'none' })
+  .catch((e) => (tries.length ? new Promise((r) => setTimeout(r, tries[0])).then(() => swRegister(tries.slice(1))) : Promise.reject(e)));
+const loaded = () => (document.readyState === 'complete' ? Promise.resolve() : new Promise((r) => addEventListener('load', r, { once: true })));
+const swReady = import.meta.env.PROD && 'serviceWorker' in navigator ? loaded().then(() => swRegister()).then(() => navigator.serviceWorker.ready) : null;
 swReady?.catch((e) => console.info('Offline mode is not available here:', e.message)); // the game still runs online
 function handOver() {
   swReady
