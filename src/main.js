@@ -217,6 +217,9 @@ function closeTitlePanels(keep) {
   return closedOne;
 }
 addEventListener('pointerdown', (e) => mode === 'title' && !e.target.closest?.('#title-ai, #title-badges, #ai-test, #badges-btn') && closeTitlePanels());
+// a visible way out of each panel (a click outside and Esc also close it)
+const CLOSE_X = '<button class="panel-close" type="button" aria-label="Close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>';
+for (const [panel, btn] of PANELS) $(panel).addEventListener('click', (e) => e.target.closest('.panel-close') && (closeTitlePanels(), $(btn).focus()));
 $('badges-btn').onclick = () => {
   closeTitlePanels('title-badges');
   const shelf = $('title-badges'), open = shelf.hidden;
@@ -224,7 +227,7 @@ $('badges-btn').onclick = () => {
   shelf.hidden = !open;
   if (!open) return;
   const have = myBadges();
-  shelf.innerHTML = `<h2>Your badges: ${have.length} of ${BADGES.length}</h2><ul>${BADGES.map((b) => `<li>${badgeChip(b, have.includes(b.id))}</li>`).join('')}</ul>`;
+  shelf.innerHTML = `${CLOSE_X}<h2>Your badges: ${have.length} of ${BADGES.length}</h2><ul>${BADGES.map((b) => `<li>${badgeChip(b, have.includes(b.id))}</li>`).join('')}</ul>`;
 };
 renderBadgeCount();
 
@@ -247,7 +250,7 @@ let tryPad = null;
 function openTryAI(box) {
   box.hidden = false;
   if (tryPad) return;
-  box.innerHTML = `<h2>Draw anything: the AI guesses</h2>
+  box.innerHTML = `${CLOSE_X}<h2>Draw anything: the AI guesses</h2>
     <div class="try-ai"><canvas id="try-pad" aria-label="Draw here with the mouse or your finger; the AI guesses what it is"></canvas>
     <div><ol id="try-guesses" aria-live="polite"><li class="muted">Try a fence, a river, a boat… or a cat.</li></ol>
     <p id="try-ms" class="try-ms"></p><button id="try-clear" class="ghost small" type="button">Clear</button></div></div>
