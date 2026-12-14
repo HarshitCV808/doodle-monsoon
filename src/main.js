@@ -1658,8 +1658,8 @@ function showResult(r) {
   $('result').scrollTop = 0; // open on the headline and stars, whatever was scrolled last time
   $('replay-btn').hidden = !(g.rec?.length > 2);
   hud.drawChart(r.series, r.baseline, r.level.duration);
-  // a rough ward (or the last ward with no star yet): offer the replay first
-  const retryFirst = (got <= 1 && !last) || $('next').hidden;
+  // a rough ward (or a run with no star): offer the replay first
+  const retryFirst = !got || (got <= 1 && !last) || $('next').hidden; // no star this time: play it again comes first, even with an older best
   $('retry').className = retryFirst ? 'primary' : 'ghost';
   $('next').className = retryFirst ? 'ghost' : 'primary';
   $('result-actions').prepend(retryFirst ? $('retry') : $('next'));
