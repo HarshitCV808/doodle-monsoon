@@ -227,6 +227,15 @@ button { touch-action: manipulation; }
 .tag.safe { background: #a6e3b2; }
 .tag.trapped { background: #ff8f96; z-index: 1; } /* when tags overlap, the family that needs help stays on top */
 .tag.caught { background: #d9dfe3; }
+/* where water gets into the hospital: a white sign with a red hospital cross and an arrow the way the water runs,
+   so it never looks like the striped red road */
+.tag.inflow { padding-left: 32px; background: #fff; color: #9d1c26; border: 2px solid var(--alert); z-index: 2; }
+.tag.inflow::before { content: ''; position: absolute; left: 6px; top: 50%; width: 20px; height: 20px; translate: 0 -50%; border-radius: 4px;
+  background: linear-gradient(#fff, #fff) center / 12px 4px no-repeat, linear-gradient(#fff, #fff) center / 4px 12px no-repeat, var(--alert); }
+.tag.inflow::after { content: ''; position: absolute; left: 50%; top: 100%; width: 30px; height: 30px; margin: 2px 0 0 -15px; rotate: var(--a, 90deg);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E%3Cpath d='M3 15h18m-7-8 8 8-8 8' fill='none' stroke='%23fff' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M3 15h18m-7-8 8 8-8 8' fill='none' stroke='%23c8323b' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
+@media (prefers-reduced-motion: no-preference) { .tag.inflow::before { animation: meter-flash-bg 0.8s steps(2, jump-none) infinite; } }
+@keyframes meter-flash-bg { 50% { opacity: 0.25; } }
 
 .flight { position: fixed; pointer-events: none; z-index: 5; transform-origin: center; }
 .ghost-line { stroke: var(--auto); }

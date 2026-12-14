@@ -2,7 +2,7 @@ import { createWorld, render, syncWater, pick, toScreen, groundAt, THREE } from 
 import { LEVELS, PRACTICE, ENDLESS, SURVIVE, wonWard } from './levels.js';
 import { startSurvive, updateSurvive, aimCamera, attachInput, stopSurvive, lagging, SLIP, STAR_LINES, safeTarget, bearing } from './survive.js';
 import { idx } from './sim.js';
-import { startLevel, update, build, undoLast, UNDO_WINDOW, SUB_RING, inkCost, lineCells, jobStatus, liveGoals, clearFoam, COMBOS, INK } from './game.js';
+import { startLevel, update, build, undoLast, UNDO_WINDOW, SUB_RING, inkCost, lineCells, jobStatus, liveGoals, clearFoam, COMBOS, INK, forecastText } from './game.js';
 import { createPad } from './pad.js';
 import { rasterize } from './raster.js';
 import { ai, initAI, classify, benchmark, ensureGPU, LOCAL } from './ai.js';
@@ -12,7 +12,7 @@ import { unlock, setRain, sfx, setMuted, isMuted, onMuteChange } from './audio.j
 import { createDiorama, spreadLabels } from './diorama.js';
 import { tickLook, OLD, toon, outline, cloudGeometry } from './look.js';
 import { nextLook } from './quality.js';
-import { createSwipe, chooseGuess } from './input.js';
+import { createSwipe, chooseGuess, mergeByTool } from './input.js';
 import { sideOf, favouriteSide } from './director.js';
 import { BADGES, newBadges } from './badges.js';
 import { animatePerson } from './models.js';
@@ -29,9 +29,8 @@ const diorama = createDiorama(world.renderer, ['practice', 'koramangala', 'silkb
 let g = null, levelIndex = 0, mode = 'title', choice = null, tutorial = null, idle = 0, aiReady = false;
 const SECRET = LEVELS.length + 1; // the secret ward's index, after the endless storm
 const levelAt = (i) => (i === SECRET ? SURVIVE : i < 0 ? PRACTICE : LEVELS[i] || ENDLESS); // -1 is the practice ward, 3 the endless storm
-// a ward is won with its first star (hospital open, half the people safe). dm-won-<id> keeps that (stars 2-3 can now be
-// earned without it); saves from before it existed fall back to the star count, when any star meant a win.
-const wardWon = (id) => { const w = store.get(`dm-won-${id}`); return w != null ? w === '1' : wonWard(store.get(`dm-stars-${id}`)); };
+// one rule everywhere (result text, map stickers, 'next', unlocks): a ward is done with at least one star, any star
+const wardWon = (id) => wonWard(store.get(`dm-stars-${id}`));
 // winning the last ward opens both the endless storm and the secret ward
 const wardsDone = () => wardWon(LEVELS.at(-1).id);
 // dev only: ?dev=1&unlock=secret on localhost opens the secret ward without finishing Ward 3
@@ -576,7 +575,7 @@ async function recognise(strokes) {
   refreshBackends();
   // forgiving: while you trace a tool, it wins if the AI lists it anywhere near the top
   // a tool from a later ward is left out of the list: naming it here only to say "locked" confused players
-  const ranked = res.ranked.filter((r) => { const k = interpret([r]).key; return !k || !unlocksAt(k); });
+  const ranked = mergeByTool(res.ranked.filter((r) => { const k = interpret([r]).key; return !k || !unlocksAt(k); }), (r) => interpret([r]).key);
   let top = ranked.slice(0, 3);
   const traced = trace && ranked.slice(0, 8).find((r) => interpret([r]).key === trace);
   if (traced && !top.includes(traced)) top = [traced, ...top.slice(0, 2)];
@@ -753,13 +752,19 @@ scene.addEventListener('wheel', (e) => {
 // a ladder is for a family: a click on their tag or right by their house means that house, even when the map point
 // under the pointer is a few metres away (a tag floats above its house). Not the footbridge: on the road it must go
 // exactly where it was put.
+// Only families a ladder can still help count (a family already on its roof or safe has a tag and a house too, and
+// snapping to it said "no family is close enough"), and a trapped family wins over a dry one.
 function familyAt(e) {
   if (choice?.key !== 'ladder') return null;
-  let best = null, bd = 56; // px
-  for (const f of g.groups) {
-    const t = hud.tags.get(f.house.family)?.getBoundingClientRect();
-    if (t?.width && e.clientX >= t.left - 6 && e.clientX <= t.right + 6 && e.clientY >= t.top - 6 && e.clientY <= t.bottom + 6) return f;
-    const h = toScreen(world, f.house.x, groundAt(g.sim, f.house.x, f.house.z) + 1, f.house.z), d = Math.hypot(h.x - e.clientX, h.y - e.clientY);
+  const can = g.groups.filter((f) => (f.state === 'stranded' || f.state === 'home') && f.house.kind !== 'bus').sort((a, b) => (b.state === 'stranded') - (a.state === 'stranded'));
+  for (const f of can) {
+    const t = hud.tags.get(f.house.family);
+    const r = t && !t.hidden && t.getBoundingClientRect();
+    if (r?.width && e.clientX >= r.left - 6 && e.clientX <= r.right + 6 && e.clientY >= r.top - 6 && e.clientY <= r.bottom + 6) return f;
+  }
+  let best = null, bd = 64; // px from the house
+  for (const f of can) {
+    const h = toScreen(world, f.house.x, groundAt(g.sim, f.house.x, f.house.z) + 1, f.house.z), d = Math.hypot(h.x - e.clientX, h.y - e.clientY) - (f.state === 'stranded' ? 16 : 0);
     if (d < bd) (bd = d), (best = f);
   }
   return best;
@@ -1249,12 +1254,16 @@ const events = {
   hospital(what) {
     if (what === 'rising') {
       sfx.warn();
-      hud.directorMsg('<strong>Monsoon AI:</strong> “The hospital is flooding: wall it off or drain it.” The red tag shows where the water gets in.', 7000);
+      hud.directorMsg('<strong>Monsoon AI:</strong> “The hospital is flooding: wall it off or drain it.” The flashing hospital sign shows where the water gets in.', 7000);
     } else {
       if (!reduceMotion) world.flash = 0.6;
       sfx.lost();
       hud.toast('<b>The hospital flooded.</b> Patients are being moved out, so the first star is lost. The storm goes on: keep saving families.', 6000);
     }
+  },
+  forecast(f) {
+    hud.toast(forecastText(f), 6000);
+    if (f.dry) sfx.saved();
   },
   broke() {
     hud.toast('<b>The Monsoon AI knocked down your wobbly wall.</b> Walls the AI is sure about stand firm: draw them clearly.', 5000);
@@ -1440,7 +1449,18 @@ function jobHtml(lv) {
 // both transparent so they draw after the water (with no depth test they write no depth, so the water would cover them)
 const ROAD_GEO = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 const ROAD_OK = new THREE.MeshBasicMaterial({ color: '#f2c230', transparent: true, depthTest: false, toneMapped: false });
-const ROAD_BAD = new THREE.MeshBasicMaterial({ color: '#e0444e', transparent: true, depthTest: false, toneMapped: false });
+// flooded road: red and white diagonal stripes (a road-works barrier), tiling across cells, so it reads apart from
+// the hospital's flashing sign
+const ROAD_BAD = new THREE.MeshBasicMaterial({ map: (() => {
+  const c = document.createElement('canvas'), x = c.getContext('2d');
+  c.width = c.height = 32;
+  x.fillStyle = '#f4f6f2'; x.fillRect(0, 0, 32, 32);
+  x.fillStyle = '#d8323c';
+  for (let k = -32; k < 64; k += 16) { x.beginPath(); x.moveTo(k, 0); x.lineTo(k + 8, 0); x.lineTo(k + 8 - 32, 32); x.lineTo(k - 32, 32); x.fill(); }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+})(), transparent: true, depthTest: false, toneMapped: false });
 let road = [];
 function buildRoute() {
   road = g.route.map((c, k) => {
@@ -1511,10 +1531,11 @@ function tickCountdown(dt) {
 function wentWrong(r) {
   const lost = r.groups.find((f) => f.state === 'caught'), waiting = r.groups.find((f) => f.state === 'waiting');
   const name = (f) => f.house.family;
-  if (r.why === 'hospital') return 'Water got into the hospital, so the first star was lost. When its meter flashes, wall off or drain the side the red "water gets in here" tag points to.';
+  if (r.why === 'hospital') return 'Water got into the hospital, so the first star was lost. When its meter flashes, wall off or drain the side the flashing hospital sign points from.';
   if (lost) return `${name(lost)} waited too long. When a tag turns pink, draw a ladder and click right by their house straight away.`;
   if (!r.stars[0]) return 'Fewer than half the people stayed safe. Send a ladder as soon as a family\'s tag turns pink.';
-  if (r.powerCut) return 'The substation flooded. Draw a river that starts or ends in the blue circle beside it, before the cloudburst at 0:28.';
+  if (r.powerCut) return r.subDrain ? 'The substation flooded: your drain beside it was too small for the cloudbursts. Add a wall uphill of the substation, or a second drain in the blue circle.'
+    : 'The substation flooded. Draw a river that starts or ends in the blue circle beside it, before the cloudburst at 0:28.';
   if (waiting) return `${name(waiting)} were still waiting for help when the rain stopped. Send a ladder the moment a tag turns pink.`;
   return null;
 }
@@ -1550,7 +1571,6 @@ function showResult(r) {
   const key = `dm-stars-${r.level.id}`;
   const best = got > (+store.get(key) || 0); // read before it is overwritten
   store.set(key, Math.max(got, +store.get(key) || 0));
-  store.set(`dm-won-${r.level.id}`, r.stars[0] || wardWon(r.level.id) ? '1' : '0');
   const caughtN = r.groups.filter((f) => f.state === 'caught').length, under = r.safe * 2 < r.total;
   const starLines = [
     r.why === 'hospital' ? 'The hospital stayed open (it flooded)' : 'The hospital stayed open and half the people were safe',
@@ -1568,18 +1588,16 @@ function showResult(r) {
     .join('');
   $('result-title').textContent =
     r.why === 'hospital' ? `${r.safe} of ${r.total} people safe, but the hospital flooded` : r.safe === r.total ? `${r.level.name} came through` : `${r.safe} of ${r.total} people kept safe`;
+  // what each missing star needs, in the player's words
+  const needs = [
+    r.why === 'hospital' ? 'keep the hospital dry (when its meter flashes, wall off or drain the side the flashing hospital sign marks)' : `keep half the people safe (when a tag turns pink, send ${rescuersIn(r.level)})`,
+    `leave nobody behind (send ${rescuersIn(r.level)} as soon as a tag turns pink)`,
+    r.level.goal.text.replace(/^./, (c) => c.toLowerCase()),
+  ].filter((t, k) => !r.stars[k]);
   $('result-sub').textContent =
-    r.why === 'hospital'
-      ? 'Patients had to be moved out in the rain, so the first star is lost and the ward is not won yet. When the hospital meter flashes, wall off or drain the side the red tag marks.'
-      : !r.stars[0]
-        ? `Fewer than half the people were safe, so the ward is not won yet. When a family's tag turns pink, send ${rescuersIn(r.level)} right away.`
-      : last
-        ? `Across all three wards you kept ${totals.safe} of ${totals.total} people safe and avoided about ${hud.rupees(totals.saved)} of damage.`
-        : !r.stars[1]
-          ? `Some families waited on their roofs. When a tag turns pink, send ${rescuersIn(r.level)}.`
-          : !r.stars[2]
-            ? `One more star: ${r.level.goal.text.replace(/^./, (c) => c.toLowerCase())}.`
-            : 'Three stars: you beat the Monsoon AI in this ward.';
+    !got ? `No stars yet. To earn one: ${needs[0]}.`
+      : got === 3 ? (last ? `Across all three wards you kept ${totals.safe} of ${totals.total} people safe and avoided about ${hud.rupees(totals.saved)} of damage.` : 'Three stars: you beat the Monsoon AI in this ward.')
+      : `${got} of 3 stars. ${needs.length > 1 ? 'Two more' : 'One more'}: ${needs.join(', and ')}.`;
   const avg = totals.drawings ? totals.ms / totals.drawings : 0;
   $('result-stats').innerHTML = [
     [`${r.safe} of ${r.total}`, 'people safe'],
@@ -1598,7 +1616,7 @@ function showResult(r) {
   $('result').scrollTop = 0; // open on the headline and stars, whatever was scrolled last time
   $('replay-btn').hidden = !(g.rec?.length > 2);
   hud.drawChart(r.series, r.baseline, r.level.duration);
-  // a rough ward (or the last ward, not won yet): offer the replay first
+  // a rough ward (or the last ward with no star yet): offer the replay first
   const retryFirst = (got <= 1 && !last) || $('next').hidden;
   $('retry').className = retryFirst ? 'primary' : 'ghost';
   $('next').className = retryFirst ? 'ghost' : 'primary';
@@ -1707,7 +1725,7 @@ function renderTitle() {
       done: i < 0 ? !!store.get('dm-practised') : !lv.endless && store.get(`dm-stars-${lv.id}`) != null,
       kicker: i < 0 ? 'Practice' : lv.endless ? 'Endless' : `Ward ${i + 1}`,
       name: i < 0 ? 'Practice ward' : lv.name,
-      goal: locked ? `Locked: win Ward ${LEVELS.length} (hospital open, half the people safe) to unlock the storm that never stops.` : i < 0 ? 'Learn the wall, drain, ladder and boat. About 2 minutes.' : lv.goal.text,
+      goal: locked ? `Locked: earn at least 1 star in Ward ${LEVELS.length} to unlock the storm that never stops.` : i < 0 ? 'Learn the wall, drain, ladder and boat. About 2 minutes.' : lv.goal.text,
       foot: i < 0 ? `<span class="ward-note">${store.get('dm-practised') ? 'done before' : 'start here'}</span>`
         : lv.endless ? `<span class="ward-note">${best ? `best ${Math.floor(best / 60)}:${String(best % 60).padStart(2, '0')}` : ''}</span>`
         : `<span class="ward-stars" aria-label="${stars} of 3 stars">${starText(stars)}</span>`,
@@ -1719,7 +1737,7 @@ function renderTitle() {
   // one label per cloud; clicking a label selects that ward and asks to enter it. A locked one shows a padlock and why.
   // Stickers show progress: 'try again' on a ward played but not won, the stars a ward earned, a tick on the practice,
   // and 'next' on the one to play now.
-  const lost = (p) => p.done && p.i >= 0 && !p.lv.endless && !p.lv.survive && !wardWon(p.lv.id); // played, not won (stars or not)
+  const lost = (p) => p.done && p.i >= 0 && !p.lv.endless && !p.lv.survive && !wardWon(p.lv.id); // played, no star yet
   const sticker = (p, k) => lost(p) ? '<span class="sticker retry" aria-hidden="true">try again</span>'
     : k === titleRec ? '<span class="sticker next" aria-hidden="true">next</span>'
     : p.done && p.i >= 0 ? `<span class="sticker stars" aria-hidden="true">${starText(p.stars)}</span>`
@@ -1729,11 +1747,11 @@ function renderTitle() {
   $('cloud-tags').replaceChildren(
     ...titlePages.map((p, k) => {
       const b = Object.assign(document.createElement('button'), { type: 'button', onclick: () => openWard(k) });
-      b.innerHTML = p.locked ? `${LOCK}${p.kicker}<span class="lock-tip">Locked: win Ward ${LEVELS.length}</span>` : (p.label ?? p.kicker) + sticker(p, k);
+      b.innerHTML = p.locked ? `${LOCK}${p.kicker}<span class="lock-tip">Earn at least 1 star in Ward ${LEVELS.length} to unlock it.</span>` : (p.label ?? p.kicker) + sticker(p, k);
       if (p.lv.survive) b.classList.add('secret');
       b.classList.toggle('locked', !!p.locked); // !!: undefined would flip the class instead of removing it
-      const progress = lost(p) ? ', not won yet: try again' : k === titleRec ? ', play this next' : p.done && p.i >= 0 ? `, ${p.stars} of 3 stars` : p.done ? ', done' : '';
-      b.setAttribute('aria-label', p.locked ? `${p.kicker}: locked. Win Ward ${LEVELS.length}, with its hospital open and half the people safe, to unlock it.` : `${p.kicker}: ${p.label === '???' ? 'not played yet' : p.name}${progress}`);
+      const progress = lost(p) ? ', no stars yet: try again' : k === titleRec ? ', play this next' : p.done && p.i >= 0 ? `, ${p.stars} of 3 stars` : p.done ? ', done' : '';
+      b.setAttribute('aria-label', p.locked ? `${p.kicker}: locked. Earn at least 1 star in Ward ${LEVELS.length} to unlock it.` : `${p.kicker}: ${p.label === '???' ? 'not played yet' : p.name}${progress}`);
       b.onpointerenter = () => (tagHover = k);
       b.onpointerleave = () => tagHover === k && (tagHover = -1);
       return b;
@@ -1744,7 +1762,7 @@ function renderTitle() {
   deselect(true);
 }
 // practice first time, then the first ward without 3 stars
-const recommended = () => (!store.get('dm-practised') ? 0 : 1 + Math.max(0, LEVELS.findIndex((lv) => !wardWon(lv.id)))); // the first ward not won yet
+const recommended = () => (!store.get('dm-practised') ? 0 : 1 + Math.max(0, LEVELS.findIndex((lv) => !wardWon(lv.id)))); // the first ward with no star yet
 function pickWard(k, instant, dir = k > picked ? 1 : -1) {
   const changed = k !== picked, fromNone = picked < 0;
   picked = k;
@@ -2373,8 +2391,13 @@ function frame(now) {
     if (subRing) subRing.visible = !g.powerCut && !g.built.some((o) => o.guards);
     if (s) place3(hud.tag('sub', g.powerCut ? 'Substation flooded' : 'Substation', g.powerCut ? 'caught' : ''), s.x + 1, groundAt(g.sim, s.x, s.z) + 0.3, s.z + 3); // below the yard, clear of the family tags above
     for (const t of g.towers) place3(hud.tag(t.name, t.done ? `${t.name}: medicine in` : `${t.name}: needs medicine`, t.done ? 'safe' : 'trapped'), t.x, groundAt(g.sim, t.x, t.z) + 8.6, t.z);
-    if (g.inflow && !g.over) place3(hud.tag('inflow', 'Water gets into the hospital here', 'trapped'), g.inflow.x, groundAt(g.sim, g.inflow.x, g.inflow.z) + 1.2, g.inflow.z, 3);
-    else hud.untag('inflow');
+    if (g.inflow && !g.over) {
+      // its own look (a flashing hospital sign with an arrow pointing the way the water runs in), never the red of the road
+      const el = hud.tag('inflow', 'Water gets in here', 'inflow'), hp = g.level.hospital, iy = groundAt(g.sim, g.inflow.x, g.inflow.z);
+      const from = toScreen(world, g.inflow.x, iy, g.inflow.z), to = toScreen(world, hp.x, groundAt(g.sim, hp.x, hp.z), hp.z);
+      el.style.setProperty('--a', `${Math.atan2(to.y - from.y, to.x - from.x).toFixed(2)}rad`);
+      place3(el, g.inflow.x, iy + 1.2, g.inflow.z, 3);
+    } else hud.untag('inflow');
     if (g.sim.clog) {
       const c = g.sim.clog;
       place3(hud.tag('foam', 'Foam! Click to clear', 'trapped'), c.x, groundAt(g.sim, c.x, c.z) + 2.4, Math.min(c.z, 61));

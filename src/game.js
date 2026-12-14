@@ -57,6 +57,16 @@ export function update(g, dt) {
     g.acc -= TICK;
     tick(g);
   }
+  if (g.forecast) {
+    const r = g.forecast.it.next();
+    if (r.done) {
+      g.forecast = null;
+      // the ring hides once any drain is enough; a later flood still counts against it
+      const d = g.built.findLast((b) => b.key === 'drain' && b.nearSub);
+      if (d) d.guards = r.value.dry;
+      if (!g.powerCut) g.events.forecast?.(r.value);
+    }
+  }
 }
 
 function tick(g) {
@@ -120,6 +130,36 @@ function tick(g) {
   else if (sim.time >= level.duration) finish(g, g.hospitalFlooded ? 'hospital' : 'time');
 }
 
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+// Run the rest of the storm on a copy of the ward (same director, families as they are now) and report whether the
+// substation would flood: { dry } or { dry: false, at, burst } (when, and the cloudburst that landed before it).
+// Ward 1 is 60 s, so this is at most 1200 sim steps, a few ms.
+export function forecastSub(g) {
+  const it = forecastRun(g);
+  for (;;) { const r = it.next(); if (r.done) return r.value; }
+}
+export const forecastText = (f) => f.dry ? '<b>Good: this drain keeps the substation dry.</b>'
+  : `<b>Not enough yet:</b> this drain is too small for the ${f.burst != null ? `cloudburst at ${clock(f.burst)}` : `rain at ${clock(f.at)}`}. Add a wall uphill of the substation, or a second drain.`;
+function* forecastRun(g) {
+  const s = g.level.substation, src = g.sim;
+  const sim = { ...src, bursts: src.bursts.map((b) => ({ ...b })) };
+  for (const k of ['ground', 'block', 'water', 'sink', 'sinkCap', 'rainMul', 'out']) sim[k] = src[k].slice();
+  if (src.inflow) sim.inflow = sim.bursts[src.bursts.indexOf(src.inflow)];
+  const lv = { ...g.level, bursts: g.level.bursts.map((b) => ({ ...b })), twists: (g.level.twists || []).map((t) => ({ ...t })) };
+  const dir = g.dir && { ...g.dir, pending: g.dir.pending && { ...g.dir.pending }, level: lv };
+  const targets = targetsOf(lv, g.groups, defendedBy(g));
+  let burst = null;
+  for (let k = 0; sim.time < lv.duration && k < 4000; k++) {
+    for (const b of lv.bursts) if (!b.fired && sim.time >= b.at) burst = b.at;
+    if (stormStep(sim, lv).some((tw) => tw.bursts?.length)) burst = sim.time; // stormStep also moves the water one tick
+    if (dir && directorStep(dir, sim, targets)?.land) burst = sim.time;
+    if (depthAt(sim, s.x, s.z) > SUBSTATION_DEEP) return { dry: false, at: sim.time, burst };
+    if (k % 20 === 19) yield; // about 4 ms of work a frame on a laptop
+  }
+  return { dry: true };
+}
+
 function finish(g, why) {
   g.over = true;
   for (const f of g.groups) if (f.state === 'stranded' || f.state === 'rising') f.state = 'waiting';
@@ -137,6 +177,7 @@ function finish(g, why) {
     time: g.sim.time,
     combos: g.combos,
     powerCut: g.powerCut,
+    subDrain: g.built.some((b) => b.key === 'drain' && b.nearSub), // a drain by the substation that wasn't enough
     routeOpen: !floodedRoad(g).length,
     delivered: g.towers.filter((t) => t.done).length,
   };
@@ -144,8 +185,8 @@ function finish(g, why) {
   g.events.over?.(r);
 }
 
-// You vs the Monsoon AI. The first star is the win itself: the hospital stayed open and at least half the people
-// are safe. The other two (nobody left behind, the ward's own job) each count on their own, as long as at least
+// You vs the Monsoon AI. The first star: the hospital stayed open and at least half the people are safe. Any one
+// star counts as doing the ward. The other two (nobody left behind, the ward's own job) each count on their own, as long as at least
 // half the people are safe (so doing nothing never earns a star): a flooded hospital costs only the first.
 export function wardStars({ hospitalOpen, safe, total, caught, goalMet }) {
   const half = safe * 2 >= total;
@@ -221,7 +262,7 @@ export function jobStatus(g) {
   if (level.endless) return `held for ${Math.floor(g.sim.time)} s`;
   // only what the goal's own words don't already say ("Keep the substation dry (substation dry)" said it twice)
   if (level.substation) return g.powerCut ? 'power cut: the substation flooded' : '';
-  if (level.route) return g.flooded.length ? 'road flooded: lay a footbridge over the red part' : '';
+  if (level.route) return g.flooded.length ? 'road flooded: lay a footbridge over the striped part' : '';
   if (level.towers) return `${g.towers.filter((t) => t.done).length} of ${g.towers.length} towers have medicine`;
   return '';
 }
@@ -289,13 +330,14 @@ export function build(g, key, a, b, strength, strokes) {
     // Ward 1's job: a drain with either end in the circle beside the substation takes water away from it (the game
     // picks the lower end as the outlet by itself, so "which end" must not matter to the player)
     const sub = g.level.substation, near = sub && [cells[0], end].find((c) => Math.hypot(c.x - sub.x, c.z - sub.z) <= SUB_RING);
-    if (near) {
-      if (near !== end) addSink(sim, near.x, near.z, 2, 0.35 * strength, Infinity);
-      extra.guards = true;
-    }
+    if (near && near !== end) addSink(sim, near.x, near.z, 2, 0.35 * strength, Infinity);
+    extra.nearSub = !!near;
     syncTerrain(world, sim);
     mesh = O.drainMesh(cells.map((c, k) => ({ ...c, y: sim.ground[idx(c.x, c.z)], rim: rims[k] })));
-    note = extra.guards ? 'carries water into the city drain. <b>Good: this drain protects the substation</b>' : 'carries water into the city drain';
+    note = near && !g.powerCut ? 'carries water into the city drain. Checking it against the coming cloudbursts…' : 'carries water into the city drain';
+    // praise only what will hold: the storm is run ahead on a copy, a few steps a frame (see update), and the verdict
+    // arrives as events.forecast about a second later; until then the blue ring stays up
+    if (near && !g.powerCut) g.forecast = { it: forecastRun(g) };
   } else if (key === 'tree') {
     addSink(sim, a.x, a.z, 2, 0.015 * strength, 0.6 * strength);
     forDisc(a.x, a.z, 3, (i) => { sim.rainMul[i] *= 1 - 0.4 * strength; });
@@ -320,18 +362,20 @@ export function build(g, key, a, b, strength, strokes) {
       : !fam ? 'no family is close enough to use it'
       : `${fam.n} people climb to the roof${(g.level.roofRisk ?? Infinity) < Infinity ? '. If the water keeps rising they will need a boat' : ''}`;
   } else if (key === 'bridge') {
-    // on the ambulance road: carry the road over the water. Elsewhere: walk a family to dry ground.
-    const onRoad = g.route.map((c, k) => ({ k, d: Math.hypot(c.x - a.x, c.z - a.z) })).filter((r) => r.d < 4.5);
-    const fam = onRoad.length ? null : nearestFamily(g, a, 10, ['home', 'stranded', 'roof', 'rising']);
-    mesh = O.bridgeMesh(onRoad.length ? 9 : 6);
+    // laid like a wall: it spans exactly from where the drag started to where it ended. Over the ambulance road it
+    // carries every road cell under it; elsewhere it walks a family at either end out to dry ground.
+    const cs = lineCells(a, b || a), s0 = cs[0], e = cs.at(-1); // the same cells (and 14 m limit) the preview line shows
+    const len = Math.max(2, Math.hypot(e.x - s0.x, e.z - s0.z) + 1);
+    extra.span = { x: (s0.x + e.x) / 2, z: (s0.z + e.z) / 2 };
+    const onRoad = g.route.map((c, k) => ({ k, d: segDist(c, s0, e) })).filter((r) => r.d < 1.6);
+    const fam = onRoad.length ? null : nearestFamily(g, s0, 8, ['home', 'stranded', 'roof', 'rising']) || nearestFamily(g, e, 8, ['home', 'stranded', 'roof', 'rising']);
+    mesh = O.bridgeMesh(len);
+    mesh.rotation.y = Math.atan2(-(e.z - s0.z), e.x - s0.x);
     if (onRoad.length) {
       onRoad.forEach((r) => g.covered.add(r.k));
-      const ends = [g.route[onRoad[0].k], g.route[onRoad.at(-1).k]];
-      mesh.rotation.y = Math.atan2(-(ends[1].z - ends[0].z), ends[1].x - ends[0].x);
       g.flooded = floodedRoad(g);
-      note = 'ambulances can drive over the water here';
+      note = g.flooded.length ? 'ambulances can drive over the water here. More of the road is still flooded' : 'ambulances can drive over the water here';
     } else if (fam && fam.house.kind !== 'bus') {
-      mesh.rotation.y = Math.atan2(-(g.highGround.z - fam.house.z), g.highGround.x - fam.house.x);
       rescue(g, fam, 'walk');
       note = `${fam.n} people cross to dry ground`;
     } else note = fam ? 'only a boat can reach the bus' : 'no family or road is close enough to use it';
@@ -352,7 +396,8 @@ export function build(g, key, a, b, strength, strokes) {
   }
 
   const line = key === 'wall' || key === 'drain';
-  if (!line) mesh.position.set(a.x, y(a.x, a.z), a.z);
+  const at = extra.span || (b ? { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 } : a); // a footbridge sits on the middle of its span
+  if (!line) mesh.position.set(at.x, y(at.x, at.z), at.z);
   else {
     // line meshes are built in world space: re-centre them so wobble and the grow pivot on the object, not the map corner
     const c = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
@@ -364,7 +409,7 @@ export function build(g, key, a, b, strength, strokes) {
   // crayon fill readable, since no light colour reaches 3:1 against the mid-green grass
   inkAll(mesh, { width: 3, wobble: 0.7 });
   world.layer.add(mesh);
-  const self = { key, x: line ? (a.x + b.x) / 2 : a.x, z: line ? (a.z + b.z) / 2 : a.z, mesh, strength, at: g.sim.time, ...extra }; // at: for the flood replay
+  const self = { key, x: at.x, z: at.z, mesh, strength, at: g.sim.time, ...extra }; // at: for the flood replay
   for (const c of COMBOS) {
     const other = c.a === key ? c.b : c.b === key ? c.a : null;
     const mate = other && g.built.find((o) => o.key === other && !o.broken && Math.hypot(o.x - self.x, o.z - self.z) < c.r);
@@ -404,6 +449,7 @@ export function undoLast(g) {
   if (!o || g.over) return { ok: false, why: 'Nothing to undo yet.' };
   const u = o.undo;
   if (g.sim.time - o.at > UNDO_WINDOW) return { ok: false, why: `Too late to take it back: undo works for ${UNDO_WINDOW} seconds after you build.` };
+  if (o.nearSub) g.forecast = null; // its verdict no longer applies
   if (o.broken) return { ok: false, why: 'The storm already knocked it down.' };
   if (g.sim.clog !== u.clog) return { ok: false, why: 'Foam has blocked the drains since, so it stays.' };
   if (u.moved || (o.key === 'boat' && g.boats.find((b) => b.mesh === o.mesh)?.used))
@@ -435,6 +481,13 @@ export function undoLast(g) {
 function surfaceY(g, x, z) {
   const i = idx(Math.round(Math.max(0, Math.min(N - 1, x))), Math.round(Math.max(0, Math.min(N - 1, z))));
   return g.sim.ground[i] + g.sim.water[i];
+}
+
+// distance from point c to the segment a-b
+function segDist(c, a, b) {
+  const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz;
+  const t = l2 ? Math.max(0, Math.min(1, ((c.x - a.x) * dx + (c.z - a.z) * dz) / l2)) : 0;
+  return Math.hypot(c.x - a.x - t * dx, c.z - a.z - t * dz);
 }
 
 function nearestFamily(g, p, reach, states = ['home', 'stranded']) {

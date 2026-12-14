@@ -38,8 +38,8 @@ export const DRAWABLES = {
   },
   bridge: {
     rescue: true,
-    name: 'Footbridge', classes: ['bridge'], ink: 30,
-    hint: 'Draw a bridge', does: 'Walks a trapped family nearby out to dry ground.',
+    name: 'Footbridge', classes: ['bridge'], ink: 30, shape: 'line',
+    hint: 'Draw a bridge', does: 'Drag it across the water: it carries the ambulance road over a flood, or walks a trapped family out to dry ground.',
     fact: 'Raised walkways keep people moving when the road under them is flooded.',
   },
   garden: {

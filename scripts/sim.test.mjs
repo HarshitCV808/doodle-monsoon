@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createSim, step, totalWater, addBlock, idx, N, depthAt } from '../src/sim.js';
 import { LEVELS, PRACTICE, ENDLESS } from '../src/levels.js';
 import { runBaseline, freshLevel, stormStep, unclog, addSink, TICK } from '../src/storm.js';
-import { lineCells, wardStars, familyTick, snapshot, changes, undoLast } from '../src/game.js';
+import { lineCells, wardStars, familyTick, snapshot, changes, undoLast, forecastSub, update } from '../src/game.js';
 import { createDirector, directorStep } from '../src/director.js';
 
 // 1. Flow conserves water (no rain, no sinks).
@@ -184,6 +184,24 @@ for (const lv of LEVELS) {
   if (process.argv.includes("--tune")) console.log({ open, walled, noDrains });
   assert.ok(walled > open + 20, `a wall ring keeps the endless hospital dry longer (${walled.toFixed(0)} s vs ${open.toFixed(0)} s)`);
   assert.ok(walled > noDrains + 20, `the yard drains matter (${walled.toFixed(0)} s vs ${noDrains.toFixed(0)} s)`);
+}
+
+// 3c. The Ward 1 drain forecast agrees with the real storm, and leaves the live game untouched.
+{
+  const lv = freshLevel(LEVELS[0]), sim = createSim(lv), s = lv.substation;
+  const mk = () => ({ level: lv, sim, dir: createDirector(lv), events: {}, pumps: [], built: [], boats: [], combos: [], route: [], covered: new Set(), flooded: [], towers: [], hospital: 0, ink: 0, damage: 0, series: [], acc: 0, powerCut: false, baseline: { damage: 0, cum: [0], series: [] }, groups: lv.houses.map((h) => ({ house: h, n: h.people, state: 'home', wait: 0 })) });
+  const g = mk();
+  for (let i = 0; i < 40; i++) update(g, 0.05); // 2 s in
+  const water = g.sim.water.slice(), t = g.sim.time;
+  const f = forecastSub(g);
+  assert.ok(g.sim.time === t && g.sim.water.every((w, i) => w === water[i]) && !lv.bursts.some((b) => b.fired && b.at > t), 'the forecast runs on a copy');
+  while (!g.over && !g.powerCut) update(g, 0.05);
+  assert.equal(f.dry, !g.powerCut, 'forecast and storm agree on the substation');
+  if (!f.dry) assert.ok(Math.abs(f.at - g.sim.time) < 0.2, `same flood time (${f.at.toFixed(1)} vs ${g.sim.time.toFixed(1)})`);
+  // a big outlet right on the substation keeps it dry, and the forecast says so
+  const g2 = mk(); g2.sim = createSim(lv); g2.level = freshLevel(LEVELS[0]);
+  addSink(g2.sim, s.x, s.z, 3, 2, Infinity);
+  assert.ok(forecastSub(g2).dry, 'an outlet on the substation keeps it dry');
 }
 
 console.log('sim ok');

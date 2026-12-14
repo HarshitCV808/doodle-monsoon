@@ -64,7 +64,7 @@ const WARDS = [
     duration: 80,
     rain: 0.005,
     unlocks: ['boat', 'bridge'],
-    goal: { text: 'Keep the ambulance road to the hospital open', hint: 'Lay a footbridge over any red part of the road, or wall the water off.', check: (r) => r.routeOpen },
+    goal: { text: 'Keep the ambulance road to the hospital open', hint: 'Lay a footbridge over any red-striped part of the road, or wall the water off.', check: (r) => r.routeOpen },
     taunt: 'Four roads drain into one underpass. A bus just drove in. Good luck getting an ambulance through.',
     route: [[10, 32], [22, 32], [22, 37]], // from the west edge along the main road to the hospital gate
     roofRisk: 0.5, // m at the door: deeper than this and a family on the roof needs a boat

@@ -35,3 +35,17 @@ export function chooseGuess(top, { traced = -1, sure, info }) {
   const tool = top[0].p < sure ? top.findIndex((r) => info(r).usable && r.p >= 0.15) : -1;
   return tool >= 0 ? tool : Math.max(0, top.findIndex((r) => !info(r).later));
 }
+
+// Two guesses that build the same tool ('fence' 97% and 'The Great Wall of China' 1%) show once, as one row with
+// their shares added. Guesses that build nothing stay as they are. keyOf(r) -> tool key or null.
+export function mergeByTool(ranked, keyOf) {
+  const out = [], byKey = new Map();
+  for (const r of ranked) {
+    const k = keyOf(r);
+    if (!k) { out.push(r); continue; }
+    const first = byKey.get(k);
+    if (first) first.p += r.p;
+    else { const m = { ...r }; byKey.set(k, m); out.push(m); }
+  }
+  return out;
+}

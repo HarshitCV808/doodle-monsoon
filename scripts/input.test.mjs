@@ -1,6 +1,6 @@
 // Checks for src/input.js: the title's swipe rule and the guess-picking rule (both had bugs once).
 import assert from 'node:assert/strict';
-import { createSwipe, chooseGuess } from '../src/input.js';
+import { createSwipe, chooseGuess, mergeByTool } from '../src/input.js';
 import { sideOf, habitBias, favouriteSide } from '../src/director.js';
 import { newBadges } from '../src/badges.js';
 
@@ -37,6 +37,8 @@ const steps = (s, ds) => ds.reduce((n, d) => n + Math.abs(s.feed(d)), 0);
   const info = (r) => ({ usable: r.tool && !r.later, later: !!r.later });
   const cat = { label: 'cat', p: 0.62 }, tree = { label: 'tree', p: 0.16, tool: true };
   assert.equal(chooseGuess([cat, tree], { sure: 0.5, info }), 0, 'a confident decoy stays the decoy');
+  const merged = mergeByTool([{ label: 'fence', p: 0.97 }, { label: 'cat', p: 0.01 }, { label: 'The Great Wall of China', p: 0.01 }], (r) => (r.label === 'cat' ? null : 'wall'));
+  assert.deepEqual(merged.map((r) => [r.label, +r.p.toFixed(2)]), [['fence', 0.98], ['cat', 0.01]], 'one row per tool, shares added');
   assert.equal(chooseGuess([{ label: 'cat', p: 0.4 }, tree], { sure: 0.5, info }), 1, 'an unsure decoy loses to a 15% tool');
   assert.equal(chooseGuess([{ label: 'cat', p: 0.4 }, { label: 'tree', p: 0.1, tool: true }], { sure: 0.5, info }), 0, 'below 15% the tool does not win');
   assert.equal(chooseGuess([{ label: 'bridge', p: 0.7, tool: true, later: true }, tree], { sure: 0.5, info }), 1, 'a later-ward tool is never auto-picked');
