@@ -37,7 +37,8 @@ export function chooseGuess(top, { traced = -1, sure, info }) {
 }
 
 // Two guesses that build the same tool ('fence' 97% and 'The Great Wall of China' 1%) show once, as one row with
-// their shares added. Guesses that build nothing stay as they are. keyOf(r) -> tool key or null.
+// their shares added, and the list is sorted again by share: a merged tool can outrank the guess above it.
+// Guesses that build nothing stay as they are. keyOf(r) -> tool key or null.
 export function mergeByTool(ranked, keyOf) {
   const out = [], byKey = new Map();
   for (const r of ranked) {
@@ -47,5 +48,5 @@ export function mergeByTool(ranked, keyOf) {
     if (first) first.p += r.p;
     else { const m = { ...r }; byKey.set(k, m); out.push(m); }
   }
-  return out;
+  return out.sort((a, b) => b.p - a.p);
 }

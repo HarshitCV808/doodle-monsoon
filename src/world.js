@@ -54,9 +54,11 @@ export function createWorld(canvas) {
     camera.position.copy(aimAt).add(off);
     camera.lookAt(aimAt);
   };
-  world.resize = () => {
+  // frame: also place the camera for the screen. Only a window resize or a ward starting does that; a note or the
+  // notebook changing size never moves the camera, so a drag started a moment earlier still lands where it was aimed.
+  world.resize = (frame = true) => {
     world.rectNow = null;
-    const w = canvas.clientWidth, h = canvas.clientHeight, upright = w / h <= 0.9; // same test as the CSS sheet layout (max-aspect-ratio: 9/10)
+    const w = canvas.clientWidth, h = canvas.clientHeight, upright = innerWidth / innerHeight <= 0.9; // same test as the CSS sheet layout (max-aspect-ratio: 9/10)
     if (renderer.getSize(seen).x !== w || seen.y !== h) renderer.setSize(w, h, false); // a same-size setSize would clear the drawn frame
     camera.aspect = w / h;
     if (world.follow) {
@@ -65,40 +67,51 @@ export function createWorld(canvas) {
       camera.updateProjectionMatrix();
       return;
     }
-    // narrow screens (an upright phone): step back rather than widen the lens, so the whole ward still fits across
     const pad = document.getElementById('notebook'), playing = pad && !document.getElementById('hud').hidden;
-    const free = upright && playing ? h - pad.offsetHeight : h; // the notebook sheet covers the bottom of an upright phone
-    const k = Math.min(3.4, Math.max(1, (upright ? 1.45 : 1.65) / (w / free))); // upright: the ward fills the phone's width
-    world.fit = k;
-    world.aim();
-    scene.fog.near = 70 * k;
-    scene.fog.far = 150 * k;
-    // move the ward out from under the notebook: left of it on a laptop, above the sheet on an upright phone
-    const sx = playing && !upright ? Math.min(w * 0.18, (pad.offsetWidth + 22) / 2) : 0;
-    const sy = playing && upright ? pad.offsetHeight / 2 : 0;
-    camera.setViewOffset(w, h, sx, sy, w, h);
-    camera.updateProjectionMatrix();
-    if (playing) document.documentElement.style.setProperty('--sheet-h', `${pad.offsetHeight}px`); // the Monsoon AI message sits just above the sheet
-    // the status bar wraps to two or three rows on a phone: notes and the coach start below it, never over its buttons
     const status = document.querySelector('#hud .status');
+    if (playing) document.documentElement.style.setProperty('--sheet-h', `${pad.offsetHeight}px`); // the Monsoon AI message sits just above the sheet
+    if (playing && !upright) {
+      // the docked notebook: the pad takes whatever height its other rows leave, so the whole notebook fits the window
+      const wrap = pad.querySelector('.pad-wrap'), cs = getComputedStyle(pad);
+      let rest = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + 6;
+      for (const c of pad.children) {
+        const st = getComputedStyle(c);
+        if (c !== wrap && st.position !== 'absolute' && st.display !== 'none') rest += c.offsetHeight + parseFloat(st.marginTop) + parseFloat(st.marginBottom);
+      }
+      const v = `${Math.round(rest)}px`;
+      if (pad.style.getPropertyValue('--pad-rest') !== v) pad.style.setProperty('--pad-rest', v);
+    }
+    // the status bar wraps to two or three rows on a phone: notes and the coach start below it, never over its buttons
     if (playing && status) document.documentElement.style.setProperty('--status-h', `${status.getBoundingClientRect().bottom}px`);
-    // the part of the screen where map tags may sit: under the status bar, left of the notebook, above the phone sheet
+    // the Monsoon AI strip under the status bar (laptops): always reserved, so the ward never moves when a line comes or goes
+    const strip = playing && !upright ? parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ai-strip')) || 0 : 0;
+    const top = playing && !upright && status ? status.getBoundingClientRect().bottom + strip : 0;
+    if (frame || world.fitKey !== `${w}x${h}`) {
+      world.fitKey = `${w}x${h}`;
+      // fit the whole ward into the part of the canvas no HUD covers: under the status bar and the strip on a laptop,
+      // above the notebook sheet on an upright phone. Narrow screens step back rather than widen the lens.
+      const free = upright && playing ? h - pad.offsetHeight : h - top;
+      const k = Math.min(3.4, Math.max(1, (upright ? 1.45 : 1.65) / (w / free)) * (upright ? 1 : h / free));
+      world.fit = k;
+      world.aim();
+      scene.fog.near = 70 * k;
+      scene.fog.far = 150 * k;
+      camera.setViewOffset(w, h, 0, playing && upright ? pad.offsetHeight / 2 : -top / 2, w, h);
+      camera.updateProjectionMatrix();
+    }
+    // the part of the screen where map tags may sit: under the status bar and the strip, left of the notebook, above the phone sheet
     if (!playing) return;
     const ctlEl = document.getElementById('view-ctl'), column = getComputedStyle(ctlEl).position === 'fixed'; // laptops: a column down the map's left edge; phones: in the top row
-    const nb = pad.getBoundingClientRect(), hudBits = status ? [...status.querySelectorAll(`.ward, .meters, :scope > .pause-btn${column ? '' : ', #view-reset'}`)].map((e) => e.getBoundingClientRect()) : [];
-    world.free = { left: column ? ctlEl.getBoundingClientRect().right + 8 : 0, top: Math.max(0, ...hudBits.map((r) => r.bottom)), right: upright || !nb.width ? w : nb.left - 8, bottom: upright ? h - pad.offsetHeight : h };
-    // on a short laptop screen the notebook would reach up under the buttons and meters: shrink it until it clears them
-    if (!upright && nb.width) {
-      const over = Math.max(-Infinity, ...hudBits.filter((r) => r.right > nb.left).map((r) => r.bottom + 12 - nb.top));
-      world.nbShrink = isFinite(over) ? Math.max(0, (world.nbShrink || 0) + over) : 0;
-      document.documentElement.style.setProperty('--nb-shrink', `${Math.round(world.nbShrink)}px`);
-    }
+    const hudBits = status ? [...status.querySelectorAll(`.ward, .meters, :scope > .pause-btn${column ? '' : ', #view-reset'}`)].map((e) => e.getBoundingClientRect()) : [];
+    world.free = { left: column ? ctlEl.getBoundingClientRect().right + 8 : 0, top: Math.max(top, ...hudBits.map((r) => r.bottom)), right: w - 4, bottom: upright ? h - pad.offsetHeight : h };
   };
   addEventListener('resize', world.resize);
   // the notebook grows when guesses and hints appear: re-frame so the ward never slides under it
   const notebook = document.getElementById('notebook');
-  const watch = new ResizeObserver(() => world.resize());
-  for (const el of [notebook, document.querySelector('#hud .status')]) if (el) watch.observe(el); // the status bar too: its height sets --status-h
+  const watch = new ResizeObserver(() => world.resize(false));
+  for (const el of [notebook, canvas, document.querySelector('#hud .status')]) if (el) watch.observe(el); // the status bar too: its height sets --status-h
+  // the notebook's other rows (the to-do list, the guesses, the hint) grow and shrink while playing: the pad gives way
+  for (const el of notebook?.children || []) if (!el.classList.contains('pad-wrap')) watch.observe(el);
   world.resize();
   return world;
 }

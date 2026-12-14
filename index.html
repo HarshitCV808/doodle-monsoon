@@ -23,7 +23,7 @@
       #boot .boot-doodle { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto 1fr; column-gap: 12px; }
       #boot .boot-prompt { grid-column: 1 / -1; margin: 0 0 6px; font: 700 1.15rem Kalam, 'Segoe Print', cursive; color: #1f3fae; }
       #boot-pad { grid-row: 2 / span 2; width: min(190px, 42vw); aspect-ratio: 1; display: block; touch-action: none; cursor: crosshair; background: rgba(255, 255, 255, 0.7); border: 1.5px dashed rgba(31, 63, 174, 0.45); border-radius: 3px; }
-      #boot-guesses { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; align-content: start; font: 400 1.05rem/1.2 Kalam, 'Segoe Print', cursive; min-width: 120px; }
+      #boot-guesses { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; align-content: start; font: 400 1.05rem/1.2 Kalam, 'Segoe Print', cursive; width: 10.5rem; overflow-wrap: anywhere; } /* a fixed width: the guesses arriving never squeeze the fact beside them */
       #boot-guesses b { color: #1f3fae; }
       #boot-guesses .pct { font: 700 0.85rem system-ui, sans-serif; color: #5a6b68; margin-left: 4px; }
       #boot .boot-wait { color: #5a6b68; }
@@ -67,7 +67,7 @@
         /* a phone: a big pad to draw on, the AI's guesses under it */
         #boot .boot-doodle { grid-template-columns: 1fr; justify-items: center; }
         #boot-pad { grid-row: auto; width: min(280px, 72vw); }
-        #boot-guesses { justify-self: stretch; margin-top: 8px; min-height: 2.6em; }
+        #boot-guesses { justify-self: stretch; width: auto; margin-top: 8px; min-height: 2.6em; }
         #boot .boot-link { grid-column: 1; justify-self: center; min-width: 44px; min-height: 44px; padding: 8px 16px; } /* a thumb-sized target */
         /* the card fills a phone, so the water rises over it, see-through, and taps go through it to the pad */
         #boot .flood { z-index: 3; opacity: 0.28; pointer-events: none; }
@@ -198,6 +198,7 @@
       </div>
       <aside id="notebook" aria-label="Sketch pad">
         <div class="tape" aria-hidden="true"></div>
+        <ol id="todo" class="todo" aria-label="What to do next" hidden></ol>
         <p class="pad-prompt" id="pad-prompt">Draw something that helps</p>
         <div class="pad-wrap">
           <svg id="trace" class="trace" viewBox="0 0 100 100" aria-hidden="true"></svg>
@@ -360,6 +361,7 @@
         <p class="pause-label" id="pause-quality">Graphics</p>
         <div class="seg quality-seg" role="radiogroup" aria-labelledby="pause-quality"></div>
         <div class="result-actions">
+          <button id="practice-done" class="primary" type="button" hidden>Done: start Ward 1</button>
           <button id="resume" class="primary" type="button">Resume</button>
           <button id="restart" class="ghost" type="button">Restart this ward</button>
           <button id="quit" class="ghost" type="button">Back to the title</button>

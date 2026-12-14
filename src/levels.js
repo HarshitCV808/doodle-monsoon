@@ -89,9 +89,12 @@ const WARDS = [
   ward({
     id: 'bellandur',
     name: 'Bellandur Lake edge',
-    blurb: 'Apartments were built on the old lake bed. When the lake overflows, the water comes back. Watch for lake foam: it clogs the storm drain, and clicking the white foam clears it.',
+    blurb: 'Apartments were built on the old lake bed. When the lake overflows, the water comes back.',
     duration: 100,
     rain: 0.0055,
+    maxTrapped: 2, // never more than two families calling for help at once,
+    trapGap: 8, // a new call at least 8 s after the last,
+    rescueWait: 28, // and a little longer to answer each one (medicine, foam and the hospital need time too)
     unlocks: ['pump', 'garden'],
     goal: { text: 'Boat medicine to all 3 apartment towers', hint: 'Draw a boat: when no family needs it, it carries medicine to the towers.', check: (r) => r.delivered >= 3 },
     taunt: 'The lake never stops rising. You built on my bed.',

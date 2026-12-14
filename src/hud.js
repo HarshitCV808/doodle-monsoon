@@ -167,7 +167,7 @@ export function tag(key, text, cls = '') {
   if (el.dataset.text !== text) {
     el.className = `tag ${cls}`;
     el.textContent = tapWords((el.dataset.text = text));
-    el.half = 0; // main.js re-measures the width
+    el.half = el.hh = 0; // main.js re-measures the size
   }
   return el;
 }

@@ -4,6 +4,7 @@
 @font-face { font-family: 'Kalam'; src: url('/fonts/kalam-700.woff2') format('woff2'); font-weight: 700; font-display: swap; }
 
 :root {
+  --nb: 0px; /* the docked notebook's width while a ward is played on a laptop (set below); 0 elsewhere */
   --slate: #1b2a33;
   --slate-2: #24384a;
   --paper: #eef3ec;
@@ -37,7 +38,7 @@ html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 /* controls and drawing surfaces: a long press never selects a label or pops the iOS callout; taps fire at once, no double-tap-zoom wait */
 button, canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 button { touch-action: manipulation; }
-#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#scene { position: fixed; inset: 0 auto 0 0; width: calc(100% - var(--nb)); height: 100%; display: block; touch-action: none; }
 #scene.placing { cursor: crosshair; }
 
 /* ---- buttons ---- */
@@ -58,7 +59,7 @@ button { touch-action: manipulation; }
 
 /* ---- status bar ---- */
 .status {
-  position: fixed; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: flex-start;
+  position: fixed; top: 0; left: 0; right: var(--nb); display: flex; justify-content: space-between; align-items: flex-start;
   gap: 24px; padding: 16px 20px; pointer-events: none;
   background: linear-gradient(rgba(27, 42, 51, 0.85), rgba(27, 42, 51, 0));
   text-shadow: 0 1px 3px rgba(15, 22, 36, 0.9); /* the gradient fades out: the lowest line can sit over bright grass or rain */
@@ -87,27 +88,34 @@ button { touch-action: manipulation; }
 
 /* ---- the notebook ---- */
 #notebook {
-  position: fixed; right: 22px; bottom: 22px; width: calc(min(400px, 36vw, 49vh) - var(--nb-shrink, 0px));
+  position: fixed; right: 0; top: 0; bottom: 0; width: var(--nb); box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; z-index: 2;
   background-color: var(--paper);
   background-image:
     linear-gradient(var(--grid) 1px, transparent 1px),
     linear-gradient(90deg, var(--grid) 1px, transparent 1px);
   background-size: 18px 18px;
   background-position: -1px -1px;
-  color: var(--ink-text); border-radius: var(--radius-paper);
-  padding: 18px 16px 12px; transform: rotate(-1.2deg);
-  box-shadow: 0 1px 0 #d5ddd6, 0 14px 30px rgba(0, 0, 0, 0.35);
+  color: var(--ink-text);
+  padding: 18px 16px 12px;
+  box-shadow: -10px 0 30px rgba(0, 0, 0, 0.35);
 }
 #notebook::before { /* red margin line of an Indian school notebook */
   content: ''; position: absolute; top: 0; bottom: 0; left: 30px; width: 1.5px; background: rgba(200, 50, 59, 0.45);
 }
 .tape {
-  position: absolute; top: -12px; left: 50%; width: 92px; height: 26px; transform: translateX(-50%) rotate(2deg);
+  position: absolute; top: -8px; left: 50%; width: 92px; height: 26px; transform: translateX(-50%) rotate(2deg);
   background: rgba(242, 194, 48, 0.75); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
 }
+/* what to do next, most urgent first (main.js showTodo) */
+.todo { margin: 0 0 6px 24px; padding: 6px 8px 6px 26px; background: rgba(242, 194, 48, 0.22); border-left: 3px solid var(--auto); border-radius: 2px; font-size: 0.86rem; line-height: 1.3; }
+.todo[hidden] { display: none; }
+.todo li + li { margin-top: 2px; }
+.todo b { color: var(--ink); }
+.todo .secs { font-variant-numeric: tabular-nums; color: var(--alert); font-weight: 700; white-space: nowrap; }
 .pad-prompt { margin: 8px 0 6px 24px; font: 700 1.25rem/1.2 var(--hand); color: var(--ink); }
 /* the drawing area: a faint shape to trace sits behind the transparent canvas; the AI only ever reads the strokes */
-.pad-wrap { position: relative; aspect-ratio: 1; background: rgba(255, 255, 255, 0.35); border-radius: 2px; outline: 1.5px dashed rgba(31, 63, 174, 0.35); outline-offset: -1px; }
+.pad-wrap { position: relative; aspect-ratio: 1; flex: none; width: min(100%, max(170px, calc(100dvh - var(--pad-rest, 330px)))); /* never too small to draw on: the notebook scrolls first */ box-sizing: border-box; background: rgba(255, 255, 255, 0.35); border-radius: 2px; outline: 1.5px dashed rgba(31, 63, 174, 0.35); outline-offset: -1px; }
 .trace { position: absolute; inset: 6%; width: 88%; height: 88%; fill: none; stroke: rgba(74, 159, 214, 0.6); stroke-width: 2.4; stroke-dasharray: 2.5 3.5; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 #pad { position: relative; display: block; width: 100%; height: 100%; margin: 0; touch-action: none; cursor: crosshair; }
 .trace-bar { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0 24px; align-items: center; }
@@ -183,18 +191,33 @@ button { touch-action: manipulation; }
 .director { top: calc(var(--status-h, 96px) + 8px); background: rgba(27, 42, 51, 0.92); border: 2px solid var(--auto); } /* under the status bar, never over the goals */
 /* on a laptop both notes centre on the map, left of the notebook, so neither slides under it */
 @media (min-aspect-ratio: 9 / 10) and (min-width: 761px) {
-  .director, .toast { left: calc((100vw - min(400px, 36vw, 49vh) - 22px) / 2); }
-  .director { max-width: min(560px, calc(100vw - min(400px, 36vw, 49vh) - 70px)); }
-  /* the toast sits in the gap between the Sketch AI panel (bottom left, about 240 px) and the notebook */
-  .toast { left: calc(240px + (100vw - min(400px, 36vw, 49vh) - 262px) / 2); max-width: min(440px, calc(100vw - min(400px, 36vw, 49vh) - 312px)); min-width: 0; }
+  .director, .toast { left: calc((100vw - var(--nb)) / 2); }
 }
-.director strong { color: var(--auto); }
+/* laptops: Monsoon AI lines sit in a fixed strip under the status bar, across the map. The camera keeps the ward
+   below the strip (world.resize reads --ai-strip), so a line never covers the board or its tags */
+@media (min-aspect-ratio: 9 / 10) and (min-width: 761px) and (min-height: 521px) {
+  :root { --ai-strip: 60px; }
+  .director {
+    top: var(--status-h, 96px); left: 0; right: var(--nb); transform: none; max-width: none; height: var(--ai-strip); box-sizing: border-box;
+    display: flex; align-items: center; justify-content: center; padding: 4px 20px; border-radius: 0; border: 0; border-block: 2px solid var(--auto);
+    font-size: 0.98rem; line-height: 1.25;
+  }
+  .director[hidden] { display: none; }
+  @starting-style { .director { opacity: 0; transform: none; } }
+  /* the turn and zoom buttons: centred in the map below the strip, never under it */
+  :root .view-ctl { top: calc((100dvh + var(--status-h, 96px) + var(--ai-strip)) / 2); }
+  /* the toast sits in the gap between the Sketch AI panel (bottom left, about 240 px) and the notebook */
+  .toast { left: calc(240px + (100vw - var(--nb) - 240px) / 2); max-width: min(440px, calc(100vw - var(--nb) - 280px)); min-width: 0; }
+}
+.director strong { color: var(--auto); white-space: nowrap; }
+/* a short laptop window: the to-do list keeps its two most urgent lines, so the pad stays big enough to draw on */
+@media (min-aspect-ratio: 9 / 10) and (max-height: 700px) { .todo li:nth-child(n+3) { display: none; } }
 .director, .toast { transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out); }
 @starting-style { .director, .toast { opacity: 0; transform: translate(-50%, 6px); } }
 .toast { bottom: 26px; background: var(--paper); color: var(--ink-text); font-size: 0.95rem; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3); max-width: min(440px, calc(100vw - 720px)); min-width: 260px; }
 .toast b { color: var(--ink); }
 .coach {
-  position: fixed; right: calc(min(400px, 36vw, 49vh) + 50px); bottom: 120px; width: 300px; padding: 14px 16px;
+  position: fixed; right: calc(var(--nb) + 24px); bottom: 120px; width: 300px; padding: 14px 16px;
   background: var(--paper); color: var(--ink-text); border-radius: var(--radius-paper); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
 }
 .coach p { margin: 0 0 10px; font: 400 1.15rem/1.3 var(--hand); }
@@ -225,6 +248,11 @@ button { touch-action: manipulation; }
   font-size: 0.92rem; font-weight: 700; background: var(--auto); color: var(--slate);
 }
 .tag.safe { background: #a6e3b2; }
+/* a calm family: just a round chip with its head count (a person dot and a number); the full tag shows when they need help */
+.tag.icon { padding: 1px 7px 1px 5px; font-size: 0.8rem; border-radius: 999px; box-shadow: 0 1px 3px rgba(15, 22, 36, 0.45); }
+.tag.icon::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 3px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
+#tag-leaders { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+#tag-leaders path { fill: none; stroke: rgba(243, 246, 242, 0.85); stroke-width: 1.5; stroke-dasharray: 3 2; filter: drop-shadow(0 0 1px rgba(15, 22, 36, 0.9)); }
 .tag.trapped { background: #ff8f96; z-index: 1; } /* when tags overlap, the family that needs help stays on top */
 .tag.caught { background: #d9dfe3; }
 /* where water gets into the hospital: a white sign with a red hospital cross and an arrow the way the water runs,
@@ -460,7 +488,7 @@ button { touch-action: manipulation; }
 .pause-card .keys { color: var(--muted); font-size: 0.92rem; }
 .pause-card .ghost { color: var(--ink); }
 .countdown {
-  position: fixed; left: 50%; top: 42%; z-index: 6; transform: translate(-50%, -50%); pointer-events: none;
+  position: fixed; left: calc((100vw - var(--nb)) / 2); top: 42%; z-index: 6; transform: translate(-50%, -50%); pointer-events: none; /* the middle of the map, never over the notebook */
   font: 700 clamp(5rem, 14vw, 9rem)/1 var(--hand); color: var(--paper); text-shadow: 4px 4px 0 var(--ink);
 }
 .countdown.tick { animation: tick 260ms var(--ease-out); }
@@ -482,15 +510,15 @@ button { touch-action: manipulation; }
 
 /* small screens: keep the pad usable, drop the perf panel to a strip */
 @media (max-width: 760px) {
-  #notebook { width: 230px; right: 10px; bottom: 10px; padding: 12px 10px 8px; }
+  #notebook { padding: 12px 10px 8px; }
   #guesses { min-height: 70px; }
-  #perf { width: auto; right: 250px; left: 10px; bottom: 10px; }
+  #perf { width: auto; right: calc(var(--nb) + 10px); left: 10px; bottom: 10px; }
   #perf .perf-note, #bench, #spark { display: none; }
   .meters { flex-direction: column; gap: 6px; }
   .meter .bar { width: 100px; }
   .clock { width: 140px; }
-  .toast { max-width: calc(100vw - 260px); min-width: 0; }
-  .coach { right: 250px; width: auto; left: 10px; bottom: 150px; }
+  .toast { max-width: calc(100vw - var(--nb) - 30px); min-width: 0; }
+  .coach { right: calc(var(--nb) + 10px); width: auto; left: 10px; bottom: 150px; }
 }
 /* phones held sideways: a short screen, so a compact notebook and no extras */
 @media (max-height: 520px) and (orientation: landscape) {
@@ -505,14 +533,16 @@ button { touch-action: manipulation; }
   .meter .bar { width: 70px; }
   .meter-label { font-size: 0.75rem; }
   #goal { font-size: 0.8rem; }
-  #notebook { width: min(300px, 36vw); right: 8px; bottom: 8px; padding: 8px 10px; transform: none; }
+  #notebook { padding: 8px 10px; }
   #notebook .tape, .pad-prompt, #perf { display: none; }
-  .pad-wrap { width: min(100%, calc(100dvh - 170px)); margin: 0 auto; }
+  .todo li:nth-child(n + 2) { display: none; }
+  .todo { font-size: 0.78rem; margin-left: 0; }
+  .pad-wrap { margin: 0 auto; }
   #guesses { min-height: 0; margin-top: 6px; gap: 2px; }
   #guesses li:nth-child(n + 3) { display: none; } /* the top two guesses are enough here */
   .build-hint { min-height: 0; font-size: 0.78rem; }
-  .coach { bottom: 8px; right: calc(min(300px, 36vw) + 20px); max-height: calc(100dvh - 80px); overflow: auto; }
-  .toast { bottom: 8px; max-width: calc(100vw - min(300px, 36vw) - 40px); min-width: 0; left: calc(50% - min(300px, 36vw) / 2); }
+  .coach { bottom: 8px; right: calc(var(--nb) + 12px); max-height: calc(100dvh - 80px); overflow: auto; }
+  .toast { bottom: 8px; max-width: calc(100vw - var(--nb) - 40px); min-width: 0; left: calc((100vw - var(--nb)) / 2); }
   .director { top: 56px; }
   .title-card h1 { font-size: 2.4rem; margin-bottom: 4px; }
   .ward-card { padding: 8px 12px 8px 24px; }
@@ -522,13 +552,15 @@ button { touch-action: manipulation; }
 /* phones held upright: the notebook becomes a sheet along the bottom, pad on the left, guesses on the right */
 @media (max-aspect-ratio: 9 / 10) {
   #notebook {
-    left: 0; right: 0; bottom: 0; width: auto; transform: none; border-radius: 14px 14px 0 0;
+    left: 0; right: 0; top: auto; bottom: 0; width: auto; overflow: visible; border-radius: 14px 14px 0 0; box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.35);
     padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; align-items: start;
   }
   #notebook::before, #notebook .tape, .pad-prompt, #perf { display: none; }
-  .pad-wrap { grid-column: 1; grid-row: 1 / span 3; width: max(200px, min(54vw, 30vh)); }
+  .todo { grid-column: 1 / -1; grid-row: 1; margin: 0 0 6px; font-size: 0.8rem; }
+  .todo li:nth-child(n + 2) { display: none; } /* the most urgent thing only: the sheet is small */
+  .pad-wrap { grid-column: 1; grid-row: 2 / span 3; width: max(200px, min(54vw, 30vh)); }
   #guesses, .build-hint, .pad-foot { grid-column: 2; margin-left: 0; }
-  .trace-bar { grid-column: 1 / -1; grid-row: 4; margin: 8px 0 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-right: 24px;
+  .trace-bar { grid-column: 1 / -1; grid-row: 5; margin: 8px 0 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-right: 24px;
     mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); } /* 7-8 tools scroll sideways; the fade says there is more */
   .trace-bar button { flex: none; }
   .trace-bar::before { display: none; }
@@ -555,7 +587,7 @@ button { touch-action: manipulation; }
   .meters { flex-direction: row; gap: 12px; }
   .meter .bar { width: 70px; }
   .meter-label { font-size: 0.75rem; }
-  .coach { left: 10px; right: 10px; top: calc(var(--status-h, 96px) + 8px); bottom: auto; width: auto; max-height: 38vh; overflow: auto; }
+  .coach { left: 10px; right: 10px; top: calc(var(--status-h, 96px) + 8px); bottom: auto; width: auto; max-height: max(160px, calc(100dvh - var(--status-h, 96px) - var(--sheet-h, 240px) - 20px)); overflow: auto; z-index: 3; } /* always above the sheet, so its buttons are never under it */
   .coach p { font-size: 1.02rem; }
   .toast { bottom: auto; top: calc(var(--status-h, 96px) + 8px); min-width: 0; max-width: calc(100vw - 24px); }
   .director { top: auto; bottom: calc(var(--sheet-h, 240px) + 12px); max-width: calc(100vw - 24px); } /* just above the notebook sheet (measured in world.resize), clear of the toast */
@@ -620,7 +652,7 @@ html.style-old #grain { display: none; }
 /* your drawing as a sticker over what it built (3 s), and as a tiny tag when you point at the object later */
 .doodle-sticker { position: fixed; left: 0; top: 0; width: 64px; height: 64px; translate: -50% -100%; box-sizing: border-box; padding: 3px;
   background: #fffdf3; border: 2px solid var(--ink); border-radius: 8px; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35); rotate: -4deg;
-  pointer-events: none; z-index: 2; animation: sticker-in 180ms var(--ease-out), sticker-out 260ms var(--ease-out) 2740ms forwards; }
+  pointer-events: none; z-index: 2; animation: sticker-in 180ms var(--ease-out), sticker-out 260ms var(--ease-out) 2040ms forwards; }
 .doodle-sticker.tag { width: 38px; height: 38px; padding: 2px; border-width: 1.5px; translate: 0 -100%; animation: none; }
 .doodle-sticker[hidden] { display: none; }
 @keyframes sticker-in { from { opacity: 0; scale: 0.92; } }
@@ -723,6 +755,10 @@ html.style-old #grain { display: none; }
 
 /* the wall/drain preview: its length and ink cost by the end of the line */
 .line-len { position: absolute; left: 0; top: 0; padding: 3px 9px; border-radius: 8px; background: #1f2a44; color: #fff; font-size: 0.88rem; font-weight: 700; white-space: nowrap; pointer-events: none; }
+/* the placing ghost's one-line verdict, above the pointer (well above a finger): green will work, red won't */
+.place-why { position: absolute; left: 0; top: 0; z-index: 3; max-width: min(320px, 70vw); padding: 4px 10px; border-radius: 8px; border: 2px solid #1f2a44; background: #fff; color: #1f2a44; font-size: 0.88rem; font-weight: 700; line-height: 1.25; pointer-events: none; }
+.place-why.ok { background: #d9f5e1; }
+.place-why.bad { background: #ffe1e1; color: #8a1116; }
 
 /* neighbours off screen: a small named arrow on the edge of the view, pointing at them */
 #sv-edges { position: fixed; inset: 0; pointer-events: none; }
@@ -742,3 +778,8 @@ html.style-old #grain { display: none; }
   .view-ctl + .mute-btn { margin-left: 8px; }
   .status .ward { flex: 1 1 100%; }
 }
+
+/* laptops (and phones held sideways): the notebook is docked to the right edge at a fixed width while a ward is
+   played, and the 3D map, the status bar and every note use the width that is left */
+@media (min-aspect-ratio: 9 / 10) { body:has(#hud:not([hidden]):not(.survive)) { --nb: clamp(300px, 30vw, 380px); } }
+@media (min-aspect-ratio: 9 / 10) and (max-height: 520px) and (orientation: landscape) { body:has(#hud:not([hidden]):not(.survive)) { --nb: clamp(220px, 34vw, 300px); } }

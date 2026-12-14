@@ -2,7 +2,8 @@ import { createWorld, render, syncWater, pick, toScreen, groundAt, THREE } from 
 import { LEVELS, PRACTICE, ENDLESS, SURVIVE, wonWard } from './levels.js';
 import { startSurvive, updateSurvive, aimCamera, attachInput, stopSurvive, lagging, SLIP, STAR_LINES, safeTarget, bearing } from './survive.js';
 import { idx } from './sim.js';
-import { startLevel, update, build, undoLast, UNDO_WINDOW, SUB_RING, inkCost, lineCells, jobStatus, liveGoals, clearFoam, COMBOS, INK, forecastText } from './game.js';
+import { startLevel, update, build, undoLast, UNDO_WINDOW, SUB_RING, inkCost, lineCells, jobStatus, liveGoals, clearFoam, COMBOS, INK, forecastText, SAFE, check, HOSP_ZONE, HOSP_R, hospitalWall, sideName } from './game.js';
+import * as O from './objects.js';
 import { createPad } from './pad.js';
 import { rasterize } from './raster.js';
 import { ai, initAI, classify, benchmark, ensureGPU, LOCAL } from './ai.js';
@@ -515,10 +516,11 @@ function pause() {
   g.paused = true;
   focusBefore = document.activeElement;
   $('pause').classList.toggle('survive', mode === 'survive'); // its own controls, not the notebook's
+  $('practice-done').hidden = tutorial?.step !== 'free'; // free practice: the way on to the first real ward
   $('pause').hidden = false;
   motion($('pause'), [{ opacity: 0 }, { opacity: 1 }], 180);
   motion($('pause').firstElementChild, [{ opacity: 0, transform: 'translateY(12px) scale(0.97)' }, { opacity: 1, transform: 'none' }], 240);
-  $('resume').focus();
+  ($('practice-done').hidden ? $('resume') : $('practice-done')).focus();
 }
 function closePause() {
   paused = false;
@@ -536,6 +538,7 @@ function resume() {
 $('pause-btn').onclick = pause;
 $('resume').onclick = resume;
 $('restart').onclick = () => (closePause(), go(levelIndex));
+$('practice-done').onclick = () => (closePause(), endTutorial());
 $('quit').onclick = () => (closePause(), turnPage('Doodle Monsoon', toTitle));
 
 // shapes to trace over, one per tool: what to draw, and a faint outline of it (viewBox 0 0 100 100)
@@ -570,7 +573,7 @@ let lastSketch = null; // the player's last drawing: the benchmark times a real 
 async function recognise(strokes) {
   choice = null;
   kbFrom = lineFrom = null;
-  hideLine();
+  hidePreview();
   $('scene').classList.remove('placing'); // nothing to place until the AI names the new drawing
   unfold();
   if (!strokes.length) return showGuesses(null);
@@ -671,25 +674,147 @@ function select(top, i) {
 
 // ---- placing on the map ---------------------------------------------------------------------
 
-// the placing cursor: a big yellow ring with a dark ink edge, readable on grass, road and water
-const ghost = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.7, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#f2c230', depthTest: false }));
-ghost.add(Object.assign(new THREE.Mesh(new THREE.RingGeometry(1.7, 2, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#1f2a44', depthTest: false })), { renderOrder: 5 }));
-ghost.renderOrder = 6;
-ghost.visible = false;
-world.scene.add(ghost);
-// the wall preview line: one fixed-size buffer (a line never crosses more than 2N cells), redrawn with a draw range
-const GHOST_MAX = 128, ghostPos = new THREE.BufferAttribute(new Float32Array(GHOST_MAX * 3), 3);
-const ghostLine = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', ghostPos), new THREE.LineBasicMaterial({ color: '#f2c230', depthTest: false }));
+// ---- the placing preview: before a click spends ink, a ghost shows where the tool goes, what it reaches, and in green
+// or red whether it will work there (game.js check), with the reason in one line beside it -----------------------
+const OK_COL = new THREE.Color('#2fbf5f'), BAD_COL = new THREE.Color('#e5484d');
+const flat = (geo) => geo.rotateX(-Math.PI / 2);
+const overlay = (geo, opacity, order) => Object.assign(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: OK_COL, transparent: true, opacity, depthTest: false, depthWrite: false })), { renderOrder: order, frustumCulled: false });
+// the cursor ring with a dark ink edge (readable on grass, road and water), and the tool's reach as a soft disc
+const ghost = overlay(flat(new THREE.RingGeometry(0.8, 1.2, 40)), 1, 7);
+ghost.add(Object.assign(new THREE.Mesh(flat(new THREE.RingGeometry(1.2, 1.45, 40)), new THREE.MeshBasicMaterial({ color: '#1f2a44', depthTest: false })), { renderOrder: 6 }));
+const reach = overlay(flat(new THREE.CircleGeometry(1, 48)), 0.22, 4), reachEdge = overlay(flat(new THREE.RingGeometry(0.96, 1, 64)), 0.9, 5);
+ghost.visible = reach.visible = reachEdge.visible = false;
+world.scene.add(ghost, reach, reachEdge);
+const REACH = { ladder: 5, pump: 2.5, garden: 3, tree: 3, boat: 4, decoy: 1 }; // m: how far each one works (game.js)
+// a line's cells, one flat tile each: exactly the cells the wall, drain or footbridge will take
+const GHOST_MAX = 128, tileAt = new THREE.Object3D();
+const ghostLine = new THREE.InstancedMesh(flat(new THREE.PlaneGeometry(0.9, 0.9)), new THREE.MeshBasicMaterial({ color: OK_COL, transparent: true, opacity: 0.8, depthTest: false, depthWrite: false }), GHOST_MAX);
 ghostLine.frustumCulled = false;
 ghostLine.renderOrder = 5;
-world.scene.add(ghostLine);
+ghostLine.visible = false;
+// a drain's flow arrow (towards its lower end) and a boat's route (to who it will fetch)
+const flowArrow = overlay(new THREE.ConeGeometry(0.7, 1.8, 12).rotateZ(-Math.PI / 2), 0.95, 8);
+const routePos = new THREE.BufferAttribute(new Float32Array(6), 3);
+const routeLine = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', routePos), new THREE.LineDashedMaterial({ color: '#f3f6f2', dashSize: 0.8, gapSize: 0.5, depthTest: false }));
+routeLine.frustumCulled = false;
+routeLine.renderOrder = 8;
+flowArrow.visible = routeLine.visible = false;
+world.scene.add(ghostLine, flowArrow, routeLine);
+// the hospital side the water comes from (shown while it floods), and the zone where a wall guards that side
+const zone = overlay(flat(new THREE.RingGeometry(HOSP_ZONE[0], HOSP_ZONE[1], 32, 1, -Math.PI / 2, Math.PI)), 0.16, 3);
+const zoneEdge = overlay(flat(new THREE.RingGeometry(HOSP_R - 0.35, HOSP_R + 0.35, 32, 1, -Math.PI / 2, Math.PI)), 0.85, 4);
+zone.material.color.set('#f2c230');
+zoneEdge.material.color.set('#e5484d');
+zone.visible = zoneEdge.visible = false;
+world.scene.add(zone, zoneEdge);
+// the tool itself, see-through, at its real size
+let ghostModel = null, ghostKey = null;
+function modelFor(key) {
+  if (ghostKey === key) return ghostModel;
+  if (ghostModel) world.scene.remove(ghostModel);
+  ghostKey = key;
+  const make = { tree: O.treeMesh, garden: () => O.gardenMesh(3), pump: O.pumpMesh, ladder: () => O.ladderMesh(2.5), boat: O.boatMesh }[key];
+  ghostModel = make ? make() : null;
+  ghostModel?.traverse((m) => {
+    if (!m.material) return;
+    m.material = m.material.clone(); // the built ones keep their solid colours
+    Object.assign(m.material, { transparent: true, opacity: 0.55, depthWrite: false });
+    m.renderOrder = 6;
+  });
+  if (ghostModel) world.scene.add(ghostModel);
+  return ghostModel;
+}
+const whyTag = Object.assign(document.createElement('div'), { className: 'place-why' });
+whyTag.setAttribute('aria-live', 'polite');
+whyTag.hidden = true;
 const lineLen = Object.assign(document.createElement('div'), { className: 'line-len' });
 lineLen.hidden = true;
-$('labels').append(lineLen);
+$('labels').append(lineLen, whyTag);
+let shown = null; // the last preview: { ok, why, a, b, ... } from check(), in map cells
 function hideLine() {
-  ghostLine.visible = false;
+  ghostLine.visible = flowArrow.visible = routeLine.visible = false;
   lineLen.hidden = true;
 }
+function hidePreview() {
+  hideLine();
+  ghost.visible = reach.visible = reachEdge.visible = false;
+  if (ghostModel) ghostModel.visible = false;
+  whyTag.hidden = true;
+  shown = null;
+}
+const yAt = (p) => groundAt(g.sim, p.x, p.z);
+// p: the map point under the pointer (or the keyboard ring); from: a line's start, if one is set. sx, sy: where the
+// pointer is on screen, for the reason tag (above a finger, so the finger never hides it)
+function preview(p, from, sx, sy, touch) {
+  if (!choice || !p) return hidePreview();
+  const key = choice.key, line = isLineTool();
+  const c = (shown = check(g, key, from || p, from ? p : null));
+  const col = c.ok ? OK_COL : BAD_COL;
+  for (const m of [ghost, reach, reachEdge, ghostLine, flowArrow]) m.material.color.copy(col);
+  const at = c.a && !line ? c.a : p;
+  ghost.visible = true;
+  ghost.position.set(at.x, yAt(at) + 0.2, at.z);
+  const r = REACH[key];
+  reach.visible = reachEdge.visible = !!r;
+  if (r) for (const m of [reach, reachEdge]) (m.position.set(at.x, yAt(at) + 0.15, at.z), m.scale.setScalar(r));
+  const model = line ? null : modelFor(key);
+  if (model) (model.visible = true), model.position.set(at.x, yAt(at), at.z);
+  if (line && (from || c.arc)) drawGhostLine(c);
+  else hideLine();
+  if (key === 'boat' && c.job) {
+    const t = c.job.house || c.job;
+    routePos.setXYZ(0, at.x, yAt(at) + 0.4, at.z);
+    routePos.setXYZ(1, t.x, yAt(t) + 0.4, t.z);
+    routePos.needsUpdate = true;
+    routeLine.computeLineDistances();
+    routeLine.visible = true;
+  }
+  whyTag.className = `place-why ${c.ok ? 'ok' : 'bad'}`;
+  // a hospital wall's length and ink go in the verdict: one tag, not two, over the flashing sign
+  const len = c.arc && !lineLen.hidden ? ` (${lineLen.textContent})` : '';
+  if (c.arc) lineLen.hidden = true;
+  whyTag.textContent = c.why ? `${c.ok ? '✓' : '✗'} ${c.why[0].toUpperCase()}${c.why.slice(1)}${len}` : '';
+  whyTag.hidden = !c.why;
+  whyTag.style.transform = `translate(${sx}px, ${sy - (touch ? 78 : 26)}px) translate(-50%, -100%)`;
+}
+// suggested spots: soft rings where the picked tool would help most. A click or tap on one (or Enter) places it there.
+const marks = Array.from({ length: 4 }, () => {
+  const m = overlay(flat(new THREE.RingGeometry(1.5, 2.1, 40)), 0.55, 4);
+  m.material.color.set('#f3f6f2');
+  m.visible = false;
+  world.scene.add(m);
+  return m;
+});
+function suggestions(key) {
+  const hp = g.level.hospital, s = g.level.substation, out = [];
+  const trapped = g.groups.filter((f) => f.state === 'stranded' || f.state === 'rising').sort((a, b) => a.wait - b.wait);
+  if (key === 'wall' && hp && g.inflow) {
+    const a = Math.atan2(g.inflow.z - hp.z, g.inflow.x - hp.x);
+    out.push({ x: Math.round(hp.x + Math.cos(a) * HOSP_R), z: Math.round(hp.z + Math.sin(a) * HOSP_R) });
+  }
+  if (key === 'drain' && s && !g.powerCut && !g.built.some((o) => o.guards)) out.push({ x: s.x, z: s.z });
+  if (key === 'ladder') for (const f of trapped) if (f.state === 'stranded' && f.house.kind !== 'bus') out.push({ x: f.house.x, z: f.house.z });
+  if (key === 'boat') {
+    for (const f of trapped) out.push({ x: f.house.x, z: f.house.z });
+    if (!out.length) for (const t of g.towers) if (!t.done) out.push({ x: t.x, z: t.z });
+  }
+  if (key === 'bridge' && g.flooded?.length) { const c = g.route[g.flooded[0]]; if (c) out.push({ x: c.x, z: c.z }); }
+  if ((key === 'pump' || key === 'garden') && g.inflow) out.push({ x: g.inflow.x, z: g.inflow.z });
+  return out.slice(0, marks.length);
+}
+let markAt = [];
+function showMarks(t) {
+  markAt = mode === 'play' && choice && choice.key !== 'decoy' && !g.over ? suggestions(choice.key) : [];
+  marks.forEach((m, k) => {
+    const p = markAt[k];
+    m.visible = !!p;
+    if (!p) return;
+    m.position.set(p.x, groundAt(g.sim, p.x, p.z) + 0.12, p.z);
+    m.scale.setScalar(reduceMotion ? 1 : 1 + 0.12 * Math.sin(t * 4));
+  });
+}
+const markNear = (e) => markAt.find((p) => { const s = toScreen(world, p.x, groundAt(g.sim, p.x, p.z), p.z); return Math.hypot(s.x - e.clientX, s.y - e.clientY) < 34; });
+
 // lines (walls, drains, bridges) are built from a start to an end: drag, or click the start and then the end.
 // lineFrom: the start, after the first click. dragFrom: where the pointer went down. lastPick: the last map point
 // under the pointer while it is down, used when it is released off the map (over the notebook, off the canvas).
@@ -721,13 +846,12 @@ scene.addEventListener('pointermove', (e) => {
     return zoomAt(pinch.zoom * (d / pinch.d), (a.x + b.x) / 2, (a.y + b.y) / 2);
   }
   if (mode === 'play' && !dragFrom && e.pointerType === 'mouse') hoverDoodle(e);
-  if (mode !== 'play' || !choice) return (ghost.visible = false);
+  if (mode !== 'play' || !choice) return hidePreview();
   const p = onMap(e) ? pickFor(e) : null;
   if (p && dragFrom) lastPick = p;
-  ghost.visible = !!p;
-  if (p) ghost.position.set(p.x, p.y + 0.15, p.z);
-  const from = dragFrom && !secondClick ? dragFrom : lineFrom;
-  if (from && p && isLineTool()) drawGhostLine(from, p);
+  const from = isLineTool() ? (dragFrom && !secondClick ? dragFrom : lineFrom) : null;
+  if (!p) return lineFrom || dragFrom ? null : hidePreview(); // off the map: keep a half-drawn line where it was
+  preview(p, from, e.clientX, e.clientY, e.pointerType === 'touch');
 });
 // ---- turning and zooming the ward: right-drag or two fingers turn, the wheel or a pinch zooms (at the pointer),
 // Q / E turn by 45 degrees, + / - zoom, 0 resets; the three view buttons do the same for touch and keyboard ----------
@@ -783,7 +907,7 @@ function familyAt(e) {
 // the practice's guide posts stand 2.5 m tall: a click anywhere on one (its top hits the ground behind it, and after a
 // Q/E turn that lands off to the side) means its foot
 function postAt(e) {
-  if (!tutorial || tutorial.step === 'free' || !posts?.visible || !isLineTool()) return null;
+  if (!tutorial || !posts?.visible || !choice) return null; // a click anywhere on a post means its foot
   for (const m of posts.children) {
     const foot = groundAt(g.sim, m.position.x, m.position.z);
     const a = toScreen(world, m.position.x, foot, m.position.z), b = toScreen(world, m.position.x, foot + 5, m.position.z);
@@ -793,6 +917,8 @@ function postAt(e) {
   return null;
 }
 const pickFor = (e) => {
+  const m = !lineFrom && markNear(e);
+  if (m) return { ...m, y: groundAt(g.sim, m.x, m.z) };
   const f = familyAt(e);
   return f ? { x: f.house.x, z: f.house.z, y: groundAt(g.sim, f.house.x, f.house.z) } : postAt(e) || pick(world, e.clientX, e.clientY);
 };
@@ -807,7 +933,7 @@ scene.addEventListener('pointerdown', (e) => {
     if (touches.size === 2) {
       // a second finger: this is a pinch or a twist, not a build
       dragFrom = null;
-      ghost.visible = false;
+      hidePreview();
       const [a, b] = [...touches.values()];
       pinch = { d: Math.hypot(b.x - a.x, b.y - a.y), a: Math.atan2(b.y - a.y, b.x - a.x), zoom: world.view.zoom, yaw: world.view.yaw };
       return;
@@ -828,6 +954,7 @@ scene.addEventListener('pointerdown', (e) => {
   capture(e);
   secondClick = !!lineFrom && isLineTool();
   dragFrom = lastPick = p;
+  preview(p, isLineTool() ? (secondClick ? lineFrom : p) : null, e.clientX, e.clientY, e.pointerType === 'touch'); // a tap shows the ghost too
 });
 scene.addEventListener('contextmenu', (e) => mode === 'play' && e.preventDefault()); // right-click cancels a line instead
 const endTouch = (e) => {
@@ -845,10 +972,12 @@ scene.addEventListener('pointerup', (e) => {
   const down = dragFrom;
   dragFrom = null;
   const b = (onMap(e) && pickFor(e)) || lastPick || down;
-  if (!isLineTool()) return place(down, null, e);
+  if (!isLineTool()) return tryPlace(down, null, e);
   const a = secondClick ? lineFrom : down;
   if (Math.hypot(b.x - a.x, b.z - a.z) < 1.5) {
-    // a click, not a drag: this is the start. The preview follows the pointer until the second click.
+    // a click, not a drag: this is the start. The preview follows the pointer until the second click. A wall clicked
+    // in the hospital's zone needs no end: it is laid round that side at once.
+    if (!secondClick && check(g, choice.key, a, a).arc) return tryPlace(a, a, e);
     if (!secondClick) {
       lineFrom = a;
       hud.toast('Now click where it ends. Esc or right-click cancels.');
@@ -856,12 +985,12 @@ scene.addEventListener('pointerup', (e) => {
     return;
   }
   lineFrom = null;
-  hideLine();
-  place(a, b, e);
+  if (!tryPlace(a, b, e)) hidePreview();
 });
 
 scene.addEventListener('lostpointercapture', (e) => e.pointerType === 'touch' && endTouch(e));
-scene.addEventListener('pointercancel', (e) => (endTouch(e), (turn = null), (dragFrom = null), lineFrom || hideLine())); // a touch taken over by the browser drops the drag
+scene.addEventListener('pointercancel', (e) => (endTouch(e), (turn = null), (dragFrom = null), lineFrom || hidePreview())); // a touch taken over by the browser drops the drag
+scene.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && !dragFrom && !lineFrom && hidePreview());
 
 // keyboard placement: arrows move the ring (starting at the hospital), Enter places; lines take two Enters
 let kbAt = null, kbFrom = null;
@@ -875,15 +1004,20 @@ scene.addEventListener('keydown', (e) => {
     kbAt = { x: Math.min(62, Math.max(1, kbAt.x + d[0])), z: Math.min(62, Math.max(1, kbAt.z + d[1])) };
   } else {
     if (g.ink < inkCost(choice.key)) return hud.toast('Not enough ink yet. It refills every second.');
+    if (!ghost.visible && !kbFrom && markAt[0]) {
+      // Enter at once: the best suggested spot (a wall there is laid round the hospital in one go)
+      kbAt = { ...markAt[0] };
+      const p = { ...kbAt, y: groundAt(g.sim, kbAt.x, kbAt.z) }, at = toScreen(world, p.x, p.y, p.z);
+      if (!isLineTool() || check(g, choice.key, p, p).arc) return void tryPlace(p, isLineTool() ? p : null, { clientX: at.x, clientY: at.y });
+      return (kbFrom = p), showKbCursor(), hud.toast('Now move to where the line ends and press Enter.');
+    }
     if (!ghost.visible) return showKbCursor(); // first show where it will go
     let p = { ...kbAt, y: groundAt(g.sim, kbAt.x, kbAt.z) };
-    const isLine = choice.key !== 'decoy' && DRAWABLES[choice.key].shape === 'line';
-    if (isLine && !kbFrom) return (kbFrom = p, hud.toast('Now move to where the line ends and press Enter.'));
-    if (isLine && Math.hypot(p.x - kbFrom.x, p.z - kbFrom.z) < 1.5) return hud.toast('Move the ring with the arrow keys to where the line ends, then press Enter. Esc cancels.');
+    const isLine = isLineTool();
+    if (isLine && !kbFrom && !check(g, choice.key, p, p).arc) return (kbFrom = p, hud.toast('Now move to where the line ends and press Enter.'));
+    if (isLine && kbFrom && Math.hypot(p.x - kbFrom.x, p.z - kbFrom.z) < 1.5) return hud.toast('Move the ring with the arrow keys to where the line ends, then press Enter. Esc cancels.');
     const at = toScreen(world, p.x, p.y, p.z);
-    place(isLine ? kbFrom : p, isLine ? p : null, { clientX: at.x, clientY: at.y });
-    kbFrom = null;
-    hideLine();
+    if (tryPlace(isLine ? kbFrom || p : p, isLine ? p : null, { clientX: at.x, clientY: at.y })) kbFrom = null;
     return;
   }
   showKbCursor();
@@ -899,24 +1033,34 @@ function screenStep(key) {
   return [Math.round(x), Math.round(z)];
 }
 function showKbCursor() {
-  const y = groundAt(g.sim, kbAt.x, kbAt.z);
-  ghost.visible = true;
-  ghost.position.set(kbAt.x, y + 0.15, kbAt.z);
-  if (kbFrom) drawGhostLine(kbFrom, { ...kbAt, y });
+  const p = { ...kbAt, y: groundAt(g.sim, kbAt.x, kbAt.z) }, at = toScreen(world, p.x, p.y, p.z);
+  preview(p, isLineTool() ? kbFrom : null, at.x, at.y, false);
 }
 
-function drawGhostLine(a, b) {
-  if (!choice || choice.key === 'decoy' || DRAWABLES[choice.key].shape !== 'line') return;
-  const cells = lineCells(a, b).slice(0, GHOST_MAX);
-  cells.forEach((c, k) => ghostPos.setXYZ(k, c.x, groundAt(g.sim, c.x, c.z) + 0.3, c.z));
-  ghostPos.needsUpdate = true;
-  ghostLine.geometry.setDrawRange(0, cells.length);
-  // its length (in the same metres as the build message: one cell, one metre) and its ink cost, by the line's end
+function drawGhostLine(c) {
+  const segs = c.arc ? c.arc.slice(1).map((q, k) => [c.arc[k], q]) : [[c.a, c.b || c.a]];
+  const seen = new Set(), cells = [];
+  for (const [p, q] of segs) for (const cell of lineCells(p, q)) if (!seen.has(`${cell.x},${cell.z}`) && cells.length < GHOST_MAX) (seen.add(`${cell.x},${cell.z}`), cells.push(cell));
+  cells.forEach((cell, k) => {
+    tileAt.position.set(cell.x, groundAt(g.sim, cell.x, cell.z) + 0.25, cell.z);
+    tileAt.updateMatrix();
+    ghostLine.setMatrixAt(k, tileAt.matrix);
+  });
+  ghostLine.count = cells.length;
+  ghostLine.instanceMatrix.needsUpdate = true;
+  ghostLine.visible = true;
+  // a drain: an arrow on its middle, pointing the way the water will run
+  flowArrow.visible = !!c.flow;
+  if (c.flow) {
+    const { from, to } = c.flow, mx = (from.x + to.x) / 2, mz = (from.z + to.z) / 2;
+    flowArrow.position.set(mx, groundAt(g.sim, mx, mz) + 1, mz);
+    flowArrow.rotation.set(0, Math.atan2(-(to.z - from.z), to.x - from.x), 0);
+  }
+  // its length (one cell, one metre, as the build message says) and its ink cost, by the line's end
   const end = cells.at(-1), at = toScreen(world, end.x, groundAt(g.sim, end.x, end.z) + 1.2, end.z);
   lineLen.textContent = `${cells.length} m, ${inkCost(choice.key)} ink`;
   lineLen.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, -100%)`;
   lineLen.hidden = false;
-  ghostLine.visible = true;
 }
 
 // the Monsoon AI remembers which side of the hospital you defend, across games (see director.js)
@@ -928,7 +1072,21 @@ function remember(key, at) {
   store.set('dm-habits', JSON.stringify(h));
   if (g.dir) g.dir.habits = h;
 }
-function place(a, b, e) {
+// a click on a red spot builds nothing and spends no ink: it says why, and the tool stays picked
+function tryPlace(a, b, e) {
+  const c = choice, v = check(g, c.key, a, b);
+  if (!v.ok) {
+    hud.toast(`${v.why}.`, 3500);
+    sfx.miss?.();
+    return false;
+  }
+  if (v.a) a = { ...a, ...v.a }; // snapped: to a family's house, the water, the road
+  if (b && v.b) b = { ...b, ...v.b };
+  if (v.job) a = { ...a, job: v.job };
+  place(a, b, e, v);
+  return true;
+}
+function place(a, b, e, v = {}) {
   const c = choice;
   const miss = practiceMiss(c.key, a, b);
   if (miss) return (kbFrom = null), hud.toast(miss, 5000); // nothing is built, so no ink is spent: place it again
@@ -936,14 +1094,13 @@ function place(a, b, e) {
   const { mesh, note } = build(g, c.key, a, b, c.strength, c.strokes);
   note.includes('Combo!') ? sfx.combo() : c.key === 'boat' || c.key === 'drain' ? sfx.splash() : sfx.build();
   const name = c.key === 'decoy' ? `Your ${c.label}` : DRAWABLES[c.key].name;
-  hud.toast(`<b>${name}</b>: ${note}.`);
+  hud.toast(`<b>${name}</b>: ${note}.${v.far ? ' <b>It is too far from the hospital to protect it:</b> to guard it, draw a wall inside the yellow zone next to the flashing sign.' : ''}`);
   flyInk(e.clientX, e.clientY, mesh, pad.snapshot());
   stickOn(g.built.at(-1), c.strokes?.length ? cropInk(c.strokes) : pad.snapshot());
   pad.clear();
   choice = null;
   kbFrom = lineFrom = null;
-  hideLine();
-  ghost.visible = false;
+  hidePreview();
   scene.classList.remove('placing');
   tutorialStep('placed', c);
   if (intro?.key === c.key) intro.next();
@@ -1017,7 +1174,7 @@ function stickOn(obj, src) {
   const el = Object.assign(new Image(), { src, className: 'doodle-sticker', alt: '' });
   el.setAttribute('aria-hidden', 'true');
   document.body.append(el);
-  stickers.push({ el, obj, until: performance.now() + 3000 });
+  stickers.push({ el, obj, until: performance.now() + 2300 }); // seen for 2 s, then it fades: it never sits over a tag for long
 }
 function tickStickers() {
   const now = performance.now();
@@ -1233,9 +1390,10 @@ function freePlay() {
   let n = 0;
   tutorial.timer = setInterval(() => !paused && !g.over && burst(++n % 2 ? g.level.hollow : g.level.flood), 20000);
   coach(
-    `<b>Free practice.</b> Every tool works here, and a cloudburst arrives every 20 seconds.</p><ul class="coach-tools">${EXTRA_TOOLS.map((k) => `<li><b>${DRAWABLES[k].name}</b> (${DRAWABLES[k].hint.toLowerCase()}): ${DRAWABLES[k].does}</li>`).join('')}</ul><p>Press Esc when you're done.`,
+    `<b>Free practice.</b> Every tool works here, and a cloudburst arrives every 20 seconds.</p><ul class="coach-tools">${EXTRA_TOOLS.map((k) => `<li><b>${DRAWABLES[k].name}</b> (${DRAWABLES[k].hint.toLowerCase()}): ${DRAWABLES[k].does}</li>`).join('')}</ul><p>When you're done, start the first real ward (also in the Esc menu).`,
     null,
-    { label: 'Got it', run: () => (($('coach').hidden = true), clearSpot()) },
+    { label: 'Keep practising', run: () => (($('coach').hidden = true), clearSpot()) },
+    { label: 'Done: start Ward 1', run: endTutorial },
   );
 }
 
@@ -1314,7 +1472,7 @@ const events = {
       hud.toast('<b>Power cut.</b> The substation flooded and the ward has gone dark. Hospitals run on backup diesel; homes do not.', 6000);
     }
     if (what === 'unclog') { showFoam(false); hud.toast('<b>Drain cleared.</b> The water can flow out again.'); }
-    if (what === 'delivered') sfx.saved(), hud.toast(`<b>Medicine delivered to ${s.name}.</b>`);
+    if (what === 'delivered') sfx.saved(), hud.toast(`<b>Medicine delivered to ${s.name}.</b>`), showGoals(); // the goal count moves with the tower's tag
   },
   over: (r) => {
     const ward = g; // only if the player is still on this ward (not restarted or back at the title)
@@ -1391,7 +1549,7 @@ function play(i) {
   $('scene').tabIndex = 0;
   $('scene').setAttribute('aria-label', '3D map of the ward. Click or drag here to place what you drew, or use the arrow keys and Enter.');
   kbAt = kbFrom = lineFrom = null;
-  hideLine();
+  hidePreview();
   $('title').hidden = $('result').hidden = true;
   $('paper').hidden = $('doodles').hidden = true; // the wards paint their own stormy sky
   $('hud').hidden = false;
@@ -1416,6 +1574,7 @@ function startCards(lv, remembers) {
   const cards = [
     lv.taunt && `<b>Monsoon AI:</b> “${lv.taunt}${remembers}”`,
     first && jobHtml(lv),
+    lv.twists?.some((t) => t.clog) && '<b>Lake foam blocks drains.</b> When white foam piles up on the drain, <b>click it</b> to clear it, or the water has nowhere to go.',
     lv.blurb && `${lv.blurb}${!first && lv.newTools?.length ? ` <b>New here: ${toolNames(lv.newTools).join(' and ')}.</b>` : ''}${!first && lv.goal ? ` <b>Your job here:</b> ${lv.goal.text.replace(/^./, (c) => c.toLowerCase())}, and keep the hospital dry.` : ''}`,
   ].filter(Boolean);
   g.paused = true;
@@ -1541,17 +1700,19 @@ function startCountdown() {
 // the countdown digit goes where nothing needs reading: the first of a few spots clear of the hospital, the substation
 // and every family tag (in the middle it sat on the hospital at the start of a ward)
 const COUNT_SPOTS = [[0.5, 0.42], [0.25, 0.4], [0.75, 0.4], [0.5, 0.68], [0.25, 0.68], [0.75, 0.68]];
+// a spot on the map (never the notebook, the status bar or the Monsoon AI strip), as screen x, y
 function countSpot() {
-  if (!g || mode !== 'play') return COUNT_SPOTS[0];
+  const f = world.free || { left: 0, top: 0, right: innerWidth, bottom: innerHeight }, at = ([fx, fy]) => [f.left + fx * (f.right - f.left), f.top + fy * (f.bottom - f.top)];
+  if (!g || mode !== 'play') return at(COUNT_SPOTS[0]);
   const pts = [g.level.hospital, g.level.substation].filter(Boolean).map((o) => toScreen(world, o.x, groundAt(g.sim, o.x, o.z) + 1.5, o.z));
   for (const t of hud.tags.values()) { const r = !t.hidden && t.getBoundingClientRect(); if (r?.width) pts.push({ x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }); }
-  return COUNT_SPOTS.find(([fx, fy]) => pts.every((q) => Math.abs(q.x - fx * innerWidth) > 110 || Math.abs(q.y - fy * innerHeight) > 100)) || COUNT_SPOTS[0];
+  return COUNT_SPOTS.map(at).find(([x, y]) => pts.every((q) => Math.abs(q.x - x) > 110 || Math.abs(q.y - y) > 100)) || at(COUNT_SPOTS[0]);
 }
 function showCount(text) {
   const el = $('countdown');
   el.hidden = !text;
   el.textContent = text;
-  if (text) { const [fx, fy] = countSpot(); el.style.left = `${fx * 100}%`; el.style.top = `${fy * 100}%`; }
+  if (text) { const [x, y] = countSpot(); el.style.left = `${x}px`; el.style.top = `${y}px`; }
   el.classList.remove('tick');
   void el.offsetWidth; // restart the pop for each number
   el.classList.add('tick');
@@ -1613,20 +1774,22 @@ function showResult(r) {
   const key = `dm-stars-${r.level.id}`;
   const best = got > (+store.get(key) || 0); // read before it is overwritten
   store.set(key, Math.max(got, +store.get(key) || 0));
-  const caughtN = r.groups.filter((f) => f.state === 'caught').length, under = r.safe * 2 < r.total;
+  // one rule everywhere: home, rescued or on a roof is safe (the people count, the star and the list agree); anyone the
+  // water caught, or still waiting for help when the storm ended, was left behind
+  const caughtN = r.groups.filter((f) => !SAFE.includes(f.state)).length, under = r.safe * 2 < r.total;
   const starLines = [
     r.why === 'hospital' ? 'The hospital stayed open (it flooded)' : 'The hospital stayed open and half the people were safe',
     // say why the cross is there, so "everyone safe" and "left behind" never seem to disagree
-    caughtN ? `Nobody was left behind (${caughtN} ${caughtN > 1 ? 'families were' : 'family was'} caught by the water)` : under ? 'Nobody was left behind (needs half the people safe)' : 'Nobody was left behind',
+    caughtN ? `Nobody was left behind (${caughtN} ${caughtN > 1 ? 'families were' : 'family was'} not reached in time)` : under ? 'Nobody was left behind (needs half the people safe)' : 'Nobody was left behind',
     r.stars[2] || !under ? r.level.goal.text : `${r.level.goal.text} (needs half the people safe)`,
   ];
   const starSpans = [0, 1, 2].map((k) => `<span class="star${r.stars[k] ? ' got' : ''}" style="--d:${200 + k * 140}ms">${r.stars[k] ? '★' : '☆'}</span>`).join('');
   $('result-stars').innerHTML = `<span aria-hidden="true">${starSpans}</span><span class="sr-only">${got} of 3 stars.</span>
     <small>You vs the Monsoon AI: ${r.stars.map((ok, k) => `${ok ? '✓' : '✗'} ${starLines[k]}`).join(' · ')}</small>`;
   $('result-stars').classList.toggle('best', best);
-  const fate = { home: 'stayed dry', safe: 'rescued', roof: 'rode out the storm on their roof', waiting: 'waiting on the roof for rescue teams', caught: 'had to be rescued after the storm' };
+  const fate = { home: 'stayed dry (safe)', safe: 'rescued (safe)', roof: 'on their roof (safe, not yet rescued)', waiting: 'still waiting for help when the storm ended (not safe)', caught: 'caught by the water (not safe)' };
   $('result-families').innerHTML = r.groups
-    .map((f) => `<li class="${f.state === 'caught' ? 'lost' : ''}"><b>${f.house.family}</b>: ${fate[f.state] || f.state}</li>`)
+    .map((f) => `<li class="${SAFE.includes(f.state) ? '' : 'lost'}"><b>${f.house.family}</b>: ${fate[f.state] || f.state}</li>`)
     .join('');
   $('result-title').textContent =
     r.why === 'hospital' ? `${r.safe} of ${r.total} people safe, but the hospital flooded` : r.safe === r.total ? `${r.level.name} came through` : `${r.safe} of ${r.total} people kept safe`;
@@ -1639,7 +1802,7 @@ function showResult(r) {
   $('result-sub').textContent =
     !got ? `No stars yet. To earn one: ${needs[0]}.`
       : got === 3 ? (last ? `Across all three wards you kept ${totals.safe} of ${totals.total} people safe and avoided about ${hud.rupees(totals.saved)} of damage.` : 'Three stars: you beat the Monsoon AI in this ward.')
-      : `${got} of 3 stars. ${needs.length > 1 ? 'Two more' : 'One more'}: ${needs.join(', and ')}.`;
+      : `${needs.length > 1 ? 'Two more stars' : 'One more star'}: ${needs.join(', and ')}.`; // the stars above already say how many
   const avg = totals.drawings ? totals.ms / totals.drawings : 0;
   $('result-stats').innerHTML = [
     [`${r.safe} of ${r.total}`, 'people safe'],
@@ -2012,7 +2175,7 @@ function bolt(x, y, page) {
 function skyBolt() {
   const y = Math.max(0, ...['#hud .status', '#sv-compass'].map((q) => document.querySelector(q)).filter((e) => e?.getClientRects().length).map((e) => e.getBoundingClientRect().bottom)) + 8;
   if (y + 168 > innerHeight * 0.45) return;
-  const r = Math.random(), x = innerWidth * (r < 0.5 ? 0.1 + r * 0.4 : 0.7 + (r - 0.5) * 0.4);
+  const r = Math.random(), x = scene.clientWidth * (r < 0.5 ? 0.1 + r * 0.4 : 0.7 + (r - 0.5) * 0.4); // the map's width: never over the notebook
   bolt(x, y, true);
 }
 function titleFrame(dt) {
@@ -2342,23 +2505,31 @@ const place3 = (el, x, y, z, pri = el.classList.contains('trapped') ? 2 : 0) => 
   el.hh ||= el.offsetHeight;
   tagsNow.push({ el, pri, ...toScreen(world, x, y, z) });
 };
+const leaders = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+leaders.id = 'tag-leaders';
+leaders.innerHTML = '<path/>';
+$('labels').prepend(leaders);
 function layTags() {
   const f = world.free || { left: 0, top: 0, right: innerWidth, bottom: innerHeight }, done = [];
+  let d = '';
   tagsNow.sort((a, b) => b.pri - a.pri);
   for (const t of tagsNow) {
-    const { half, hh: h } = t.el, x = Math.min(f.right - half, Math.max(f.left + half, t.x)), lo = f.top + h + 4, hi = f.bottom - 4; // y is the tag's bottom edge
-    // the nearest free row, above or below (stepping only up, then only down, left seven trapped families' tags
-    // stacked under each other at Silk Board on a phone)
-    const y0 = Math.min(hi, Math.max(lo, t.y)), free = (y) => !done.some((d) => Math.abs(d.x - x) < d.half + half - 8 && Math.abs(d.y - y) < h + 2);
-    let y = y0;
-    for (let k = 1; k <= 10 && !free(y); k++) {
-      const up = y0 - k * (h + 3), down = y0 + k * (h + 3);
-      if (up >= lo && free(up)) y = up;
-      else if (down <= hi && free(down)) y = down;
-    }
-    done.push({ x, y, half });
+    const { half, hh: h } = t.el, lo = f.top + h + 4, hi = f.bottom - 4; // y is the tag's bottom edge, x its middle
+    const x0 = Math.min(f.right - half, Math.max(f.left + half, t.x)), y0 = Math.min(hi, Math.max(lo, t.y));
+    // the nearest spot clear of every tag already laid: straight above or below the house first, then a little to the side
+    const free = (x, y) => y >= lo && y <= hi && x >= f.left + half && x <= f.right - half && !done.some((o) => Math.abs(o.x - x) < o.half + half - 4 && Math.abs(o.y - y) < Math.max(o.h, h) + 2);
+    let x = x0, y = y0;
+    search: for (let k = 1; k <= 12 && !free(x, y); k++)
+      for (const [dx, dy] of [[0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1], [-1, 0], [1, 0]]) {
+        const cx = x0 + dx * k * half * 0.6, cy = y0 + dy * k * (h + 3);
+        if (free(cx, cy)) { x = cx; y = cy; break search; }
+      }
+    done.push({ x, y, half, h });
     t.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+    // a tag moved off its house keeps a thin line back to it, so it always reads as that house's
+    if (Math.hypot(x - t.x, y - t.y) > 12) d += `M${x.toFixed(0)} ${(y - 2).toFixed(0)}L${t.x.toFixed(0)} ${t.y.toFixed(0)}`;
   }
+  if (leaders.firstChild.getAttribute('d') !== d) leaders.firstChild.setAttribute('d', d);
   tagsNow.length = 0;
 }
 let goalText = '';
@@ -2369,6 +2540,27 @@ $('goal-more').onclick = () => {
 };
 // the three stars as goals during play, each filled while it is being met (the endless storm has its one goal)
 const GOAL_LINES = ['Hospital open, half the people safe', 'Nobody left behind'];
+// a short to-do list at the top of the notebook, most urgent first: who needs help now, the hospital, the foam, the job
+let todoText = '';
+function showTodo() {
+  const items = [], rescue = (k) => g.level.tools.includes(k);
+  for (const f of g.groups.filter((o) => o.state === 'stranded' || o.state === 'rising').sort((a, b) => a.wait - b.wait)) {
+    const tools = f.state === 'rising' || f.house.kind === 'bus' ? ['boat'] : ['ladder', 'boat', 'bridge'].filter(rescue);
+    items.push(`<b>${f.house.family}</b> ${isAre(f.house.family) === 'are' ? 'need' : 'needs'} ${orList(tools.map((k) => withA(DRAWABLES[k].name.toLowerCase())))} <span class="secs">${Math.ceil(f.wait)} s</span>`);
+  }
+  if (g.inflow && g.hospital > 0 && !g.over) items.push('<b>Hospital:</b> wall off or drain the side with the flashing sign');
+  if (g.sim.clog) items.push('<b>Foam</b> is blocking the drain: click it');
+  const s = g.level.substation;
+  if (s && !g.powerCut && !g.built.some((o) => o.guards)) items.push('<b>Substation:</b> draw a drain that starts or ends in its blue circle');
+  if (g.flooded.length && g.level.route) items.push('<b>Ambulance road:</b> lay a footbridge over the striped part');
+  const tower = g.towers.find((t) => !t.done);
+  if (tower) items.push(`<b>Medicine</b> to ${tower.name}: draw a boat`);
+  const html = items.slice(0, 3).map((t) => `<li>${t}</li>`).join('');
+  if (html === todoText) return;
+  todoText = html;
+  $('todo').innerHTML = html;
+  $('todo').hidden = !html;
+}
 function showGoals() {
   const job = jobStatus(g), stars = g.level.endless ? null : liveGoals(g);
   const lines = stars ? [...GOAL_LINES, `${g.level.goal.text}${job ? ` (${job})` : ''}`].map((t, k) => [t, stars[k]]) : [[`${g.level.goal.text} (${job})`, true]];
@@ -2419,7 +2611,7 @@ function frame(now) {
     hud.showStatus(g);
     const canUndo = !tutorial && !demo && !g.over && g.built.length > 0 && g.sim.time - g.built.at(-1).at <= UNDO_WINDOW;
     if ($('undo-build').hidden === canUndo) $('undo-build').hidden = !canUndo;
-    const small = innerWidth < 600; // a phone: short tags, and a calm family's tag only once water reaches their door
+    const small = innerWidth < 600; // a phone: short tags
     for (const f of g.groups) {
       // every family carries a tag, so players always know who they are protecting
       const name = f.house.family, nm = small ? name.replace(/^The /, '') : name, c = small ? '' : ':';
@@ -2436,10 +2628,13 @@ function frame(now) {
         p.position.y = help ? Math.abs(Math.sin(world.time * 6 + k * 1.3)) * 0.3 : 0;
         if (!reduceMotion) animatePerson(p, world.time, help ? 'help' : 'idle'); // waving arms say 'help' without the tag
       });
-      const el = hud.tag(name, text, TAG_CLASS[f.state] || 'caught');
-      const calm = small && (f.state === 'safe' || (f.state === 'home' && g.sim.water[idx(Math.round(f.house.x), Math.round(f.house.z))] < 0.08));
-      if (el.hidden !== calm) el.hidden = calm;
-      if (!calm) place3(el, f.house.x + 1.5, groundAt(g.sim, f.house.x, f.house.z) + 4.2, f.house.z + 1.5);
+      // a calm family is a small icon with its head count; the full tag (name and countdown) only while they need help,
+      // so the tags that matter never sit under a pile of calm ones
+      const calm = f.state !== 'stranded' && f.state !== 'rising';
+      const el = hud.tag(name, calm ? String(f.n) : text, `${TAG_CLASS[f.state] || 'caught'}${calm ? ' icon' : ''}`);
+      if (calm && el.getAttribute('aria-label') !== text) el.setAttribute('aria-label', text);
+      else if (!calm && el.hasAttribute('aria-label')) el.removeAttribute('aria-label');
+      place3(el, f.house.x + 1.5, groundAt(g.sim, f.house.x, f.house.z) + 4.2, f.house.z + 1.5);
     }
     // the ward's job, on the map and in the goal line
     const s = g.level.substation;
@@ -2452,7 +2647,14 @@ function frame(now) {
       const from = toScreen(world, g.inflow.x, iy, g.inflow.z), to = toScreen(world, hp.x, groundAt(g.sim, hp.x, hp.z), hp.z);
       el.style.setProperty('--a', `${Math.atan2(to.y - from.y, to.x - from.x).toFixed(2)}rad`);
       place3(el, g.inflow.x, iy + 1.2, g.inflow.z, 3);
-    } else hud.untag('inflow');
+      // the side the water comes in from, outlined, and the zone where a wall guards it
+      const ang = Math.atan2(g.inflow.z - hp.z, g.inflow.x - hp.x), hy = groundAt(g.sim, hp.x, hp.z) + 0.1;
+      for (const m of [zone, zoneEdge]) (m.visible = true), m.position.set(hp.x, hy, hp.z), (m.rotation.y = -ang);
+    } else {
+      hud.untag('inflow');
+      zone.visible = zoneEdge.visible = false;
+    }
+    showMarks(now / 1000);
     if (g.sim.clog) {
       const c = g.sim.clog;
       place3(hud.tag('foam', 'Foam! Click to clear', 'trapped'), c.x, groundAt(g.sim, c.x, c.z) + 2.4, Math.min(c.z, 61));
@@ -2460,6 +2662,8 @@ function frame(now) {
     layTags();
     if (road.length) syncRoute();
     if (g.level.goal) showGoals();
+    if (!tutorial && !g.level.practice) showTodo();
+    else if (todoText) ((todoText = ''), ($('todo').hidden = true));
     if (idle > IDLE_PLAY) toTitle();
   } else if (mode === 'result' && idle > IDLE_RESULT) toTitle();
   for (const c of clouds) {

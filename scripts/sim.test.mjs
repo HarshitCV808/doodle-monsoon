@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createSim, step, totalWater, addBlock, idx, N, depthAt } from '../src/sim.js';
 import { LEVELS, PRACTICE, ENDLESS } from '../src/levels.js';
 import { runBaseline, freshLevel, stormStep, unclog, addSink, TICK } from '../src/storm.js';
-import { lineCells, wardStars, familyTick, snapshot, changes, undoLast, forecastSub, update } from '../src/game.js';
+import { lineCells, wardStars, familyTick, snapshot, changes, undoLast, forecastSub, update, hospitalWall, check } from '../src/game.js';
 import { createDirector, directorStep } from '../src/director.js';
 
 // 1. Flow conserves water (no rain, no sinks).
@@ -202,6 +202,44 @@ for (const lv of LEVELS) {
   const g2 = mk(); g2.sim = createSim(lv); g2.level = freshLevel(LEVELS[0]);
   addSink(g2.sim, s.x, s.z, 3, 2, Infinity);
   assert.ok(forecastSub(g2).dry, 'an outlet on the substation keeps it dry');
+}
+
+// 3d. Ward 3 paces its calls for help: never more than two families in danger at once, new calls 8 s apart.
+{
+  const lv = freshLevel(LEVELS[2]), sim = createSim(lv);
+  const g = { level: lv, sim, dir: createDirector(lv), events: {}, pumps: [], built: [], boats: [], combos: [], route: [], covered: new Set(), flooded: [], towers: (lv.towers || []).map((t) => ({ ...t, done: false })), hospital: 0, ink: 0, damage: 0, series: [], acc: 0, powerCut: false, baseline: { damage: 0, cum: [0], series: [] }, groups: lv.houses.map((h) => ({ house: h, n: h.people, state: 'home', wait: 0 })) };
+  const calls = [];
+  let most = 0;
+  g.events.family = (f, ev) => ev === 'stranded' && calls.push(g.sim.time);
+  while (!g.over) {
+    update(g, 0.05);
+    most = Math.max(most, g.groups.filter((f) => f.state === 'stranded' || f.state === 'rising').length);
+  }
+  assert.ok(calls.length >= 2, `Ward 3 still asks for help (${calls.length} calls)`);
+  assert.ok(most <= 2, `at most two families in danger at once (${most})`);
+  assert.ok(calls.every((t, k) => !k || t - calls[k - 1] >= 8 - 1e-6), `calls at least 8 s apart (${calls.map((t) => t.toFixed(0)).join(', ')})`);
+}
+
+// 3e. A wall drawn next to the hospital guards that whole side (a half ring, plus the yard drains): reacting to the
+// flashing sign with such walls keeps the Ward 2 and Ward 3 hospitals open, while doing nothing floods them.
+for (const L of [LEVELS[1], LEVELS[2]]) {
+  const mk = () => { const lv = freshLevel(L); return { level: lv, sim: createSim(lv), dir: createDirector(lv), events: {}, pumps: [], built: [], boats: [], combos: [], route: [], covered: new Set(), flooded: [], towers: (lv.towers || []).map((t) => ({ ...t, done: false })), hospital: 0, ink: 0, damage: 0, series: [], acc: 0, powerCut: false, baseline: { damage: 0, cum: [0], series: [] }, groups: lv.houses.map((h) => ({ house: h, n: h.people, state: 'home', wait: 0 })) }; };
+  const idle = mk();
+  while (!idle.over) update(idle, 0.05);
+  assert.ok(idle.hospital >= 100, `${L.id}: doing nothing floods the hospital`);
+  const g = mk(), hp = L.hospital, sides = [];
+  while (!g.over) {
+    update(g, 0.05);
+    if (!g.inflow || g.hospital <= 0 || sides.length >= 3) continue;
+    const at = { x: g.inflow.x, z: g.inflow.z }, hw = hospitalWall(g, at, null); // a wall drawn on the sign
+    assert.ok(hw && check(g, 'wall', at, at).arc, `${L.id}: a wall at the sign snaps round the hospital`);
+    if (sides.includes(hw.side)) continue;
+    sides.push(hw.side);
+    const cells = hw.pts.slice(1).flatMap((p, k) => lineCells(hw.pts[k], p)).map((c) => idx(c.x, c.z));
+    addBlock(g.sim, cells, 1.1);
+    if (sides.length <= 2) addSink(g.sim, hp.x, hp.z, 3.5, 0.03, Infinity); // what build() adds for a hospital wall (two at most)
+  }
+  assert.ok(g.hospital < 50, `${L.id}: walling the flashing side keeps the hospital open (meter ${g.hospital.toFixed(0)}, walls ${sides.join(', ')})`);
 }
 
 console.log('sim ok');

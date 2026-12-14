@@ -95,7 +95,8 @@ function tick(g) {
   for (const fam of g.groups) {
     // a first ward traps one family at a time at the start, so a new player is never asked for four rescues at once
     // (and after that, no two within `trapGap` seconds)
-    const queued = (g.sim.time < (level.oneAtATime || 0) && g.groups.some((o) => o.state === 'stranded')) || g.sim.time - (g.lastTrap ?? -1e9) < (level.trapGap || 0);
+    const queued = (g.sim.time < (level.oneAtATime || 0) && g.groups.some((o) => o.state === 'stranded')) || g.sim.time - (g.lastTrap ?? -1e9) < (level.trapGap || 0)
+      || g.groups.filter((o) => o.state === 'stranded' || o.state === 'rising').length >= (level.maxTrapped ?? Infinity);
     const ev = familyTick(fam, depthAt(sim, fam.house.x, fam.house.z), level, queued);
     if (ev === 'stranded') g.lastTrap = g.sim.time;
     if (ev) g.events.family?.(fam, ev);
@@ -181,7 +182,7 @@ function finish(g, why) {
     routeOpen: !floodedRoad(g).length,
     delivered: g.towers.filter((t) => t.done).length,
   };
-  r.stars = wardStars({ hospitalOpen: !g.hospitalFlooded && g.hospital < 100, safe, total, caught: g.groups.some((f) => f.state === 'caught'), goalMet: !!g.level.goal?.check(r) });
+  r.stars = wardStars({ hospitalOpen: !g.hospitalFlooded && g.hospital < 100, safe, total, caught: g.groups.some((f) => !SAFE.includes(f.state)), goalMet: !!g.level.goal?.check(r) });
   g.events.over?.(r);
 }
 
@@ -231,7 +232,7 @@ export const COMBOS = [
 export function familyTick(fam, d, level, queued = false) {
   if (fam.state === 'home' && d > STRANDED && !queued) {
     fam.state = 'stranded';
-    fam.wait = fam.house.wait ?? RESCUE_WAIT;
+    fam.wait = fam.house.wait ?? level.rescueWait ?? RESCUE_WAIT;
     return 'stranded';
   }
   if (fam.state === 'stranded') {
@@ -308,13 +309,25 @@ export function build(g, key, a, b, strength, strokes) {
   const extra = {}; // per-tool details that combos need later
 
   if (key === 'wall') {
-    const cells = lineCells(a, b);
+    // a wall drawn in the hospital's zone is laid as a half ring around that side of the hospital, and starts its yard
+    // drains: walled in, the rain that falls inside is pumped out instead of filling the yard
+    const hw = hospitalWall(g, a, b);
+    const segs = hw ? hw.pts.slice(1).map((p, k) => [hw.pts[k], p]) : [[a, b]];
+    const cells = [], seen = new Set(), meshCells = [];
+    for (const [p, q] of segs) {
+      const ang = Math.atan2(-(q.z - p.z), q.x - p.x);
+      for (const c of lineCells(p, q)) if (!seen.has(idx(c.x, c.z))) { seen.add(idx(c.x, c.z)); cells.push(c); meshCells.push({ ...c, y: y(c.x, c.z), angle: ang }); }
+    }
     const h = 1.1 * strength;
     extra.cells = cells.map((c) => idx(c.x, c.z));
     addBlock(sim, extra.cells, h);
-    const ang = Math.atan2(-(b.z - a.z), b.x - a.x);
-    mesh = O.wallMesh(cells.map((c) => ({ ...c, y: y(c.x, c.z), angle: ang })), h);
-    note = `${cells.length} m of sandbags, ${h.toFixed(1)} m high`;
+    mesh = O.wallMesh(meshCells, h);
+    if (hw) {
+      const hp = g.level.hospital, sump = Math.min(HOSP_SUMP * strength, HOSP_SUMP_MAX - (g.sump || 0));
+      if (sump > 0) (g.sump = (g.sump || 0) + sump), (extra.sump = sump), addSink(sim, hp.x, hp.z, 3.5, sump, Infinity);
+      extra.hospital = hw.side;
+      note = `${cells.length} m of sandbags round the ${hw.side} side of the hospital: it blocks water from that side, and the hospital's yard drains pump out the rain inside`;
+    } else note = `${cells.length} m of sandbags, ${h.toFixed(1)} m high`;
   } else if (key === 'drain') {
     const cells = lineCells(a, b);
     const first = cells[0], last = cells[cells.length - 1];
@@ -381,7 +394,8 @@ export function build(g, key, a, b, strength, strokes) {
     } else note = fam ? 'only a boat can reach the bus' : 'no family or road is close enough to use it';
   } else if (key === 'boat') {
     mesh = O.boatMesh();
-    const boat = { mesh, x: a.x, z: a.z, job: null, state: 'search', life: 40, strength };
+    const job = a.job || null; // clicked on a family or a tower: that one first
+    const boat = { mesh, x: a.x, z: a.z, job, state: job ? 'go' : 'search', life: 40, strength };
     g.boats.push(boat);
     mesh.userData.update = (m, t, dt) => sail(g, boat, dt);
     note = g.towers.length ? 'picks up trapped families first, then carries medicine to the towers' : 'goes to the nearest trapped family';
@@ -469,6 +483,7 @@ export function undoLast(g) {
   g.combos.length = u.combos;
   for (const [p, d] of u.bonus) p.left -= d;
   if (o.pump) g.pumps.splice(g.pumps.indexOf(o.pump), 1);
+  if (o.sump) g.sump -= o.sump;
   if (o.key === 'boat') g.boats.splice(g.boats.findIndex((b) => b.mesh === o.mesh), 1);
   g.built.pop();
   o.mesh.userData.update = null; // a removed boat must not sail on
@@ -488,6 +503,109 @@ function segDist(c, a, b) {
   const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz;
   const t = l2 ? Math.max(0, Math.min(1, ((c.x - a.x) * dx + (c.z - a.z) * dz) / l2)) : 0;
   return Math.hypot(c.x - a.x - t * dx, c.z - a.z - t * dz);
+}
+
+// ---- the hospital's zone: a wall drawn 3-10 m from the hospital guards that whole side ----
+export const HOSP_ZONE = [3, 10]; // m from the hospital's centre
+export const HOSP_R = 6; // m: the half ring's radius, just outside the building
+const HOSP_SUMP = 0.03, HOSP_SUMP_MAX = 0.06; // m/s of yard drains per hospital wall, and at most
+const SIDES = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
+export const sideName = (ang) => SIDES[((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8]; // +x is east, +z is south on the map
+export function hospitalWall(g, a, b) {
+  const hp = g.level?.hospital;
+  if (!hp) return null;
+  const m = b ? { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 } : a, d = Math.hypot(m.x - hp.x, m.z - hp.z);
+  if (d < HOSP_ZONE[0] || d > HOSP_ZONE[1]) return null;
+  const mid = Math.atan2(m.z - hp.z, m.x - hp.x), n = 6;
+  const pts = Array.from({ length: n + 1 }, (_, k) => {
+    const t = mid - Math.PI / 2 + (Math.PI * k) / n;
+    return { x: Math.min(N - 2, Math.max(1, Math.round(hp.x + Math.cos(t) * HOSP_R))), z: Math.min(N - 2, Math.max(1, Math.round(hp.z + Math.sin(t) * HOSP_R))) };
+  });
+  return { pts, side: sideName(mid), angle: mid };
+}
+
+// what a building stands on, so a line can't cut through one
+function buildingAt(g, c) {
+  const hp = g.level.hospital;
+  if (hp && Math.abs(c.x - hp.x) <= hp.w / 2 && Math.abs(c.z - hp.z) <= hp.d / 2) return 'the hospital';
+  if (g.towers.some((t) => Math.hypot(c.x - t.x, c.z - t.z) < 2)) return 'an apartment tower';
+  if (g.groups.some((f) => f.house.kind !== 'bus' && Math.hypot(c.x - f.house.x, c.z - f.house.z) < 1.3)) return 'a house';
+  return null;
+}
+
+// Where a tool would go and whether it will work there, before any ink is spent: the placing ghost shows it green or
+// red with the reason, and a click on a red spot builds nothing. a: the point under the pointer (or a line's start),
+// b: a line's end (null while choosing the start). Returns { ok, why, a, b, ...extras for the preview }.
+export function check(g, key, a, b = null) {
+  const sim = g.sim, hp = g.level.hospital;
+  const line = key === 'wall' || key === 'drain' || key === 'bridge';
+  if (key === 'decoy') return { ok: true, why: 'it floats, but it will not stop water', a };
+  if (line) {
+    if (key === 'wall') {
+      const hw = hospitalWall(g, a, b);
+      if (hw) return { ok: true, why: `guards the ${hw.side} side of the hospital`, a, b, arc: hw.pts };
+    }
+    if (key === 'bridge' && g.route.length) {
+      // snap each end onto the ambulance road when it is near, so the span lies along it
+      const snap = (p) => { let best = null, bd = 3; for (const c of g.route) { const d = Math.hypot(c.x - p.x, c.z - p.z); if (d < bd) (bd = d), (best = c); } return best ? { ...best } : p; };
+      a = snap(a);
+      if (b) b = snap(b);
+    }
+    const cells = b ? lineCells(a, b) : [a];
+    const hit = cells.map((c) => buildingAt(g, c)).find(Boolean);
+    if (hit) return { ok: false, why: `${key === 'drain' ? 'A drain' : key === 'wall' ? 'A wall' : 'A footbridge'} would cross ${hit}`, a, b };
+    if (key === 'drain' && b) {
+      const lowEnd = groundAt(sim, a.x, a.z) < groundAt(sim, b.x, b.z) ? a : b;
+      const sub = g.level.substation, near = sub && [a, b].some((c) => Math.hypot(c.x - sub.x, c.z - sub.z) <= SUB_RING);
+      return { ok: true, why: near ? 'takes water away from the substation' : 'water runs to the lower end', a, b, flow: { from: lowEnd === a ? b : a, to: lowEnd } };
+    }
+    if (key === 'bridge') {
+      const cs = cells, s0 = cs[0], e = cs.at(-1);
+      const onRoad = g.route.some((c) => segDist(c, s0, e) < 1.6);
+      const fam = nearestFamily(g, s0, 8, ['home', 'stranded', 'roof', 'rising']) || nearestFamily(g, e, 8, ['home', 'stranded', 'roof', 'rising']);
+      if (onRoad) return { ok: true, why: 'carries the ambulance road over the water', a, b };
+      if (fam && fam.house.kind !== 'bus') return { ok: true, why: `${fam.house.family} can walk out over it`, a, b, fam };
+      return { ok: false, why: fam ? 'Only a boat can reach the bus' : g.route.length ? 'Not on the ambulance road or next to a family' : 'No family close enough to use it', a, b };
+    }
+    if (key === 'wall' && hp && g.inflow && b) {
+      const m = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
+      if (Math.hypot(m.x - hp.x, m.z - hp.z) > HOSP_ZONE[1]) return { ok: true, why: 'too far from the hospital to protect it: draw it next to the flashing sign', a, b, far: true };
+    }
+    return { ok: true, why: key === 'wall' ? 'water can\'t cross it' : 'water runs to the lower end', a, b };
+  }
+  const hit = buildingAt(g, a);
+  if (key === 'ladder') {
+    const near = nearestFamily(g, a, 5);
+    if (near?.house.kind === 'bus') return { ok: false, why: 'A ladder can\'t reach the bus: send a boat', a };
+    if (!near) return { ok: false, why: 'No family close enough: point at a family\'s house or tag', a };
+    return { ok: true, why: `${near.house.family} climb to the roof`, a: { x: near.house.x, z: near.house.z }, fam: near };
+  }
+  if (key === 'boat') {
+    const fam = nearestFamily(g, a, 4, ['stranded', 'rising', 'roof']), tower = g.towers.find((t) => !t.done && Math.hypot(t.x - a.x, t.z - a.z) < 5);
+    const job = fam || tower || boatJob(g, a);
+    return { ok: true, why: job ? `goes to ${job.house ? job.house.family : job.name}` : 'waits for someone to need it', a, job };
+  }
+  if (hit) return { ok: false, why: `Not on ${hit}`, a };
+  if (key === 'pump' || key === 'garden') {
+    // the nearest low spot with water, within a few metres
+    let best = null, bw = 0.05;
+    for (let dz = -5; dz <= 5; dz++) for (let dx = -5; dx <= 5; dx++) {
+      const x = Math.round(a.x) + dx, z = Math.round(a.z) + dz;
+      if (!inside(x, z) || dx * dx + dz * dz > 25 || buildingAt(g, { x, z })) continue;
+      const w = sim.water[idx(x, z)] - Math.hypot(dx, dz) * 0.01; // the deepest water, nearer wins a tie
+      if (w > bw) (bw = w), (best = { x, z });
+    }
+    if (best) return { ok: true, why: key === 'pump' ? 'pumps this water out' : 'soaks up this water', a: best };
+    if (key === 'garden') return { ok: true, why: 'soaks up the rain that falls here', a };
+    // no water yet: fine in a dip where water will gather, not on a rise
+    let sum = 0, n = 0;
+    forDisc(a.x, a.z, 4, (i) => { sum += sim.ground[i]; n++; });
+    return sim.ground[idx(Math.round(a.x), Math.round(a.z))] < sum / n + 0.02
+      ? { ok: true, why: 'a low spot: it switches on when water reaches it', a }
+      : { ok: false, why: 'Too high: water won\'t reach it. Put it in a low spot', a };
+  }
+  if (key === 'tree' && depthAt(sim, a.x, a.z) > 0.5) return { ok: false, why: 'Too deep for a tree to grow', a };
+  return { ok: true, why: key === 'tree' ? 'catches the rain under its leaves' : DRAWABLES[key]?.does || '', a };
 }
 
 function nearestFamily(g, p, reach, states = ['home', 'stranded']) {
