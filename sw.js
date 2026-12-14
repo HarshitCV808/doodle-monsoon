@@ -20,9 +20,11 @@ self.addEventListener('fetch', (e) => {
     return res;
   };
   // build files carry a hash in their name and never change: a cached copy needs no network at all
-  // (refreshing them every visit re-downloaded the 15 MB AI engine each time, costly on mobile data)
-  if (url.pathname.includes('/assets/')) return e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then(save)));
-  // pages: network first so a new deploy shows up; the model, sounds and fonts: cache first, refreshed in the background
+  // (refreshing them every visit re-downloaded the 15 MB AI engine each time, costly on mobile data). The model,
+  // sounds and fonts too: refreshing them cost 3 MB a visit. shortcut: a changed model or sound needs a new file name
+  // (e.g. sketch-v2.onnx) to reach players who already have the old one cached.
+  if (/\/(assets|models|sounds|fonts)\//.test(url.pathname)) return e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then(save)));
+  // pages: network first so a new deploy shows up; anything else: cache first, refreshed in the background
   const fresh = fetch(req).then(save);
   fresh.catch(() => {}); // offline: the cached copy answers, no error needed
   e.respondWith(req.mode === 'navigate' ? fresh.catch(() => caches.match(req, { ignoreSearch: true })) : caches.match(req).then((hit) => hit || fresh)); // a page link with ?anything still opens offline
