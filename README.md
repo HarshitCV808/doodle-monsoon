@@ -12,7 +12,7 @@ Monsoon rain fills a low-poly Bengaluru ward. You draw on a notebook, an AI **ru
 2. Draw on the notebook: a fence, a river, a ladder, a boat… Tap a **Trace** chip under the notebook to get a faint outline to draw over.
 3. The AI shows its top three guesses. The best one is picked for you; click another to change it.
 4. Click the map to place it, or drag for walls and drains. Ink refills over time.
-5. Survive the storm. You earn up to 3 stars against the Monsoon AI: hospital open, nobody left behind, and the ward's own goal.
+5. Survive the storm. You earn up to 3 stars against the Monsoon AI: hospital open, nobody left behind, and the ward's own goal. One star of any kind counts as clearing a ward; one star in Ward 3 unlocks the Endless storm and a secret ward.
 
 | Keys | |
 |---|---|
@@ -30,6 +30,7 @@ Monsoon rain fills a low-poly Bengaluru ward. You draw on a notebook, an AI **ru
 - **Combos:** tools placed side by side work better, such as a wall next to a drain, or a tree beside a drain.
 - **Results that teach:** a water-depth graph against "if nobody acted", damage avoided in ₹, what happened to each family, real facts about each tool, and a **What Bengaluru can do** card (BBMP helpline 1533, saving lakes, rainwater harvesting, flood safety).
 - **Flood replay:** watch the whole storm in 10 seconds, with your builds appearing when you placed them.
+- **Secret ward, Survive the Flood:** on foot in the flooding street, help three neighbours (E, or the Help button) and lead them to a roof or the rescue boat. A depth gauge teaches the real rules: no running in knee-deep water, never wade through moving water, stay away from open drains and fallen wires.
 - **8 badges**, a practice ward with a coach, and a 30-second self-playing demo.
 - **Works on phones** held either way, with the keyboard, with screen readers (live announcements, labelled controls), and with reduced motion.
 - **Works offline** after the first visit.
