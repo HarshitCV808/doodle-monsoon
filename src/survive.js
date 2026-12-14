@@ -12,7 +12,9 @@ export const SPEED = { walk: 1.1, run: 1.85 }; // game m/s on dry ground (3 and 
 const RADIUS = 0.35; // the player's footprint, for walls
 const JUMP = 3.2; // m/s up: enough to hop onto a 0.6 m ledge
 const GRAVITY = 9;
-const STEP = 0.55; // m: what you walk up without climbing: two stair steps (your 0.35 footprint is wider than one 0.28 step) plus uneven ground
+// m: what you walk up without climbing (about knee height): stairs, kerbs, and the roof's edge from the top few steps.
+// Cars and walls start at 0.97 m, so they still need a climb.
+const STEP = 0.9;
 
 // ---- terrain ------------------------------------------------------------------------------------
 
@@ -73,7 +75,7 @@ export function surfaceAt(sim, x, z) {
 // push a circle out of every box footprint it overlaps (boxes the player stands on top of don't block)
 export function collide(p, solids, r = RADIUS) {
   for (let pass = 0; pass < 3; pass++) for (const s of solids) {
-    if (p.y >= s.top - STEP) continue; // low enough to step onto: floorAt lifts you
+    if (p.y >= s.top - (s.step || STEP)) continue; // low enough to step onto: floorAt lifts you
     if (s.thin) { // a pole is round: you slide round it instead of catching on a corner
       const dx = p.x - s.x, dz = p.z - s.z, d = Math.hypot(dx, dz), min = r + s.hw;
       if (d < min) d > 1e-6 ? ((p.x = s.x + (dx / d) * min), (p.z = s.z + (dz / d) * min)) : (p.x = s.x + min);
@@ -288,7 +290,9 @@ export function starsFor({ reached, saved, slips, total = 3 }) {
   return [reached, reached && saved >= total, reached && slips === 0];
 }
 const NB = { child: { coat: '#f2b632', scale: 0.85 }, elder: { coat: '#7a5ea8', hair: '#d9d6cf', scale: 1.15 }, adult: { coat: '#3f7fbf', scale: 1.25 } };
-const HELP_R = 2; // m (game scale): how close you must be to help someone
+// m (game scale): how close you must be to help someone. Porches and walls keep you up to ~3 m off someone who stands in
+// a doorway or on a ledge, so 2 m left the prompt unreachable from most sides; the height check keeps it to your floor.
+const HELP_R = 3.4, HELP_DY = 1.6;
 const FOLLOW_GAP = 1.1; // path distance between people walking in a line
 
 // a speech-bubble sign that floats over a place and shows through buildings (a waypoint). sign.userData.draw(text) repaints it.
@@ -351,14 +355,15 @@ function buildSafeZones(g) {
         win.position.set(s * 1.5, 1.1 + k * 1.45, 3.02);
         block.add(win);
       }
-    // parapet: a low wall round the terrace
-    for (const [w, d, x, z] of [[6.3, 0.15, 0, 3.1], [6.3, 0.15, 0, -3.1], [0.15, 6.3, 3.1, 0], [0.15, 4.6, -3.1, -0.85]]) {
+    // parapet: a low wall round the terrace. The west one leaves its gap at the north end, where the stairs arrive.
+    for (const [w, d, x, z] of [[6.3, 0.15, 0, 3.1], [6.3, 0.15, 0, -3.1], [0.15, 6.3, 3.1, 0], [0.15, 4.6, -3.1, 0.85]]) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.5, d).translate(0, top - lo + 0.55, 0), toon('#b7a888'));
       m.position.set(x, 0, z);
       block.add(m);
     }
     block.position.set(t.x, lo - 0.3, t.z);
-    g.solids.push({ x: t.x, z: t.z, hw: 3, hd: 3, top: top + 0.09 });
+    // step 1.3: from the top five stairs you step straight across onto the roof, even walking slant-wise down the flight
+    g.solids.push({ x: t.x, z: t.z, hw: 3, hd: 3, top: top + 0.09, step: 1.3 });
     // the stairs: a straight flight north along the west wall, from the corner to the roof
     const x0 = t.x - 3.6, z0 = t.z + 3.4, z1 = t.z - 2.2, base = heightAt(sim, x0, z0), n = Math.ceil((top + 0.09 - base) / 0.25);
     const stairs = new THREE.Group(), stepM = toon('#9a8f7c'), run = (z0 - z1) / n;
@@ -482,7 +487,7 @@ function tickNeighbours(g, dt) {
       n.bubble.scale.set(1.6 * k, 0.56 * k, 1);
       // under the goal line at the top of the screen it fades back, so the two never print over each other
       n.bubble.material.opacity = BUB.copy(n.bubble.position).project(g.world.camera).y > 0.7 ? 0.25 : 1;
-      if (d < HELP_R && !g.slip && !g.over) near = n;
+      if (d < HELP_R && Math.abs(n.y - p.y) < HELP_DY && !g.slip && !g.over && (!near || d < near.d)) (near = n), (n.d = d);
     }
   }
   g.near = near;
@@ -809,9 +814,9 @@ function move(g, dt) {
   p.speed = speed;
   p.run = run;
   p.moving += ((mag > 0.05 ? 1 : 0) - p.moving) * Math.min(1, dt * 10);
-  // how strongly the view follows you: fully when walking forward, a little when only side-stepping (A/D turns you
-  // slowly), not at all when backing up
-  cam.fwd = mag > 0.3 && -iz > -0.1 ? 0.3 + 0.7 * Math.max(0, -iz / Math.hypot(ix, iz)) : 0;
+  // how strongly the view follows you: only while you walk forward (W, or the stick pushed up). Side-stepping or backing
+  // up leaves it where it is, so it never spins round and leaves the arrow behind you.
+  cam.fwd = mag > 0.3 && -iz > 0.35 * Math.hypot(ix, iz) ? -iz / Math.hypot(ix, iz) : 0;
   p.x = Math.max(1, Math.min(N - 2, p.x));
   p.z = Math.max(1, Math.min(N - 2, p.z));
   // jump / climb: a small hop that clears low ledges
@@ -833,7 +838,7 @@ function move(g, dt) {
 // the ground, or the top of a box the player is standing on
 function floorAt(g, x, z, y) {
   let f = heightAt(g.sim, x, z);
-  for (const s of g.solids) if (y >= s.top - STEP && Math.abs(x - s.x) <= s.hw && Math.abs(z - s.z) <= s.hd) f = Math.max(f, s.top);
+  for (const s of g.solids) if (y >= s.top - (s.step || STEP) && Math.abs(x - s.x) <= s.hw && Math.abs(z - s.z) <= s.hd) f = Math.max(f, s.top);
   return f;
 }
 
@@ -874,8 +879,12 @@ export function safeTarget(g) {
   // on the stairs = inside their footprint (from just below the first step to the landing), not merely near them:
   // from beside the flight the arrow must lead round to its foot, not into its side
   const up = p.y > tz.top - 0.5, onStairs = !up && Math.abs(p.x - f.x) < 0.8 && p.z < f.z + 0.6 && p.z > top.z - 0.6;
-  const roof = up ? { ...roofAt, m: far(p, roofAt) }
-    : onStairs ? { ...top, m: far(p, top) + far(top, roofAt) }
+  // a leg once reached is kept until you clearly leave it: at a boundary the arrow used to flick between two waypoints
+  let leg = up ? 2 : onStairs ? 1 : 0;
+  if (leg < (g.leg || 0) && (g.leg === 2 ? p.y > tz.top - 1.2 : Math.abs(p.x - f.x) < 1.6 && p.z < f.z + 1.4 && p.z > top.z - 1.2)) leg = g.leg;
+  g.leg = leg;
+  const roof = leg === 2 ? { ...roofAt, m: far(p, roofAt) }
+    : leg === 1 ? { ...top, m: far(p, top) + far(top, roofAt) }
     : { x: f.x, z: f.z, m: far(p, f) + far(f, top) + far(top, roofAt) };
   roof.name = 'Roof';
   const boat = g.boat?.here && { name: 'Boat', x: g.boat.x, z: g.boat.z, m: far(p, g.boat) };

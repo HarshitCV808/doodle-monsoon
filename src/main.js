@@ -1984,6 +1984,14 @@ function bolt(x, y, page) {
   el.animate([{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 0.4, offset: 0.35 }, { opacity: 0.9, offset: 0.5 }, { opacity: 0 }], { duration: 420, easing: 'linear' })
     .finished.then(() => (el.hidden = true), () => {});
 }
+// in-game lightning: drawn in the sky below the status bar and the compass, off to one side of the middle column
+// where the pills sit. A phone's top third is all HUD: there only the scene flashes.
+function skyBolt() {
+  const y = Math.max(0, ...['#hud .status', '#sv-compass'].map((q) => document.querySelector(q)).filter((e) => e?.getClientRects().length).map((e) => e.getBoundingClientRect().bottom)) + 8;
+  if (y + 168 > innerHeight * 0.45) return;
+  const r = Math.random(), x = innerWidth * (r < 0.5 ? 0.1 + r * 0.4 : 0.7 + (r - 0.5) * 0.4);
+  bolt(x, y, true);
+}
 function titleFrame(dt) {
   updateHover();
   const struck = diorama.update(dt, reduceMotion);
@@ -2130,13 +2138,18 @@ function edgeArrows(g) {
     let dx = (behind ? -v.x : v.x) * cx, dy = -(behind ? -v.y : v.y) * cy; // from the middle of the screen, in px
     if (behind && Math.hypot(dx, dy) < 1) dy = 1; // straight behind: point down
     const s = Math.max(dx > 0 ? dx / (fr.r - cx) : dx / (fr.l - cx), dy > 0 ? dy / (fr.b - cy) : dy / (fr.t - cy));
-    const off = n.state === 'waiting' && !g.over && (behind || s > 1);
+    // someone you can see on the screen (their body, not only their bubble) needs no arrow
+    const body = EDGE_V.set(n.x, n.y + 0.8, n.z).project(g.world.camera), seen = body.z < 1 && Math.abs(body.x) < 0.98 && Math.abs(body.y) < 0.98;
+    const off = n.state === 'waiting' && !g.over && !seen && (behind || s > 1);
     el.hidden = !off;
     if (n.state === 'waiting' && !g.over) n.bubble.visible = !off;
     if (!off) return;
     if (el.lastChild.textContent !== n.name) el.lastChild.textContent = n.name;
     const w = el.offsetWidth, h = el.offsetHeight; // the whole arrow inside the frame, not just its middle
     const at = { x: Math.min(fr.r - w / 2, Math.max(fr.l + (inset > 8 ? -40 : 0) + w / 2, cx + dx / s)), y: Math.min(fr.b - h / 2, Math.max(fr.t + h / 2, cy + dy / s)), w, h };
+    // never on the gauge or a pill: step sideways off it (a phone keeps the gauge on the left edge)
+    for (const r of pills) if (Math.abs(r.left + r.width / 2 - at.x) < (r.width + w) / 2 + 4 && Math.abs(r.top + r.height / 2 - at.y) < (r.height + h) / 2 + 4)
+      at.x = r.left + r.width / 2 < cx ? r.right + w / 2 + 8 : r.left - w / 2 - 8;
     // never on top of another arrow: step down (or up, at the bottom) until clear
     for (let i = 0; i < 4 && shown.some((o) => Math.abs(o.x - at.x) < (o.w + at.w) / 2 && Math.abs(o.y - at.y) < (o.h + at.h) / 2 + 4); i++) at.y += at.y > H - 100 ? -(at.h + 6) : at.h + 6;
     shown.push(at);
@@ -2185,7 +2198,7 @@ function surviveFrame(dt) {
     const opened = g.level.bursts.filter((b) => b.at <= g.sim.time).length, close = opened > svBursts;
     svBursts = opened;
     if (close || Math.random() < dt / 14) {
-      if (!reduceMotion) (world.flash = close ? 0.9 : 0.5), OLD || bolt(innerWidth * (0.15 + Math.random() * 0.7), innerHeight * 0.06, true);
+      if (!reduceMotion) (world.flash = close ? 0.9 : 0.5), OLD || skyBolt();
       sfx.thunder(close ? 0.9 : 0.45, close ? 0.2 : 0.5 + Math.random());
     }
   }
@@ -2432,7 +2445,7 @@ function frame(now) {
     c.grp.visible = c.life > 0;
   }
   if (mode === 'play' && !g.paused && Math.random() < dt / 14) {
-    if (!reduceMotion) (world.flash = 0.5), OLD || bolt(innerWidth * (0.15 + Math.random() * 0.7), innerHeight * 0.06, true); // distant lightning, about every 14 s
+    if (!reduceMotion) (world.flash = 0.5), OLD || skyBolt(); // distant lightning, about every 14 s
     sfx.thunder(0.45, 0.5 + Math.random()); // its thunder arrives a moment later
   }
   setRain(mode === 'title' ? 0.5 : g.paused || paused ? 0.2 : Math.min(1, g.sim.rain / 0.006));
@@ -2473,4 +2486,4 @@ function handOver() {
 }
 
 // dev-only handle for playtests and trailer capture (stripped from production builds)
-if (import.meta.env.DEV) window.__dm = { world, pad, diorama, pickAt: (x, y) => pick(world, x, y), get look() { return look; }, get quality() { return quality; }, bolt: (...a) => bolt(...a), get g() { return g; }, get tutorial() { return tutorial; }, build: (...a) => build(g, ...a), play, update: (dt) => update(g, dt), step: (...a) => tutorialStep(...a), pick: (label, p = 0.9) => select([{ label, p }], 0), get choice() { return choice; } };
+if (import.meta.env.DEV) window.__dm = { world, pad, diorama, pickAt: (x, y) => pick(world, x, y), get look() { return look; }, get quality() { return quality; }, bolt: (...a) => bolt(...a), get g() { return g; }, get tutorial() { return tutorial; }, build: (...a) => build(g, ...a), play, update: (dt) => update(g, dt), step: (...a) => tutorialStep(...a), pick: (label, p = 0.9) => select([{ label, p }], 0), get choice() { return choice; }, safeTarget: () => safeTarget(g) };
