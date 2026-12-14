@@ -32,7 +32,11 @@ button { font: inherit; cursor: pointer; }
 [hidden] { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves between wards, not back a page */
+html, body { overscroll-behavior: none; } /* a sideways trackpad swipe moves between wards, not back a page; a drag down never pull-to-refreshes the game away */
+html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; } /* buttons have their own :active press */
+/* controls and drawing surfaces: a long press never selects a label or pops the iOS callout; taps fire at once, no double-tap-zoom wait */
+button, canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+button { touch-action: manipulation; }
 #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 #scene.placing { cursor: crosshair; }
 
@@ -236,7 +240,7 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
 .title-card { width: 100%; min-height: 100%; margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
 .title-head { text-align: center; padding-inline: 24px; position: relative; z-index: 6; }
 /* Test the AI and Badges float over the island instead of pushing it down */
-#title-ai, #title-badges { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 8px; max-height: calc(100vh - 220px); overflow: auto; z-index: 6; }
+#title-ai, #title-badges { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 8px; max-height: calc(100dvh - 220px); overflow: auto; z-index: 6; }
 .title-head .lede { margin-inline: auto; }
 @media (max-height: 900px) { .title-head .lede { display: none; } } /* short screens: the 3D city gets the room; the tagline says it */
 .title-head .title-actions { justify-content: center; }
@@ -494,11 +498,11 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
   #goal { font-size: 0.8rem; }
   #notebook { width: min(300px, 36vw); right: 8px; bottom: 8px; padding: 8px 10px; transform: none; }
   #notebook .tape, .pad-prompt, #perf { display: none; }
-  .pad-wrap { width: min(100%, calc(100vh - 170px)); margin: 0 auto; }
+  .pad-wrap { width: min(100%, calc(100dvh - 170px)); margin: 0 auto; }
   #guesses { min-height: 0; margin-top: 6px; gap: 2px; }
   #guesses li:nth-child(n + 3) { display: none; } /* the top two guesses are enough here */
   .build-hint { min-height: 0; font-size: 0.78rem; }
-  .coach { bottom: 8px; right: calc(min(300px, 36vw) + 20px); max-height: calc(100vh - 80px); overflow: auto; }
+  .coach { bottom: 8px; right: calc(min(300px, 36vw) + 20px); max-height: calc(100dvh - 80px); overflow: auto; }
   .toast { bottom: 8px; max-width: calc(100vw - min(300px, 36vw) - 40px); min-width: 0; left: calc(50% - min(300px, 36vw) / 2); }
   .director { top: 56px; }
   .title-card h1 { font-size: 2.4rem; margin-bottom: 4px; }
