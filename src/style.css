@@ -57,6 +57,7 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
   position: fixed; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: flex-start;
   gap: 24px; padding: 16px 20px; pointer-events: none;
   background: linear-gradient(rgba(27, 42, 51, 0.85), rgba(27, 42, 51, 0));
+  text-shadow: 0 1px 3px rgba(15, 22, 36, 0.9); /* the gradient fades out: the lowest line can sit over bright grass or rain */
 }
 .ward h2 { margin: 0 0 6px; font-size: 1.35rem; font-weight: 700; letter-spacing: 0.01em; }
 .clock { width: 220px; height: 6px; border-radius: 3px; background: rgba(243, 246, 242, 0.2); overflow: hidden; }
@@ -122,7 +123,7 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
 #guesses .what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #guesses .what b { font-weight: 700; color: var(--ink); }
 #guesses .short { display: none; }
-#unfold { display: none; }
+#notebook #unfold { display: none; } /* beats the touch rule that shows every notebook button; the folded sheet shows it */
 #guesses .conf { height: 5px; border-radius: 3px; background: rgba(36, 50, 74, 0.12); overflow: hidden; }
 #guesses .conf span { display: block; height: 100%; background: var(--ink); transform-origin: left; transition: transform 260ms var(--ease-out); }
 #guesses .pct { font: 700 0.95rem var(--ui); text-align: right; font-variant-numeric: tabular-nums; }
@@ -523,7 +524,7 @@ html, body { overscroll-behavior-x: none; } /* a sideways trackpad swipe moves b
   body.folded:has(#scene.placing) .build-hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body.folded:has(#scene.placing) .coach { top: auto; bottom: calc(var(--sheet-h, 120px) + 8px); }
   body.folded:has(#scene.placing) #unfold { display: inline-block; }
-  .status { padding: 10px 12px; gap: 10px; flex-wrap: wrap; }
+  .status { padding: 10px 12px; gap: 10px; flex-wrap: wrap; background: linear-gradient(rgba(27, 42, 51, 0.88) 65%, rgba(27, 42, 51, 0)); } /* several rows here: keep the meters on the dark part */
   .ward h2 { font-size: 1.05rem; }
   #goal { font-size: 0.8rem; }
   .clock { width: 120px; }

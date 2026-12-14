@@ -1623,7 +1623,7 @@ function showEndless(r) {
   $('result-stats').innerHTML = [[clock(secs), 'the hospital stayed open'], [`${r.safe} of ${r.total}`, 'people safe']]
     .map(([a, b]) => `<div class="stat"><strong>${a}</strong><span>${b}</span></div>`).join('');
   $('learned').innerHTML = '';
-  $('next').textContent = 'Play again from the start';
+  $('next').textContent = 'Start over from Ward 1';
   $('next').hidden = false;
   $('to-map').hidden = false;
   $('result-ai-fold').hidden = false;
@@ -1704,7 +1704,7 @@ function renderTitle() {
       done: i < 0 ? !!store.get('dm-practised') : !lv.endless && store.get(`dm-stars-${lv.id}`) != null,
       kicker: i < 0 ? 'Practice' : lv.endless ? 'Endless' : `Ward ${i + 1}`,
       name: i < 0 ? 'Practice ward' : lv.name,
-      goal: locked ? `Locked: win Ward ${LEVELS.length} (keep its hospital open with half the people safe) to unlock the storm that never stops.` : i < 0 ? 'Learn the wall, drain, ladder and boat. About 2 minutes.' : lv.goal.text,
+      goal: locked ? `Locked: win Ward ${LEVELS.length} (hospital open, half the people safe) to unlock the storm that never stops.` : i < 0 ? 'Learn the wall, drain, ladder and boat. About 2 minutes.' : lv.goal.text,
       foot: i < 0 ? `<span class="ward-note">${store.get('dm-practised') ? 'done before' : 'start here'}</span>`
         : lv.endless ? `<span class="ward-note">${best ? `best ${Math.floor(best / 60)}:${String(best % 60).padStart(2, '0')}` : ''}</span>`
         : `<span class="ward-stars" aria-label="${stars} of 3 stars">${starText(stars)}</span>`,
@@ -1730,7 +1730,7 @@ function renderTitle() {
       if (p.lv.survive) b.classList.add('secret');
       b.classList.toggle('locked', !!p.locked); // !!: undefined would flip the class instead of removing it
       const progress = lost(p) ? ', not won yet: try again' : k === titleRec ? ', play this next' : p.done && p.i >= 0 ? `, ${p.stars} of 3 stars` : p.done ? ', done' : '';
-      b.setAttribute('aria-label', p.locked ? `${p.kicker}: locked. Win Ward ${LEVELS.length} with at least 1 star to unlock it.` : `${p.kicker}: ${p.label === '???' ? 'not played yet' : p.name}${progress}`);
+      b.setAttribute('aria-label', p.locked ? `${p.kicker}: locked. Win Ward ${LEVELS.length}, with its hospital open and half the people safe, to unlock it.` : `${p.kicker}: ${p.label === '???' ? 'not played yet' : p.name}${progress}`);
       b.onpointerenter = () => (tagHover = k);
       b.onpointerleave = () => tagHover === k && (tagHover = -1);
       return b;
@@ -2271,11 +2271,14 @@ function layTags() {
   tagsNow.sort((a, b) => b.pri - a.pri);
   for (const t of tagsNow) {
     const { half, hh: h } = t.el, x = Math.min(f.right - half, Math.max(f.left + half, t.x)), lo = f.top + h + 4, hi = f.bottom - 4; // y is the tag's bottom edge
-    let y = Math.min(hi, Math.max(lo, t.y));
-    for (let i = 0; i < 6; i++) {
-      const o = done.find((d) => Math.abs(d.x - x) < d.half + half - 8 && Math.abs(d.y - y) < h + 2);
-      if (!o) break;
-      y = o.y - h - 3 >= lo ? o.y - h - 3 : Math.min(hi, o.y + h + 3);
+    // the nearest free row, above or below (stepping only up, then only down, left seven trapped families' tags
+    // stacked under each other at Silk Board on a phone)
+    const y0 = Math.min(hi, Math.max(lo, t.y)), free = (y) => !done.some((d) => Math.abs(d.x - x) < d.half + half - 8 && Math.abs(d.y - y) < h + 2);
+    let y = y0;
+    for (let k = 1; k <= 10 && !free(y); k++) {
+      const up = y0 - k * (h + 3), down = y0 + k * (h + 3);
+      if (up >= lo && free(up)) y = up;
+      else if (down <= hi && free(down)) y = down;
     }
     done.push({ x, y, half });
     t.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;

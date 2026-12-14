@@ -219,8 +219,9 @@ function floodedRoad(g) {
 export function jobStatus(g) {
   const { level } = g;
   if (level.endless) return `held for ${Math.floor(g.sim.time)} s`;
-  if (level.substation) return g.powerCut ? 'power cut: the substation flooded' : 'substation dry';
-  if (level.route) return g.flooded.length ? 'road flooded: lay a footbridge over the red part' : 'road open';
+  // only what the goal's own words don't already say ("Keep the substation dry (substation dry)" said it twice)
+  if (level.substation) return g.powerCut ? 'power cut: the substation flooded' : '';
+  if (level.route) return g.flooded.length ? 'road flooded: lay a footbridge over the red part' : '';
   if (level.towers) return `${g.towers.filter((t) => t.done).length} of ${g.towers.length} towers have medicine`;
   return '';
 }
@@ -309,7 +310,7 @@ export function build(g, key, a, b, strength, strokes) {
     g.pumps.push(p);
     mesh = O.pumpMesh();
     mesh.userData.update = (m, t) => { m.userData.spray.visible = p.on && Math.sin(t * 20) > -0.6; };
-    note = 'pumps for 25 seconds once water reaches it';
+    note = 'switches on when water reaches it, then pumps for 25 seconds';
   } else if (key === 'ladder') {
     const near = nearestFamily(g, a, 5);
     const fam = near?.house.kind === 'bus' ? null : near;
