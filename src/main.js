@@ -447,7 +447,10 @@ $('clear').onclick = () => pad.clear();
 // names a drawing after every stroke, so it waits until you have stopped drawing for 1.5 s. 'Draw more' unfolds it.
 let foldTimer = 0;
 const unfold = () => (clearTimeout(foldTimer), document.body.classList.remove('folded'));
-const foldSoon = () => (unfold(), (foldTimer = setTimeout(() => document.body.classList.add('folded'), 1500)));
+const foldSoon = () => (unfold(), (foldTimer = setTimeout(foldNow, 1500)));
+const foldNow = () => (clearTimeout(foldTimer), document.body.classList.add('folded'));
+// the sheet only folds on an upright phone (the CSS for .folded sits under the same media query)
+const upright = matchMedia('(max-aspect-ratio: 9 / 10)');
 $('pad').addEventListener('inkstart', unfold);
 $('unfold').onclick = unfold;
 // undo the last build: the map goes back and the ink comes back (not in the practice or the demo, whose steps expect each build)
@@ -610,7 +613,7 @@ function showGuesses(top, prefer = -1) {
       btn.innerHTML = `<span class="what"><span class="long">${d.html}</span><span class="short" aria-hidden="true">${short[0].toUpperCase() + short.slice(1)}</span></span><span class="conf"><span style="transform:scaleX(${r.p})"></span></span>`;
       btn.title = d.key === 'decoy' ? r.label : `${DRAWABLES[d.key].name} (${d.later ? `unlocks at ${d.later.name}` : r.label})`; // the row may be cut off
       btn.setAttribute('aria-label', `${d.key === 'decoy' ? r.label : DRAWABLES[d.key].name}, ${Math.round(r.p * 100)} percent. Choose this.`);
-      btn.onclick = () => select(top, i);
+      btn.onclick = () => (select(top, i), choice && foldNow()); // picking a guess yourself means "now place it": fold at once
       const pct = document.createElement('span');
       pct.className = 'pct';
       pct.textContent = `${Math.round(r.p * 100)}%`;
@@ -687,8 +690,9 @@ let dragFrom = null, lineFrom = null, lastPick = null, secondClick = false;
 const isLineTool = () => !!choice && choice.key !== 'decoy' && DRAWABLES[choice.key].shape === 'line';
 const LINE_HOW = 'Drag on the map, or click the start and then the end';
 function cancelLine() {
-  if (!lineFrom && !kbFrom) return false;
-  lineFrom = kbFrom = null;
+  const dragging = dragFrom && isLineTool(); // Esc in the middle of a drag drops it too
+  if (!lineFrom && !kbFrom && !dragging) return false;
+  lineFrom = kbFrom = dragFrom = null;
   hideLine();
   hud.toast('Line cancelled. Drag on the map, or click the start and then the end.');
   return true;
@@ -711,7 +715,7 @@ scene.addEventListener('pointermove', (e) => {
   }
   if (mode === 'play' && !dragFrom && e.pointerType === 'mouse') hoverDoodle(e);
   if (mode !== 'play' || !choice) return (ghost.visible = false);
-  const p = onMap(e) ? (isLineTool() ? pick(world, e.clientX, e.clientY) : pickFor(e)) : null;
+  const p = onMap(e) ? pickFor(e) : null;
   if (p && dragFrom) lastPick = p;
   ghost.visible = !!p;
   if (p) ghost.position.set(p.x, p.y + 0.15, p.z);
@@ -769,9 +773,21 @@ function familyAt(e) {
   }
   return best;
 }
+// the practice's guide posts stand 2.5 m tall: a click anywhere on one (its top hits the ground behind it, and after a
+// Q/E turn that lands off to the side) means its foot
+function postAt(e) {
+  if (!tutorial || tutorial.step === 'free' || !posts?.visible || !isLineTool()) return null;
+  for (const m of posts.children) {
+    const foot = groundAt(g.sim, m.position.x, m.position.z);
+    const a = toScreen(world, m.position.x, foot, m.position.z), b = toScreen(world, m.position.x, foot + 5, m.position.z);
+    const dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((e.clientX - a.x) * dx + (e.clientY - a.y) * dy) / (dx * dx + dy * dy || 1)));
+    if (Math.hypot(e.clientX - a.x - t * dx, e.clientY - a.y - t * dy) < 28) return { x: m.position.x, z: m.position.z, y: foot };
+  }
+  return null;
+}
 const pickFor = (e) => {
   const f = familyAt(e);
-  return f ? { x: f.house.x, z: f.house.z, y: groundAt(g.sim, f.house.x, f.house.z) } : pick(world, e.clientX, e.clientY);
+  return f ? { x: f.house.x, z: f.house.z, y: groundAt(g.sim, f.house.x, f.house.z) } : postAt(e) || pick(world, e.clientX, e.clientY);
 };
 // a pointer can be gone before we capture it (a very fast tap); that must not throw out of the handler
 const capture = (e) => { try { scene.setPointerCapture(e.pointerId); } catch {} };
@@ -795,6 +811,9 @@ scene.addEventListener('pointerdown', (e) => {
     return (turn = { x: e.clientX, yaw: world.view.yaw, moved: false });
   }
   if (e.button > 0) return;
+  // an upright phone with the sheet still open: the first tap on the map only folds it and shows the map; building
+  // starts with the next tap
+  if (upright.matches && choice && !document.body.classList.contains('folded') && !lineFrom) return foldNow();
   const p = pickFor(e);
   if (!p || (g.sim.clog && clearFoam(g, p))) return; // clicking the foam clears the drain, whatever tool is picked
   if (!choice) return hint(e, noToolHint()); // never a silent click
@@ -818,7 +837,7 @@ scene.addEventListener('pointerup', (e) => {
   if (!dragFrom) return;
   const down = dragFrom;
   dragFrom = null;
-  const b = (onMap(e) && pick(world, e.clientX, e.clientY)) || lastPick || down;
+  const b = (onMap(e) && pickFor(e)) || lastPick || down;
   if (!isLineTool()) return place(down, null, e);
   const a = secondClick ? lineFrom : down;
   if (Math.hypot(b.x - a.x, b.z - a.z) < 1.5) {
