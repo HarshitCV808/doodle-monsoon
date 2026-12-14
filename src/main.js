@@ -1223,6 +1223,7 @@ function coach(html, spot, go, alt) {
   $('coach-skip').hidden = !!go && !alt; // the last card has its own buttons
   $('coach-skip').textContent = alt?.label || 'Skip practice';
   $('coach-skip').onclick = alt?.run || endTutorial;
+  $('coach-go').classList.toggle('start', !!go?.big); // the button that starts the storm is big and gold: hard to miss
   if (go) { $('coach-go').textContent = go.label; $('coach-go').onclick = go.run; $('coach-go').focus(); }
 }
 
@@ -1323,7 +1324,7 @@ function tutorialStep(what, c) {
     coach(
       `You've got it. <b>Ink</b> (bottom of the notebook) refills every second. In the real wards the <b>Monsoon AI</b> aims cloudbursts at your weakest spot, and every ward has its own job to do. There are 4 more tools: ${orList(toolNames(EXTRA_TOOLS)).replace(/ or (?=[^,]*$)/, ' and ')}. Try them here first if you like.`,
       null,
-      { label: 'Start the first ward', run: endTutorial },
+      { label: 'Start the first ward', big: true, run: endTutorial },
       { label: 'Try the other tools', run: freePlay },
     );
   }
@@ -1399,7 +1400,7 @@ function freePlay() {
 
 // the practice ward has no result screen; when its clock runs out, say so and offer the way on
 function practiceOver() {
-  coach('Practice time is up. Ready for a real storm?', null, { label: 'Start the first ward', run: endTutorial }, { label: 'Back to the title', run: () => (store.set('dm-practised', '1'), turnPage('Doodle Monsoon', toTitle)) });
+  coach('Practice time is up. Ready for a real storm?', null, { label: 'Start the first ward', big: true, run: endTutorial }, { label: 'Back to the title', run: () => (store.set('dm-practised', '1'), turnPage('Doodle Monsoon', toTitle)) });
 }
 
 function endTutorial() {
@@ -1581,7 +1582,7 @@ function startCards(lv, remembers) {
   const guided = first ? (lv.newTools || []).filter((k) => GUIDED.includes(k)) : [];
   const show = (k) => {
     if (k === cards.length) return ($('coach').hidden = true), clearSpot(), fitCoach(true), introTool(guided, startCountdown);
-    coach(cards[k], null, { label: k === cards.length - 1 ? 'Start the storm' : 'Next', run: () => show(k + 1) });
+    coach(cards[k], null, { label: k === cards.length - 1 ? 'Start the storm' : 'Next', big: k === cards.length - 1, run: () => show(k + 1) });
     requestAnimationFrame(() => fitCoach()); // after the tags have been placed for this frame
   };
   show(0);

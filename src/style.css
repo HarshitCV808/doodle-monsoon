@@ -226,6 +226,10 @@ button { touch-action: manipulation; }
 .coach .ghost { color: var(--ink); }
 .coach-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .primary.small { font-size: 0.95rem; padding: 0.45em 1em; }
+/* "Start the storm": the one button every ward waits on, so it fills the card's width and gently pulses */
+#coach-go.start { flex: 1 1 100%; min-height: 56px; font: 700 1.45rem/1.1 var(--hand); padding: 0.5em 1em; border-radius: 10px; box-shadow: 0 4px 0 #b8901c, 0 0 0 0 rgba(242, 194, 48, 0.7); animation: start-pulse 1.6s var(--ease-out) infinite; }
+@keyframes start-pulse { 70% { box-shadow: 0 4px 0 #b8901c, 0 0 0 12px rgba(242, 194, 48, 0); } 100% { box-shadow: 0 4px 0 #b8901c, 0 0 0 0 rgba(242, 194, 48, 0); } }
+@media (prefers-reduced-motion: reduce) { #coach-go.start { animation: none; } }
 .goal { margin: 4px 0 6px; font-size: 1rem; }
 .goal span { display: block; line-height: 1.35; }
 .goal i { font-style: normal; color: #b9c4d6; }
