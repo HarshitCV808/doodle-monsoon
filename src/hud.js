@@ -143,7 +143,7 @@ export function hideMessages() {
 let dirAbout = null; // what the Monsoon AI's message is about (a family), so it can go as soon as it no longer applies
 export function directorMsg(html, ms = 4200, about = null) {
   const t = $('director');
-  t.innerHTML = tapWords(html);
+  t.innerHTML = `<span>${tapWords(html)}</span>`; // one flex item, so the strip keeps the spaces round its bold words
   t.hidden = false;
   dirAbout = about;
   clearTimeout(dirTimer);

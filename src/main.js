@@ -662,7 +662,7 @@ function select(top, i) {
     hint.innerHTML = `<strong>Not a flood tool.</strong> The AI thinks this is ${withA(r.label)}${r.p < SURE ? ` (only ${Math.round(r.p * 100)}% sure)` : ''}. It would just float on the water. Draw ${orList(toolNames(g.level.tools).map(withA))} instead, or drop it in for fun (${cost} ink).`;
   } else {
     const d = DRAWABLES[key];
-    const how = hud.tapWords(d.shape === 'line' ? LINE_HOW : 'Click the map');
+    const how = hud.tapWords(d.shape === 'line' ? LINE_HOW : 'Drag your drawing onto the map');
     const unsure = choice.strength < 1 ? ` <strong>Only ${Math.round(r.p * 100)}% sure:</strong> it will be built wobbly at half strength. Redraw it more clearly for a solid one.` : '';
     hint.innerHTML = `<strong>${how}</strong> to build it. ${d.does} ${cost} ink.${unsure}`;
   }
@@ -745,7 +745,7 @@ function hidePreview() {
 const yAt = (p) => groundAt(g.sim, p.x, p.z);
 // p: the map point under the pointer (or the keyboard ring); from: a line's start, if one is set. sx, sy: where the
 // pointer is on screen, for the reason tag (above a finger, so the finger never hides it)
-function preview(p, from, sx, sy, touch) {
+function preview(p, from, sx, sy, lift = 26) {
   if (!choice || !p) return hidePreview();
   const key = choice.key, line = isLineTool();
   const c = (shown = check(g, key, from || p, from ? p : null));
@@ -775,7 +775,7 @@ function preview(p, from, sx, sy, touch) {
   if (c.arc) lineLen.hidden = true;
   whyTag.textContent = c.why ? `${c.ok ? '✓' : '✗'} ${c.why[0].toUpperCase()}${c.why.slice(1)}${len}` : '';
   whyTag.hidden = !c.why;
-  whyTag.style.transform = `translate(${sx}px, ${sy - (touch ? 78 : 26)}px) translate(-50%, -100%)`;
+  whyTag.style.transform = `translate(${sx}px, ${sy - lift}px) translate(-50%, -100%)`;
 }
 // suggested spots: soft rings where the picked tool would help most. A click or tap on one (or Enter) places it there.
 const marks = Array.from({ length: 4 }, () => {
@@ -820,13 +820,13 @@ const markNear = (e) => markAt.find((p) => { const s = toScreen(world, p.x, grou
 // under the pointer while it is down, used when it is released off the map (over the notebook, off the canvas).
 let dragFrom = null, lineFrom = null, lastPick = null, secondClick = false;
 const isLineTool = () => !!choice && choice.key !== 'decoy' && DRAWABLES[choice.key].shape === 'line';
-const LINE_HOW = 'Drag on the map, or click the start and then the end';
+const LINE_HOW = 'Drag your drawing to where it starts, then click where it ends';
 function cancelLine() {
   const dragging = dragFrom && isLineTool(); // Esc in the middle of a drag drops it too
   if (!lineFrom && !kbFrom && !dragging) return false;
   lineFrom = kbFrom = dragFrom = null;
   hideLine();
-  hud.toast('Line cancelled. Drag on the map, or click the start and then the end.');
+  hud.toast(hud.tapWords('Line cancelled. Drag your drawing to where it starts, or drag along the map.'));
   return true;
 }
 
@@ -851,7 +851,7 @@ scene.addEventListener('pointermove', (e) => {
   if (p && dragFrom) lastPick = p;
   const from = isLineTool() ? (dragFrom && !secondClick ? dragFrom : lineFrom) : null;
   if (!p) return lineFrom || dragFrom ? null : hidePreview(); // off the map: keep a half-drawn line where it was
-  preview(p, from, e.clientX, e.clientY, e.pointerType === 'touch');
+  preview(p, from, e.clientX, e.clientY, e.pointerType === 'touch' ? 78 : 26);
 });
 // ---- turning and zooming the ward: right-drag or two fingers turn, the wheel or a pinch zooms (at the pointer),
 // Q / E turn by 45 degrees, + / - zoom, 0 resets; the three view buttons do the same for touch and keyboard ----------
@@ -954,7 +954,7 @@ scene.addEventListener('pointerdown', (e) => {
   capture(e);
   secondClick = !!lineFrom && isLineTool();
   dragFrom = lastPick = p;
-  preview(p, isLineTool() ? (secondClick ? lineFrom : p) : null, e.clientX, e.clientY, e.pointerType === 'touch'); // a tap shows the ghost too
+  preview(p, isLineTool() ? (secondClick ? lineFrom : p) : null, e.clientX, e.clientY, e.pointerType === 'touch' ? 78 : 26); // a tap shows the ghost too
 });
 scene.addEventListener('contextmenu', (e) => mode === 'play' && e.preventDefault()); // right-click cancels a line instead
 const endTouch = (e) => {
@@ -1034,7 +1034,7 @@ function screenStep(key) {
 }
 function showKbCursor() {
   const p = { ...kbAt, y: groundAt(g.sim, kbAt.x, kbAt.z) }, at = toScreen(world, p.x, p.y, p.z);
-  preview(p, isLineTool() ? kbFrom : null, at.x, at.y, false);
+  preview(p, isLineTool() ? kbFrom : null, at.x, at.y);
 }
 
 function drawGhostLine(c) {
@@ -1072,13 +1072,138 @@ function remember(key, at) {
   store.set('dm-habits', JSON.stringify(h));
   if (g.dir) g.dir.habits = h;
 }
-// a click on a red spot builds nothing and spends no ink: it says why, and the tool stays picked
+// The nearest spot to a, within 12 m, where the tool works (game.js check); else the closest suggested spot anywhere (a
+// trapped family for a ladder or boat). A line keeps its length and direction and slides sideways. [a, b, verdict] or null.
+function nearestGood(key, a, b) {
+  const ok = (p, q) => { const v = check(g, key, p, q); return v.ok ? [v.a ? { ...p, ...v.a } : p, q && v.b ? { ...q, ...v.b } : q, v] : null; };
+  const inMap = (p) => p.x >= 1 && p.z >= 1 && p.x <= 62 && p.z <= 62;
+  if (b) {
+    const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l;
+    for (let k = 1; k <= 6; k++) for (const sgn of [1, -1]) {
+      const o = { x: Math.round(nx * k * sgn), z: Math.round(nz * k * sgn) };
+      const p = { x: a.x + o.x, z: a.z + o.z }, q = { x: b.x + o.x, z: b.z + o.z };
+      if (inMap(p) && inMap(q)) { const r = ok({ ...p, y: groundAt(g.sim, p.x, p.z) }, { ...q, y: groundAt(g.sim, q.x, q.z) }); if (r) return r; }
+    }
+  } else {
+    for (let r = 1; r <= 12; r++) {
+      let best = null, bd = Infinity;
+      for (let k = 0; k < 16; k++) {
+        const t = (k / 16) * Math.PI * 2, p = { x: Math.round(a.x + Math.cos(t) * r), z: Math.round(a.z + Math.sin(t) * r) };
+        if (!inMap(p)) continue;
+        const v = ok({ ...p, y: groundAt(g.sim, p.x, p.z) }, null), d = v && Math.hypot(v[0].x - a.x, v[0].z - a.z);
+        if (v && d < bd) (bd = d), (best = v);
+      }
+      if (best) return best;
+    }
+  }
+  // nothing near: the closest suggested spot, and for a ladder or footbridge with nobody trapped, the closest family
+  const fams = key === 'ladder' || key === 'bridge' ? g.groups.filter((f) => (f.state === 'home' || f.state === 'stranded') && f.house.kind !== 'bus').map((f) => ({ x: f.house.x, z: f.house.z })) : [];
+  const far = [...suggestions(key), ...fams].sort((p, q) => Math.hypot(p.x - a.x, p.z - a.z) - Math.hypot(q.x - a.x, q.z - a.z))[0];
+  return far ? ok({ ...far, y: groundAt(g.sim, far.x, far.z) }, b ? { ...far, y: groundAt(g.sim, far.x, far.z) } : null) : null;
+}
+
+// ---- drag the drawing onto the map: once the AI names it, the drawing waits on the pad as a sticker. Drag it and drop
+// it on the map (the ghost shows what it will do as you go); a tap on it builds it on the best suggested spot. Clicking
+// the map still works too, and so do the keyboard and the suggested rings. ------------------------------------------
+const sticker = Object.assign(document.createElement('button'), { type: 'button', className: 'drag-sticker', hidden: true });
+sticker.innerHTML = '<img alt="" draggable="false"><span>Drag me onto the map</span>';
+sticker.setAttribute('aria-label', 'Your drawing: drag it onto the map, or press to build it on the best spot');
+document.body.append(sticker);
+let stickFor = null, dragging = null; // the choice the sticker shows; the drag in progress { id, lift, moved }
+function parkSticker() {
+  const show = mode === 'play' && !!choice && !g?.over && !paused;
+  if (!show && !dragging) return void (sticker.hidden = true);
+  if (stickFor !== choice && choice) {
+    stickFor = choice;
+    sticker.querySelector('img').src = choice.strokes?.length ? cropInk(choice.strokes) : pad.snapshot();
+    sticker.classList.toggle('decoy', choice.key === 'decoy');
+  }
+  sticker.hidden = false;
+  if (dragging) return;
+  // in the pad's bottom right corner (the rest of the pad stays free to draw again); on a phone with the sheet folded
+  // away, just above the sheet on the left
+  const folded = upright.matches && document.body.classList.contains('folded');
+  const r = folded ? $('notebook').getBoundingClientRect() : $('pad').getBoundingClientRect();
+  const x = folded ? 16 + 56 : r.right - 46, y = folded ? r.top - 64 : r.bottom - 50;
+  sticker.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -50%)`;
+}
+const pointOn = (x, y) => document.elementsFromPoint(x, y).find((el) => el !== sticker && !sticker.contains(el) && !el.classList.contains('place-why'));
+sticker.addEventListener('pointerdown', (e) => {
+  if (e.button > 0 || !choice) return;
+  e.preventDefault();
+  try { sticker.setPointerCapture(e.pointerId); } catch {}
+  dragging = { id: e.pointerId, lift: e.pointerType === 'touch' ? 64 : 0, moved: false, x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' };
+});
+sticker.addEventListener('pointermove', (e) => {
+  if (!dragging || e.pointerId !== dragging.id) return;
+  if (!dragging.moved && Math.hypot(e.clientX - dragging.x, e.clientY - dragging.y) < 6) return;
+  if (!dragging.moved) {
+    dragging.moved = true;
+    sticker.classList.add('dragging');
+    if (upright.matches) foldNow(); // the map, not the sheet
+  }
+  // the drop point is the sticker's pin (its bottom tip), above a finger so the finger never hides it
+  const x = e.clientX, y = e.clientY - dragging.lift;
+  sticker.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+  const over = pointOn(x, y) === scene, p = over ? pickFor({ clientX: x, clientY: y, pointerType: e.pointerType }) : null;
+  dragging.at = p && { x, y, p };
+  if (p) preview(p, null, x, y, 96);
+  else hidePreview();
+});
+function endDrag(e, cancel) {
+  if (!dragging || e.pointerId !== dragging.id) return;
+  const d = dragging;
+  dragging = null;
+  sticker.classList.remove('dragging');
+  if (cancel || !choice) return hidePreview(), parkSticker();
+  if (!d.moved) return placeBest();
+  if (!d.at) return hidePreview(), parkSticker(), hud.toast('Drop it on the map.');
+  if (g.ink < inkCost(choice.key)) return hidePreview(), parkSticker(), hud.toast('Not enough ink yet. It refills every second.');
+  const { p, x, y } = d.at, ev = { clientX: x, clientY: y };
+  if (g.sim.clog && clearFoam(g, p)) return parkSticker();
+  if (!isLineTool() || check(g, choice.key, p, p).arc) return void (tryPlace(p, isLineTool() ? p : null, ev) || parkSticker());
+  // a wall, drain or footbridge: the drop is where it starts; it follows the pointer until the click where it ends
+  lineFrom = p;
+  secondClick = false;
+  parkSticker();
+  hud.toast(hud.tapWords('Now click where it ends. Esc or right-click cancels.'));
+}
+// a press without a drag (or Enter / Space on it): build it on the best suggested spot, if the ward has one for this tool
+function placeBest() {
+  const m = markAt[0];
+  if (!m) return hud.toast(hud.tapWords('Drag your drawing onto the map, or click the map where it should go.'));
+  if (g.ink < inkCost(choice.key)) return hud.toast('Not enough ink yet. It refills every second.');
+  const p = { ...m, y: groundAt(g.sim, m.x, m.z) }, at = toScreen(world, p.x, p.y, p.z);
+  let end = isLineTool() ? p : null;
+  if (choice.key === 'drain') {
+    // a drain from the spot to the lowest ground 8 m away, so the water has somewhere to go
+    let low = Infinity;
+    for (let k = 0; k < 16; k++) {
+      const t = (k / 16) * Math.PI * 2, q = { x: Math.round(p.x + Math.cos(t) * 8), z: Math.round(p.z + Math.sin(t) * 8) };
+      if (q.x < 1 || q.z < 1 || q.x > 62 || q.z > 62) continue;
+      const y = groundAt(g.sim, q.x, q.z);
+      if (y < low && check(g, 'drain', p, q).ok) (low = y), (end = { ...q, y });
+    }
+  }
+  tryPlace(p, end, { clientX: at.x, clientY: at.y });
+}
+sticker.addEventListener('click', (e) => e.detail === 0 && choice && placeBest()); // keyboard only: a pointer press is handled on pointerup
+sticker.addEventListener('pointerup', (e) => endDrag(e, false));
+sticker.addEventListener('pointercancel', (e) => endDrag(e, true));
+
+// a click on a red spot moves to the nearest good spot; with none anywhere it builds nothing, spends no ink, and says why
 function tryPlace(a, b, e) {
-  const c = choice, v = check(g, c.key, a, b);
+  const c = choice;
+  let v = check(g, c.key, a, b);
   if (!v.ok) {
-    hud.toast(`${v.why}.`, 3500);
-    sfx.miss?.();
-    return false;
+    // a bad spot moves to the nearest one where it works (said in the build message); only with none anywhere is it refused
+    const near = nearestGood(c.key, a, b);
+    if (!near) {
+      hud.toast(`${v.why}.`, 3500);
+      return false;
+    }
+    [a, b, v] = near;
+    v = { ...v, moved: true };
   }
   if (v.a) a = { ...a, ...v.a }; // snapped: to a family's house, the water, the road
   if (b && v.b) b = { ...b, ...v.b };
@@ -1094,7 +1219,7 @@ function place(a, b, e, v = {}) {
   const { mesh, note } = build(g, c.key, a, b, c.strength, c.strokes);
   note.includes('Combo!') ? sfx.combo() : c.key === 'boat' || c.key === 'drain' ? sfx.splash() : sfx.build();
   const name = c.key === 'decoy' ? `Your ${c.label}` : DRAWABLES[c.key].name;
-  hud.toast(`<b>${name}</b>: ${note}.${v.far ? ' <b>It is too far from the hospital to protect it:</b> to guard it, draw a wall inside the yellow zone next to the flashing sign.' : ''}`);
+  hud.toast(`${v.moved ? '<b>Moved to the nearest spot where it works.</b> ' : ''}<b>${name}</b>: ${note}${/[.…]$/.test(note) ? "" : "."}${v.far ? ' <b>It is too far from the hospital to protect it:</b> to guard it, draw a wall inside the yellow zone next to the flashing sign.' : ''}`);
   flyInk(e.clientX, e.clientY, mesh, pad.snapshot());
   stickOn(g.built.at(-1), c.strokes?.length ? cropInk(c.strokes) : pad.snapshot());
   pad.clear();
@@ -1253,8 +1378,8 @@ function startTutorial() {
 function noToolHint() {
   const want = tutorialWants();
   if (want === 'none') return 'Watch the water for a moment. The next step tells you what to draw.';
-  if (want) return `${DRAWABLES[want].hint} on the notebook first, then click the map.`; // 'Draw a fence': what to draw, not what it becomes
-  return 'Draw something on the notebook first. When the AI names it, click the map to build it.';
+  if (want) return `${DRAWABLES[want].hint} on the notebook first, then drag it onto the map.`; // 'Draw a fence': what to draw, not what it becomes
+  return 'Draw something on the notebook first. When the AI names it, drag your drawing onto the map.';
 }
 
 // which tool the current tutorial step allows ('none' while you watch); null outside the tutorial and in free play
@@ -1284,8 +1409,8 @@ function tutorialStep(what, c) {
       const thing = { wall: 'a fence', drain: 'a river', ladder: 'a ladder', boat: 'a boat' }[want];
       return coach(`That doesn't look like ${thing} yet. Press <b>Clear</b> and trace the grey outline on the notebook.`, 'pad');
     }
-    if (want === 'ladder') return coach(`A <b>ladder</b>, ${sure}. Now <b>click next to the trapped house</b>.`);
-    if (want === 'boat') return coach(`A <b>boat</b>, ${sure}. <b>Click anywhere on the water</b> to launch it. It finds the family by itself.`);
+    if (want === 'ladder') return coach(`A <b>ladder</b>, ${sure}. Now <b>drag your drawing onto the trapped house</b> (or click next to it).`);
+    if (want === 'boat') return coach(`A <b>boat</b>, ${sure}. <b>Drag your drawing onto the water</b> to launch it. It finds the family by itself.`);
     if (want === 'drain') return coach(`A <b>river</b>, ${sure}, so it becomes a <b>storm drain</b>. Start at the <b>blue post in the pool</b> behind your wall and drag out to the <b>blue post on the valley side</b>: the water runs along it, away from the houses.`);
     t.step = 'place';
     coach(`The AI is <b>${sure}</b> that's a fence, so it becomes a <b>sandbag wall</b>. Its other guesses are listed too: click one to use it instead. Now <b>drag from one yellow post to the other, or click one post and then the other</b>.`, 'guesses');
@@ -1312,7 +1437,7 @@ function tutorialStep(what, c) {
     t.step = 'ladder';
     t.trapped = c.house;
     g.paused = true; // no countdown while you learn
-    coach(`<b>${c.house.family} are trapped</b> by water at their door. Draw a <b>ladder</b>, then click next to their house: they'll climb to the roof.`, 'pad');
+    coach(`<b>${c.house.family} are trapped</b> by water at their door. Draw a <b>ladder</b>, then drag it onto their house: they'll climb to the roof.`, 'pad');
   } else if (what === 'roof' && t.step === 'ladder') {
     t.step = 'boat';
     coach(`${c.house.family} are on their roof. But <b>a ladder only buys time</b>: in the real wards the water can keep rising, and a family on a roof still needs a <b>boat</b>. Draw one now.`, 'pad');
@@ -1625,7 +1750,7 @@ function introTool(keys, done) {
   intro = { key: k, next };
   g.ink = INK.max; // a free one, to learn it
   setTrace(k, true);
-  coach(`<b>New tool: ${d.name.toLowerCase()}.</b> ${d.does} ${d.hint} on the notebook (trace the grey outline), then click the map to place it. The storm waits.`, 'pad', null, { label: 'Skip', run: () => ((intro = null), next()) });
+  coach(`<b>New tool: ${d.name.toLowerCase()}.</b> ${d.does} ${d.hint} on the notebook (trace the grey outline), then drag it onto the map. The storm waits.`, 'pad', null, { label: 'Skip', run: () => ((intro = null), next()) });
 }
 
 // The first time you play a ward: what its job is, and what any new tool does.
@@ -2579,6 +2704,7 @@ function frame(now) {
   // while the loading page covers the screen, don't draw the hidden city: the download and AI setup get the whole machine.
   // Drawing starts again once the AI is ready, so shaders compile while the boat is docked, before the page turns.
   if ($('boot') && !$('boot').classList.contains('ready')) return requestAnimationFrame(frame);
+  parkSticker(); // shown only while a named drawing waits to be placed
   tickLook(world.renderer, dt, !reduceMotion && look === 'high'); // outline size and the 8-per-second line boil
   watchFrames(dt);
   idle += dt;
