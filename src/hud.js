@@ -116,7 +116,8 @@ export function showStatus(g) {
   $('hospital-meter').classList.toggle('rising', !g.over && g.sim.time - (g.hospitalRiseAt ?? -1e9) < 1.5); // flashes while water gets in
   const safe = g.groups.filter((f) => SAFE.includes(f.state)).reduce((s, f) => s + f.n, 0);
   const total = g.groups.reduce((s, f) => s + f.n, 0);
-  $('people-count').textContent = `${safe} of ${total}`;
+  const people = `${safe} of ${total}`;
+  if ($('people-count').textContent !== people) $('people-count').textContent = people; // a same-text write still dirties the layout
   $('ink-bar').style.transform = `scaleX(${g.ink / 100})`;
   $('hospital-progress').setAttribute('aria-valuenow', Math.round(g.hospital));
   $('ink-progress').setAttribute('aria-valuenow', Math.round(g.ink));

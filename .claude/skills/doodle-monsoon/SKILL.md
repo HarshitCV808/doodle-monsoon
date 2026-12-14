@@ -40,7 +40,7 @@ To add an object: add the entry and classes in `drawables.js`, a mesh in `object
 
 ## Retraining the sketch model
 1. Download bitmaps with range requests from `https://storage.googleapis.com/quickdraw_dataset/full/numpy_bitmap/<class>.npy` (spaces as `%20`). **The npy header is 80 bytes**: train = bytes `0..80+784*7000-1`, val = bytes `80+784*20000 .. 80+784*21000-1`. The first training run assumed 128 bytes: every image was shifted and wrapped, yet validation still reported ~88% (validation was shifted the same way). Only the real-stroke test exposed it.
-2. `python -u scripts/train_sketch.py <data_dir> <out_dir>` (torch on Apple MPS takes ~5 min; it heats the Mac, which is normal). Copy `sketch.onnx` and `labels.json` into `public/models/`.
+2. `python -u scripts/train_sketch.py <data_dir> <out_dir>` (torch on Apple MPS takes ~5 min; it heats the Mac, which is normal). Copy `sketch.onnx` and `labels.json` into `public/models/`. The offline worker serves `/models/`, `/sounds/` and `/fonts/` from its cache with no refresh, so a changed file needs a new name (e.g. `sketch-v2.onnx`, and update `src/ai.js`) to reach players who visited before.
 3. On the dev server, open `/test.html`. It runs 1,200 held-out **real strokes** (`scripts/fixtures-strokes.json`) through the game's own rasterizer. The last result was 85.5% per class and 88.2% per game object, ~1 ms on CPU. River is the weakest class (that's why squiggle counts as a drain).
 
 ## Tuning the flood

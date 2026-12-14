@@ -1,7 +1,7 @@
 // Self-check for the flood sim. Run: node scripts/sim.test.mjs  (add --tune to print per-level curves)
 import assert from 'node:assert/strict';
 import { createSim, step, totalWater, addBlock, idx, N, depthAt } from '../src/sim.js';
-import { LEVELS, PRACTICE } from '../src/levels.js';
+import { LEVELS, PRACTICE, ENDLESS } from '../src/levels.js';
 import { runBaseline, freshLevel, stormStep, unclog, addSink, TICK } from '../src/storm.js';
 import { lineCells, wardStars, familyTick, snapshot, changes, undoLast } from '../src/game.js';
 import { createDirector, directorStep } from '../src/director.js';
@@ -164,6 +164,26 @@ for (const lv of LEVELS) {
   g.built[0].undo.moved = false;
   sim.time = 11; // past the undo window
   assert.match(undoLast(g).why, /Too late/);
+}
+
+// Endless: the hospital's yard drains are what make a wall ring around it worth building (without them, the rain
+// trapped inside floods it sooner than no wall at all).
+{
+  const h = ENDLESS.hospital, dryFor = (ring, drains) => {
+    const lv = freshLevel(ENDLESS), sim = createSim(lv);
+    if (drains) addSink(sim, h.x, h.z, 3.5, ENDLESS.hospitalDrain, Infinity);
+    if (ring) {
+      const cells = [];
+      for (let k = -5; k <= 5; k++) cells.push(idx(h.x + k, h.z - 5), idx(h.x + k, h.z + 5), idx(h.x - 5, h.z + k), idx(h.x + 5, h.z + k));
+      addBlock(sim, cells, 1.1);
+    }
+    while (sim.time < 300 && depthAt(sim, h.x, h.z, 3.5) < 0.12) { stormStep(sim, lv); step(sim, TICK); }
+    return sim.time;
+  };
+  const open = dryFor(false, true), walled = dryFor(true, true), noDrains = dryFor(true, false);
+  if (process.argv.includes("--tune")) console.log({ open, walled, noDrains });
+  assert.ok(walled > open + 20, `a wall ring keeps the endless hospital dry longer (${walled.toFixed(0)} s vs ${open.toFixed(0)} s)`);
+  assert.ok(walled > noDrains + 20, `the yard drains matter (${walled.toFixed(0)} s vs ${noDrains.toFixed(0)} s)`);
 }
 
 console.log('sim ok');

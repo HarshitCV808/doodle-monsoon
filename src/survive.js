@@ -844,8 +844,6 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const head = new THREE.Vector3(), want = new THREE.Vector3(), dir = new THREE.Vector3(), CAM_MIN = 3;
 export function aimCamera(g, dt, reduceMotion) {
   const p = g.player, cam = g.cam, camera = g.world.camera;
-  // The view only turns when you drag it, or eases slowly round behind you after 1 s of walking straight ahead:
-  // backing up (S) or side-stepping never swings it, so it can't whip round and turn your controls with it.
   // While you walk, the view swings round behind you (most of the way in about 1.5 s); backing up (S) never swings
   // it, so it can't whip round and turn your controls with it. A drag holds the view for 1.5 s.
   const off = wrap(p.heading + Math.PI - cam.yaw);

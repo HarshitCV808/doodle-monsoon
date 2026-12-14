@@ -100,12 +100,13 @@ async function bootGuess(strokes) {
   if (!strokes.length) return void (list.innerHTML = '<li class="boot-wait">Draw anything you like.</li>');
   if (!aiReady) return void (list.innerHTML = '<li class="boot-wait">The AI is still waking up…</li>');
   let res;
+  const n = strokes.length;
   try {
     res = await classify(rasterize(strokes));
   } catch {
     return void (list.innerHTML = '<li class="boot-wait">The AI could not read that one. Try again.</li>');
   }
-  if (bootPad.strokes !== strokes) return; // drawn on again meanwhile
+  if (bootPad.strokes !== strokes || strokes.length !== n) return; // cleared or drawn on again meanwhile
   list.innerHTML = res.ranked.slice(0, 3).filter((r, k) => k === 0 || r.p >= 0.01).map((r) => { // a 0% guess is just noise
     const key = interpret([r]).key;
     return `<li><b>${key ? DRAWABLES[key].name : withA(r.label)}</b>${key ? ` (${r.label})` : ''}<span class="pct">${Math.round(r.p * 100)}%</span></li>`;
@@ -258,8 +259,8 @@ function openTryAI(box) {
 async function tryGuess(strokes) {
   const list = $('try-guesses');
   if (!strokes.length) return void ((list.innerHTML = '<li class="muted">Try a fence, a river, a boat… or a cat.</li>'), ($('try-ms').textContent = ''));
-  const res = await classify(rasterize(strokes));
-  if (tryPad.strokes !== strokes) return; // drawn on again meanwhile
+  const n = strokes.length, res = await classify(rasterize(strokes));
+  if (tryPad.strokes !== strokes || strokes.length !== n) return; // cleared or drawn on again meanwhile
   list.innerHTML = res.ranked.slice(0, 3).map((r) => {
     const k = interpret([r]).key;
     return `<li><b>${r.label}</b>${k ? ` <span class="muted">→ ${DRAWABLES[k].name.toLowerCase()}</span>` : ''} <span class="pct">${Math.round(r.p * 100)}%</span></li>`;
@@ -429,6 +430,7 @@ for (const ev of ['pointerdown', 'keydown'])
   addEventListener(ev, (e) => {
     if (!e.isTrusted || !(demo || replay)) return;
     if (replay) return endReplay();
+    if (e.type === 'keydown' && (e.ctrlKey || e.metaKey || e.altKey || /^(Shift|Control|Alt|Meta|F\d+)$/.test(e.key))) return; // browser shortcuts (F11, reload) still work
     e.preventDefault();
     e.stopPropagation(); // the same key or tap must not also draw, build or open a menu in the fresh ward
     endDemo(!(e.key === 'Escape' || e.target.closest?.('#demo-exit')));
@@ -563,8 +565,8 @@ async function recognise(strokes) {
   if (!aiReady) return;
   const x = rasterize(strokes);
   lastSketch = strokes.map((st) => st.map((p) => [...p]));
-  const res = await classify(x);
-  if (pad.strokes !== strokes) return; // pad changed while we were thinking
+  const n = strokes.length, res = await classify(x);
+  if (pad.strokes !== strokes || strokes.length !== n) return; // cleared or drawn on again while we were thinking
   totals.drawings++;
   totals.ms += res.ms;
   hud.showInference(res.ms);
@@ -2292,7 +2294,7 @@ function showGoals() {
   const job = jobStatus(g), stars = g.level.endless ? null : liveGoals(g);
   const lines = stars ? [...GOAL_LINES, `${g.level.goal.text}${job ? ` (${job})` : ''}`].map((t, k) => [t, stars[k]]) : [[`${g.level.goal.text} (${job})`, true]];
   // on a phone only one line shows (the first goal not yet met, else the ward's own job); '3 goals' opens the rest
-  const lead = Math.max(0, lines.findIndex(([, ok]) => !ok)) || lines.length - 1;
+  const miss = lines.findIndex(([, ok]) => !ok), lead = miss >= 0 ? miss : lines.length - 1;
   const html = lines.map(([t, ok], k) => `<span class="${ok ? 'ok' : ''}${k === lead ? ' lead' : ''}"><i aria-hidden="true">${ok ? '★' : '☆'}</i> ${t}</span>`).join('');
   if (html === goalText) return;
   $('goal').innerHTML = goalText = html;

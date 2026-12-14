@@ -55,6 +55,7 @@ export function createWorld(canvas) {
     camera.lookAt(aimAt);
   };
   world.resize = () => {
+    world.rectNow = null;
     const w = canvas.clientWidth, h = canvas.clientHeight, upright = w / h <= 0.9; // same test as the CSS sheet layout (max-aspect-ratio: 9/10)
     if (renderer.getSize(seen).x !== w || seen.y !== h) renderer.setSize(w, h, false); // a same-size setSize would clear the drawn frame
     camera.aspect = w / h;
@@ -472,6 +473,7 @@ export function render(world, dt, rainAmount) {
   world.flash = Math.max(0, world.flash - dt * 2);
   for (const o of world.objects || []) o.update?.(dt, world.time);
   world.renderer.render(world.scene, world.camera);
+  world.rectNow = null; // the next frame (or a click) measures the canvas afresh
 }
 
 // screen (client px) -> grid cell on the terrain, or null
@@ -487,7 +489,7 @@ export function pick(world, clientX, clientY) {
 // world point -> client px (for the ink flight and floating labels)
 const v = new THREE.Vector3();
 export function toScreen(world, x, y, z) {
-  const r = world.renderer.domElement.getBoundingClientRect();
+  const r = (world.rectNow ||= world.renderer.domElement.getBoundingClientRect()); // read once a frame, not once per tag
   v.set(x, y, z).project(world.camera);
   return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
 }
