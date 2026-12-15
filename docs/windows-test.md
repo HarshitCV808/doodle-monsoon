@@ -30,6 +30,7 @@ Open https://harshitcv808.github.io/doodle-monsoon/
 - [ ] Draw: ______ ms (OpenVINO GPU). Compare backends: screenshot.
 - [ ] On the local link: close the server window. The game falls back to the browser engines by itself; keep playing. (The public https link never uses OpenVINO: https pages can't reach a server on your computer.)
 - [ ] Optional: `start-openvino.bat --device CPU` and note ______ ms.
+- [ ] For the submission's Windows .exe: in `server/`, double-click `build-exe.bat` (5-10 minutes). It writes `server\dist\DoodleMonsoon.exe`, which is the game and the OpenVINO AI in one file. Double-click the exe on this laptop to check it opens the game on **OpenVINO**, then upload that exe to Google Drive (Share: Anyone with the link, Viewer).
 - On an Intel Core Ultra AI PC (what Intel's team uses), the same window prints `NPU` in the device list and runs the model there automatically. This laptop has no NPU, so it uses the GPU.
 
 ## 4. Kiosk (finals table)

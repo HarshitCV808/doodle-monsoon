@@ -413,9 +413,12 @@ async function runDemo() {
   if (ok) {
     say('Rain is filling the low park. Watch the families…');
     if (!(await until(() => g.groups.some((f) => f.state === 'stranded'), 9000)) && live()) {
-      const h = g.groups[0].house; // nobody trapped yet: a cloudburst over the Reddys shows the rescue
-      burst({ x: h.x, z: h.z, r: 4, rate: 0.06, len: 6 });
-      await until(() => g.groups.some((f) => f.state === 'stranded'), 9000);
+      // nobody trapped yet: a cloudburst over the lowest house shows the rescue (the first one could sit high and dry)
+      const h = g.groups.filter((f) => f.state === 'home' && f.house.kind !== 'bus').map((f) => f.house).sort((a, b) => groundAt(g.sim, a.x, a.z) - groundAt(g.sim, b.x, b.z))[0] || g.groups[0].house;
+      burst({ x: h.x, z: h.z, r: 4, rate: 0.1, len: 8 });
+      // wait in storm time, not clock time: a slow laptop runs the storm below real time (the water needs ~8-15 s)
+      const t0 = g.sim.time;
+      await until(() => g.groups.some((f) => f.state === 'stranded') || g.sim.time > t0 + 20, 60000);
     }
     const f = g.groups.find((x) => x.state === 'stranded');
     if (f && live()) await build('ladder', { x: f.house.x + 2, z: f.house.z + 1 }, null, `${f.house.family} are trapped. Draw a ladder: they climb to the roof.`);
@@ -577,11 +580,11 @@ async function recognise(strokes) {
   $('scene').classList.remove('placing'); // nothing to place until the AI names the new drawing
   unfold();
   if (!strokes.length) return showGuesses(null);
-  if (!aiReady) return;
+  if (!aiReady || !g?.level?.tools) return; // no drawing ward yet (still loading, or the on-foot ward)
   const x = rasterize(strokes);
   lastSketch = strokes.map((st) => st.map((p) => [...p]));
   const n = strokes.length, res = await classify(x);
-  if (pad.strokes !== strokes || strokes.length !== n) return; // cleared or drawn on again while we were thinking
+  if (pad.strokes !== strokes || strokes.length !== n || !g?.level?.tools) return; // cleared or drawn on again while we were thinking, or the ward was left
   totals.drawings++;
   totals.ms += res.ms;
   hud.showInference(res.ms);

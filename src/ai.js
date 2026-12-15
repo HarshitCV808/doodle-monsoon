@@ -126,6 +126,9 @@ function runOV(x) {
   return new Promise((resolve) => {
     pending.push(resolve);
     ws.send(x.buffer.slice(0));
+    // a server that stops answering (but never closes) would leave the drawing waiting forever: drop it, and the
+    // close hands every waiting drawing back (null), so classify() falls back to the CPU
+    setTimeout(() => pending.includes(resolve) && ws.close(), 3000);
   });
 }
 

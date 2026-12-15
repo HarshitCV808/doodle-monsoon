@@ -8,7 +8,7 @@ OUT=doodle-monsoon-windows
 TMP=$(mktemp -d)
 mkdir -p "$TMP/$OUT/server"
 cp -R dist "$TMP/$OUT/dist"
-cp server/app.py server/requirements.txt server/start-openvino.bat "$TMP/$OUT/server/"
+cp server/app.py server/requirements.txt server/start-openvino.bat server/build-exe.bat "$TMP/$OUT/server/"
 cp docs/windows-test.md "$TMP/$OUT/README-windows-test.md"
 rm -f "$OUT.zip"
 (cd "$TMP" && zip -qr - "$OUT") > "$OUT.zip"

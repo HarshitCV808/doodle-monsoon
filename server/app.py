@@ -9,6 +9,7 @@ http://127.0.0.1:8765/doodle-monsoon/ and opens it: same origin, so no browser p
 """
 import argparse
 import json
+import sys
 import mimetypes
 import threading
 import time
@@ -30,7 +31,8 @@ mimetypes.add_type("text/javascript", ".mjs")
 mimetypes.add_type("application/wasm", ".wasm")
 mimetypes.add_type("application/json", ".json")
 
-ROOT = Path(__file__).resolve().parent.parent
+# inside DoodleMonsoon.exe (PyInstaller) the game files are unpacked to sys._MEIPASS, with dist/ at its top
+ROOT = Path(getattr(sys, "_MEIPASS", "")) if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"  # the built game (in the Windows download, or after `npm run build`)
 MODEL = next((p for p in (DIST / "models" / "sketch.onnx", ROOT / "public" / "models" / "sketch.onnx") if p.exists()), None)
 GAME_URL = "http://127.0.0.1:{port}/doodle-monsoon/"
