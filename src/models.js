@@ -77,15 +77,18 @@ export function animatePerson(p, t, mode) {
 // ---- vehicles (all face +x) ------------------------------------------------------------------
 const TYRE = '#1d1f21', GLASS = '#22313a';
 
-// a Bengaluru auto-rickshaw: green body, yellow hood, three wheels
+// a Bengaluru auto-rickshaw: green body, yellow canopy on pillars, three wheels. Closed up, so it holds together
+// when you walk right past it in the secret ward (the old one had a roof floating over an open cabin)
 export const autoGeo = () =>
   once('auto', () =>
     mergeGeometries([
-      part(box(1.1, 0.42, 0.78), '#2f9e5a', [0, 0.38, 0]),
-      part(box(0.3, 0.5, 0.5), '#2f9e5a', [0.6, 0.45, 0]), // nose
-      part(box(0.05, 0.36, 0.6), GLASS, [0.72, 0.85, 0]), // windscreen
-      part(box(1.05, 0.08, 0.82), '#f2c230', [-0.05, 1.08, 0]), // hood
-      part(box(0.45, 0.62, 0.82), '#f2c230', [-0.33, 0.8, 0]), // rear canopy
+      part(box(1.1, 0.3, 0.8), '#2f9e5a', [0, 0.32, 0]), // floor and sides
+      part(box(0.28, 0.55, 0.44), '#2f9e5a', [0.55, 0.5, 0]), // front cowl
+      part(box(0.3, 0.12, 0.7), '#3b3f46', [0.12, 0.53, 0]), // seat
+      part(box(0.04, 0.42, 0.62), GLASS, [0.47, 0.95, 0]), // windscreen
+      ...[-0.38, 0.38].map((z) => part(box(0.05, 0.62, 0.05), '#1f2a44', [0.47, 0.78, z])), // front pillars
+      part(box(1.02, 0.1, 0.84), '#f2c230', [-0.03, 1.12, 0]), // canopy roof
+      part(box(0.38, 0.66, 0.82), '#f2c230', [-0.34, 0.78, 0]), // back
       part(wheel(0.17, 0.12), TYRE, [0.62, 0.17, 0]),
       part(wheel(0.17, 0.12), TYRE, [-0.38, 0.17, -0.42]), part(wheel(0.17, 0.12), TYRE, [-0.38, 0.17, 0.42]),
     ]),

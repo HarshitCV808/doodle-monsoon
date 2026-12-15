@@ -292,7 +292,7 @@ export function starsFor({ reached, saved, slips, total = 3 }) {
 const NB = { child: { coat: '#f2b632', scale: 0.85 }, elder: { coat: '#7a5ea8', hair: '#d9d6cf', scale: 1.15 }, adult: { coat: '#3f7fbf', scale: 1.25 } };
 // m (game scale): how close you must be to help someone. Porches and walls keep you up to ~3 m off someone who stands in
 // a doorway or on a ledge, so 2 m left the prompt unreachable from most sides; the height check keeps it to your floor.
-const HELP_R = 3.4, HELP_DY = 1.6;
+const HELP_R = 4.2, HELP_DY = 1.6; // 4.2: a neighbour by a house corner is ~4 m off from the house side
 const FOLLOW_GAP = 1.1; // path distance between people walking in a line
 
 // a speech-bubble sign that floats over a place and shows through buildings (a waypoint). sign.userData.draw(text) repaints it.
@@ -683,7 +683,7 @@ export function startSurvive(world, level, events) {
   buildSafeZones(g);
   buildNeighbours(g);
   buildFx(g);
-  g.props = [...world.props, ...(g.terraceProp ? [g.terraceProp] : []), ...g.neighbours.map((n) => ({ get x() { return n.x; }, get z() { return n.z; }, r: 0.55, mesh: n.mesh }))];
+  g.props = [...world.props, ...(g.terraceProp ? [g.terraceProp] : []), ...g.neighbours.map((n) => ({ get x() { return n.x; }, get z() { return n.z; }, r: 0.95, mesh: n.mesh }))];
   aimStart(g);
   g.mesh.position.set(g.player.x, g.player.y, g.player.z); // in place for the countdown (move() only runs once it ends)
   g.mesh.rotation.y = g.player.heading;
@@ -883,12 +883,50 @@ export function safeTarget(g) {
   let leg = up ? 2 : onStairs ? 1 : 0;
   if (leg < (g.leg || 0) && (g.leg === 2 ? p.y > tz.top - 1.2 : Math.abs(p.x - f.x) < 1.6 && p.z < f.z + 1.4 && p.z > top.z - 1.2)) leg = g.leg;
   g.leg = leg;
+  // to the foot of the stairs round the building, not into its wall: the first corner of the shortest way round
+  const way = leg === 0 ? aroundTerrace(g, p, f) : null;
   const roof = leg === 2 ? { ...roofAt, m: far(p, roofAt) }
     : leg === 1 ? { ...top, m: far(p, top) + far(top, roofAt) }
-    : { x: f.x, z: f.z, m: far(p, f) + far(f, top) + far(top, roofAt) };
+    : { x: way.x, z: way.z, m: way.m + far(f, top) + far(top, roofAt) };
   roof.name = 'Roof';
   const boat = g.boat?.here && { name: 'Boat', x: g.boat.x, z: g.boat.z, m: far(p, g.boat) };
   return boat && boat.m < roof.m ? boat : roof;
+}
+// the apartment block and its stair flight as one box (cells), grown by a step so corners are walkable
+function terraceBox(g) {
+  if (g.terraceBox) return g.terraceBox;
+  const tz = g.terrace, b = g.solids.find((o) => Math.abs(o.x - tz.x) < 0.5 && Math.abs(o.z - tz.z) < 0.5 && !o.thin) || { x: tz.x, z: tz.z, hw: 3, hd: 3 };
+  const x0 = Math.min(b.x - b.hw, tz.foot.x - 0.6), x1 = Math.max(b.x + b.hw, tz.foot.x + 0.6);
+  const z0 = Math.min(b.z - b.hd, tz.landing.z - 0.45), z1 = Math.max(b.z + b.hd, tz.foot.z - 0.75); // the foot stays outside
+  return (g.terraceBox = { x0: x0 - 0.5, x1: x1 + 0.5, z0: z0 - 0.5, z1: z1 + 0.5 });
+}
+// does the segment a-b pass through the box's inside? (slab test, a hair inside so its edges and corners stay free)
+function crosses(B, a, b) {
+  let t0 = 0, t1 = 1;
+  for (const [o, d, lo, hi] of [[a.x, b.x - a.x, B.x0 + 0.05, B.x1 - 0.05], [a.z, b.z - a.z, B.z0 + 0.05, B.z1 - 0.05]]) {
+    if (Math.abs(d) < 1e-9) { if (o <= lo || o >= hi) return false; continue; }
+    let u = (lo - o) / d, v = (hi - o) / d;
+    if (u > v) [u, v] = [v, u];
+    t0 = Math.max(t0, u);
+    t1 = Math.min(t1, v);
+  }
+  return t0 < t1;
+}
+// the next waypoint towards `to` round the box (straight, via one corner, or via two), and the walking distance
+export function aroundTerrace(g, p, to) {
+  const B = terraceBox(g), d = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+  if (!crosses(B, p, to)) return { x: to.x, z: to.z, m: d(p, to) };
+  const cs = [{ x: B.x0, z: B.z0 }, { x: B.x1, z: B.z0 }, { x: B.x1, z: B.z1 }, { x: B.x0, z: B.z1 }];
+  let best = null;
+  for (const c of cs) {
+    if (crosses(B, p, c)) continue;
+    if (!crosses(B, c, to)) { const m = d(p, c) + d(c, to); if (!best || m < best.m) best = { x: c.x, z: c.z, m }; continue; }
+    for (const c2 of cs) if (c2 !== c && (c2.x === c.x || c2.z === c.z) && !crosses(B, c2, to)) {
+      const m = d(p, c) + d(c, c2) + d(c2, to);
+      if (!best || m < best.m) best = { x: c.x, z: c.z, m };
+    }
+  }
+  return best || { x: to.x, z: to.z, m: d(p, to) };
 }
 // the screen angle (clockwise from straight ahead) from the player to a point, for a camera at yaw
 export function bearing(p, t, yaw) {

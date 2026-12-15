@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createSim, N } from '../src/sim.js';
 import { SURVIVE } from '../src/levels.js';
 import { freshLevel, stormStep, TICK } from '../src/storm.js';
-import { waterRules, flowAt, surfaceAt, heightAt, hazardAt, MANHOLE_R, starsFor } from '../src/survive.js';
+import { waterRules, flowAt, surfaceAt, heightAt, hazardAt, MANHOLE_R, starsFor, aroundTerrace } from '../src/survive.js';
 
 // ---- the water rules: depth (m) and flow (m/s) -> how you may move
 const r = waterRules;
@@ -117,4 +117,26 @@ console.log('survive ok');
   now += 60000;
   for (let i = 0; i < 3; i++) win(slow);
   assert.equal(k, 1, 'steps down again once the minute has passed');
+}
+
+// the route arrow goes round the apartment block to the foot of its stairs, never into the wall, and the distance it
+// shows only shrinks as you walk that way
+{
+  const g = { terrace: { x: 52, z: 12, foot: { x: 48.4, z: 16.2 }, landing: { x: 48.4, z: 9.4 } }, solids: [{ x: 52, z: 12, hw: 3, hd: 3 }] };
+  const foot = g.terrace.foot;
+  const open = aroundTerrace(g, { x: 44, z: 20 }, foot);
+  assert.ok(open.x === foot.x && open.z === foot.z && Math.abs(open.m - Math.hypot(4.4, 3.8)) < 1e-9, 'clear view: straight to the foot');
+  const behind = aroundTerrace(g, { x: 58, z: 6 }, foot); // north-east of the block: the foot is on the far side
+  assert.ok(behind.x > 55 && behind.z > 15, `round the east side, got ${JSON.stringify(behind)}`);
+  let p = { x: 58, z: 6 }, last = Infinity;
+  for (let k = 0; k < 200; k++) {
+    const w = aroundTerrace(g, p, foot);
+    assert.ok(w.m <= last + 1e-9, 'the distance never grows while you follow the arrow');
+    last = w.m;
+    const d = Math.hypot(w.x - p.x, w.z - p.z);
+    if (d < 0.3) { if (w.x === foot.x && w.z === foot.z) break; p = { x: w.x, z: w.z }; continue; }
+    p = { x: p.x + ((w.x - p.x) / d) * 0.3, z: p.z + ((w.z - p.z) / d) * 0.3 };
+  }
+  assert.ok(Math.hypot(p.x - foot.x, p.z - foot.z) < 0.5, 'following the arrow reaches the foot of the stairs');
+  console.log('ok - route arrow goes round the apartment block');
 }

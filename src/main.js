@@ -55,7 +55,7 @@ const store = {
 };
 // old saves opened both after a lost Ward 3 (0 stars): lock them again, and replay the reveal when it is really won
 if (!wardsDone()) try { localStorage.removeItem('dm-secret-seen'); } catch { /* private mode */ }
-const totals = { safe: 0, total: 0, saved: 0, drawings: 0, ms: 0 };
+const totals = { drawings: 0, ms: 0 }, wardResults = {};
 
 // ---- AI -------------------------------------------------------------------------------------
 
@@ -449,7 +449,7 @@ $('demo').onclick = runDemo;
 
 // ---- sketch pad -----------------------------------------------------------------------------
 
-const pad = createPad($('pad'), { onStrokesChanged: recognise });
+const pad = createPad($('pad'), { onStrokesChanged: recognise, onLeave: (e) => startDrag(e, true) });
 $('clear').onclick = () => pad.clear();
 // A phone folds the notebook to one bar while you place what you drew, so the map gets the screen. Not at once: the AI
 // names a drawing after every stroke, so it waits until you have stopped drawing for 1.5 s. 'Draw more' unfolds it.
@@ -698,8 +698,12 @@ const routePos = new THREE.BufferAttribute(new Float32Array(6), 3);
 const routeLine = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', routePos), new THREE.LineDashedMaterial({ color: '#f3f6f2', dashSize: 0.8, gapSize: 0.5, depthTest: false }));
 routeLine.frustumCulled = false;
 routeLine.renderOrder = 8;
-flowArrow.visible = routeLine.visible = false;
-world.scene.add(ghostLine, flowArrow, routeLine);
+const snapPos = new THREE.BufferAttribute(new Float32Array(6), 3);
+const snapLine = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', snapPos), new THREE.LineDashedMaterial({ color: '#1f2a44', dashSize: 0.35, gapSize: 0.35, depthTest: false }));
+snapLine.frustumCulled = false;
+snapLine.renderOrder = 8;
+flowArrow.visible = routeLine.visible = snapLine.visible = false;
+world.scene.add(ghostLine, flowArrow, routeLine, snapLine);
 // the hospital side the water comes from (shown while it floods), and the zone where a wall guards that side
 const zone = overlay(flat(new THREE.RingGeometry(HOSP_ZONE[0], HOSP_ZONE[1], 32, 1, -Math.PI / 2, Math.PI)), 0.16, 3);
 const zoneEdge = overlay(flat(new THREE.RingGeometry(HOSP_R - 0.35, HOSP_R + 0.35, 32, 1, -Math.PI / 2, Math.PI)), 0.85, 4);
@@ -732,7 +736,7 @@ lineLen.hidden = true;
 $('labels').append(lineLen, whyTag);
 let shown = null; // the last preview: { ok, why, a, b, ... } from check(), in map cells
 function hideLine() {
-  ghostLine.visible = flowArrow.visible = routeLine.visible = false;
+  ghostLine.visible = flowArrow.visible = routeLine.visible = snapLine.visible = false;
   lineLen.hidden = true;
 }
 function hidePreview() {
@@ -748,7 +752,14 @@ const yAt = (p) => groundAt(g.sim, p.x, p.z);
 function preview(p, from, sx, sy, lift = 26) {
   if (!choice || !p) return hidePreview();
   const key = choice.key, line = isLineTool();
-  const c = (shown = check(g, key, from || p, from ? p : null));
+  let c = check(g, key, from || p, from ? p : null);
+  // a bad spot shows where it would really go: the ghost there in green, a dotted line to it, and the reason
+  const near = !c.ok && key !== 'decoy' && (!line || from) ? snapFor(key, from || p, from ? p : null) : null;
+  if (near) {
+    c = { ...near[2], a: near[0], b: near[1], snapped: true };
+    if (lastSnap?.key !== key || lastSnap.x !== near[0].x || lastSnap.z !== near[0].z) lastSnap = { key, x: near[0].x, z: near[0].z, t: performance.now() };
+  }
+  shown = c;
   const col = c.ok ? OK_COL : BAD_COL;
   for (const m of [ghost, reach, reachEdge, ghostLine, flowArrow]) m.material.color.copy(col);
   const at = c.a && !line ? c.a : p;
@@ -773,9 +784,23 @@ function preview(p, from, sx, sy, lift = 26) {
   // a hospital wall's length and ink go in the verdict: one tag, not two, over the flashing sign
   const len = c.arc && !lineLen.hidden ? ` (${lineLen.textContent})` : '';
   if (c.arc) lineLen.hidden = true;
-  whyTag.textContent = c.why ? `${c.ok ? '✓' : '✗'} ${c.why[0].toUpperCase()}${c.why.slice(1)}${len}` : '';
-  whyTag.hidden = !c.why;
-  whyTag.style.transform = `translate(${sx}px, ${sy - lift}px) translate(-50%, -100%)`;
+  if (c.snapped) {
+    // from the pointer (a line's middle) to where it goes
+    const o = from ? { x: (from.x + p.x) / 2, z: (from.z + p.z) / 2 } : p, t = line && c.b ? { x: (c.a.x + c.b.x) / 2, z: (c.a.z + c.b.z) / 2 } : at;
+    snapPos.setXYZ(0, o.x, yAt(o) + 0.3, o.z);
+    snapPos.setXYZ(1, t.x, yAt(t) + 0.3, t.z);
+    snapPos.needsUpdate = true;
+    snapLine.computeLineDistances();
+    snapLine.visible = true;
+  }
+  const why = c.snapped ? `Goes to the green spot: ${c.why || 'it works there'}` : c.why;
+  whyTag.textContent = why ? `${c.ok ? '✓' : '✗'} ${why[0].toUpperCase()}${why.slice(1)}${len}` : '';
+  whyTag.hidden = !why;
+  // kept on the map: below the status bar and the buttons, inside the sides
+  const f = world.free || { left: 0, top: 0, right: innerWidth }, w = whyTag.offsetWidth / 2;
+  // no room above (a phone's tall status bar): under the drop point instead, never pushed down onto the drawing
+  const h = whyTag.offsetHeight, tx = Math.min(f.right - w - 4, Math.max(f.left + w + 4, sx)), ty = sy - lift >= f.top + h + 6 ? sy - lift : sy + 16 + h;
+  whyTag.style.transform = `translate(${tx}px, ${ty}px) translate(-50%, -100%)`;
 }
 // suggested spots: soft rings where the picked tool would help most. A click or tap on one (or Enter) places it there.
 const marks = Array.from({ length: 4 }, () => {
@@ -1017,7 +1042,7 @@ scene.addEventListener('keydown', (e) => {
     if (isLine && !kbFrom && !check(g, choice.key, p, p).arc) return (kbFrom = p, hud.toast('Now move to where the line ends and press Enter.'));
     if (isLine && kbFrom && Math.hypot(p.x - kbFrom.x, p.z - kbFrom.z) < 1.5) return hud.toast('Move the ring with the arrow keys to where the line ends, then press Enter. Esc cancels.');
     const at = toScreen(world, p.x, p.y, p.z);
-    if (tryPlace(isLine ? kbFrom || p : p, isLine ? p : null, { clientX: at.x, clientY: at.y })) kbFrom = null;
+    if (tryPlace(isLine ? kbFrom || p : p, isLine ? p : null, { clientX: at.x, clientY: at.y }) === true) kbFrom = null;
     return;
   }
   showKbCursor();
@@ -1059,7 +1084,7 @@ function drawGhostLine(c) {
   // its length (one cell, one metre, as the build message says) and its ink cost, by the line's end
   const end = cells.at(-1), at = toScreen(world, end.x, groundAt(g.sim, end.x, end.z) + 1.2, end.z);
   lineLen.textContent = `${cells.length} m, ${inkCost(choice.key)} ink`;
-  lineLen.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, -100%)`;
+  lineLen.style.transform = `translate(${at.x}px, ${Math.max((world.free?.top ?? 0) + 30, at.y)}px) translate(-50%, -100%)`;
   lineLen.hidden = false;
 }
 
@@ -1074,6 +1099,13 @@ function remember(key, at) {
 }
 // The nearest spot to a, within 12 m, where the tool works (game.js check); else the closest suggested spot anywhere (a
 // trapped family for a ladder or boat). A line keeps its length and direction and slides sideways. [a, b, verdict] or null.
+// nearestGood for the preview, once per map cell (it tries up to ~190 spots)
+let snapMemo = null, lastSnap = null; // lastSnap: the green spot last shown, so a build only moves where it was seen
+function snapFor(key, a, b) {
+  const id = `${key} ${a.x} ${a.z} ${b?.x} ${b?.z} ${g.built.length} ${Math.floor(g.sim.time / 2)}`;
+  if (snapMemo?.id !== id) snapMemo = { id, r: nearestGood(key, a, b) };
+  return snapMemo.r;
+}
 function nearestGood(key, a, b) {
   const ok = (p, q) => { const v = check(g, key, p, q); return v.ok ? [v.a ? { ...p, ...v.a } : p, q && v.b ? { ...q, ...v.b } : q, v] : null; };
   const inMap = (p) => p.x >= 1 && p.z >= 1 && p.x <= 62 && p.z <= 62;
@@ -1102,71 +1134,80 @@ function nearestGood(key, a, b) {
   return far ? ok({ ...far, y: groundAt(g.sim, far.x, far.z) }, b ? { ...far, y: groundAt(g.sim, far.x, far.z) } : null) : null;
 }
 
-// ---- drag the drawing onto the map: once the AI names it, the drawing waits on the pad as a sticker. Drag it and drop
-// it on the map (the ghost shows what it will do as you go); a tap on it builds it on the best suggested spot. Clicking
-// the map still works too, and so do the keyboard and the suggested rings. ------------------------------------------
-const sticker = Object.assign(document.createElement('button'), { type: 'button', className: 'drag-sticker', hidden: true });
+// ---- drag the drawing onto the map: once the AI names it, drag the drawing itself off the pad (the stroke that left
+// the pad is taken back, so the guess stays as it was), or drag the small card under the pad. A copy follows the
+// pointer; over the map the ghost shows where it will go (moved to a spot where it works, if need be, with a dotted
+// line to it), and lifting the pointer builds it there. A press on the card builds it on the best suggested spot.
+// Clicking the map, the keyboard and the suggested rings still work. ----------------------------------------------
+const sticker = Object.assign(document.createElement('button'), { type: 'button', className: 'drag-sticker off', tabIndex: -1 });
 sticker.innerHTML = '<img alt="" draggable="false"><span>Drag me onto the map</span>';
 sticker.setAttribute('aria-label', 'Your drawing: drag it onto the map, or press to build it on the best spot');
-document.body.append(sticker);
-let stickFor = null, dragging = null; // the choice the sticker shows; the drag in progress { id, lift, moved }
+document.querySelector('#notebook .pad-wrap').after(sticker);
+const floater = Object.assign(document.createElement('img'), { className: 'drag-float', alt: '', hidden: true, draggable: false });
+document.body.append(floater);
+let stickFor = null, dragging = null; // the choice shown; the drag in progress { id, lift, moved, x, y, at }
 function parkSticker() {
-  const show = mode === 'play' && !!choice && !g?.over && !paused;
-  if (!show && !dragging) return void (sticker.hidden = true);
-  if (stickFor !== choice && choice) {
+  const live = mode === 'play' && !!choice && !g?.over && !paused;
+  if (live && stickFor !== choice) {
     stickFor = choice;
-    sticker.querySelector('img').src = choice.strokes?.length ? cropInk(choice.strokes) : pad.snapshot();
-    sticker.classList.toggle('decoy', choice.key === 'decoy');
+    sticker.querySelector('img').src = floater.src = choice.strokes?.length ? cropInk(choice.strokes) : pad.snapshot();
   }
-  sticker.hidden = false;
-  if (dragging) return;
-  // in the pad's bottom right corner (the rest of the pad stays free to draw again); on a phone with the sheet folded
-  // away, just above the sheet on the left
-  const folded = upright.matches && document.body.classList.contains('folded');
-  const r = folded ? $('notebook').getBoundingClientRect() : $('pad').getBoundingClientRect();
-  const x = folded ? 16 + 56 : r.right - 46, y = folded ? r.top - 64 : r.bottom - 50;
-  sticker.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -50%)`;
+  // the card hides on a folded phone sheet (placing there is a drag from the sheet or a tap on the map) and during a drag
+  const off = !live || !!dragging;
+  if (sticker.classList.contains('off') !== off) (sticker.classList.toggle('off', off), (sticker.tabIndex = off ? -1 : 0));
 }
-const pointOn = (x, y) => document.elementsFromPoint(x, y).find((el) => el !== sticker && !sticker.contains(el) && !el.classList.contains('place-why'));
-sticker.addEventListener('pointerdown', (e) => {
-  if (e.button > 0 || !choice) return;
-  e.preventDefault();
-  try { sticker.setPointerCapture(e.pointerId); } catch {}
-  dragging = { id: e.pointerId, lift: e.pointerType === 'touch' ? 64 : 0, moved: false, x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' };
-});
-sticker.addEventListener('pointermove', (e) => {
+const pointOn = (x, y) => document.elementsFromPoint(x, y).find((el) => el !== floater && !el.classList.contains('place-why'));
+function startDrag(e, moved) {
+  if (e.button > 0 || !choice || dragging || mode !== 'play' || paused || g?.over) return false;
+  dragging = { id: e.pointerId, lift: e.pointerType === 'touch' ? 64 : 0, moved: false, x: e.clientX, y: e.clientY };
+  if (moved) moveDrag(e, true);
+  return true;
+}
+function moveDrag(e, force) {
   if (!dragging || e.pointerId !== dragging.id) return;
-  if (!dragging.moved && Math.hypot(e.clientX - dragging.x, e.clientY - dragging.y) < 6) return;
+  if (!dragging.moved && !force && Math.hypot(e.clientX - dragging.x, e.clientY - dragging.y) < 6) return;
   if (!dragging.moved) {
     dragging.moved = true;
-    sticker.classList.add('dragging');
+    floater.hidden = false;
+    sticker.classList.add('off');
     if (upright.matches) foldNow(); // the map, not the sheet
   }
-  // the drop point is the sticker's pin (its bottom tip), above a finger so the finger never hides it
+  // the drop point is the copy's bottom tip, above a finger so the finger never hides it
   const x = e.clientX, y = e.clientY - dragging.lift;
-  sticker.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
-  const over = pointOn(x, y) === scene, p = over ? pickFor({ clientX: x, clientY: y, pointerType: e.pointerType }) : null;
+  floater.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+  const p = pointOn(x, y) === scene ? pickFor({ clientX: x, clientY: y, pointerType: e.pointerType }) : null;
   dragging.at = p && { x, y, p };
-  if (p) preview(p, null, x, y, 96);
+  if (p) preview(p, null, x, y, 70);
   else hidePreview();
-});
+}
 function endDrag(e, cancel) {
   if (!dragging || e.pointerId !== dragging.id) return;
   const d = dragging;
   dragging = null;
-  sticker.classList.remove('dragging');
+  floater.hidden = true;
   if (cancel || !choice) return hidePreview(), parkSticker();
-  if (!d.moved) return placeBest();
+  if (!d.moved) return parkSticker(), placeBest();
   if (!d.at) return hidePreview(), parkSticker(), hud.toast('Drop it on the map.');
   if (g.ink < inkCost(choice.key)) return hidePreview(), parkSticker(), hud.toast('Not enough ink yet. It refills every second.');
   const { p, x, y } = d.at, ev = { clientX: x, clientY: y };
-  if (g.sim.clog && clearFoam(g, p)) return parkSticker();
+  if (g.sim.clog && clearFoam(g, p)) return hidePreview(), parkSticker();
   if (!isLineTool() || check(g, choice.key, p, p).arc) return void (tryPlace(p, isLineTool() ? p : null, ev) || parkSticker());
   // a wall, drain or footbridge: the drop is where it starts; it follows the pointer until the click where it ends
   lineFrom = p;
   secondClick = false;
   parkSticker();
   hud.toast(hud.tapWords('Now click where it ends. Esc or right-click cancels.'));
+}
+sticker.addEventListener('pointerdown', (e) => {
+  if (!startDrag(e)) return;
+  e.preventDefault();
+  try { sticker.setPointerCapture(e.pointerId); } catch {}
+});
+// the pad holds pointer capture while drawing, so its moves and lifts carry on the drag of the drawing
+for (const el of [sticker, $('pad')]) {
+  el.addEventListener('pointermove', moveDrag);
+  el.addEventListener('pointerup', (e) => endDrag(e, false));
+  el.addEventListener('pointercancel', (e) => endDrag(e, true));
 }
 // a press without a drag (or Enter / Space on it): build it on the best suggested spot, if the ward has one for this tool
 function placeBest() {
@@ -1188,8 +1229,6 @@ function placeBest() {
   tryPlace(p, end, { clientX: at.x, clientY: at.y });
 }
 sticker.addEventListener('click', (e) => e.detail === 0 && choice && placeBest()); // keyboard only: a pointer press is handled on pointerup
-sticker.addEventListener('pointerup', (e) => endDrag(e, false));
-sticker.addEventListener('pointercancel', (e) => endDrag(e, true));
 
 // a click on a red spot moves to the nearest good spot; with none anywhere it builds nothing, spends no ink, and says why
 function tryPlace(a, b, e) {
@@ -1197,10 +1236,18 @@ function tryPlace(a, b, e) {
   let v = check(g, c.key, a, b);
   if (!v.ok) {
     // a bad spot moves to the nearest one where it works (said in the build message); only with none anywhere is it refused
-    const near = nearestGood(c.key, a, b);
+    const near = snapFor(c.key, a, b);
     if (!near) {
       hud.toast(`${v.why}.`, 3500);
       return false;
+    }
+    // never build somewhere the player was not shown: show the green spot first, and build on the next click or tap
+    // (a quick tap shows it on the press: it needs a second tap)
+    if (lastSnap?.key !== c.key || lastSnap.x !== near[0].x || lastSnap.z !== near[0].z || performance.now() - lastSnap.t < 400) {
+      preview(b || a, b && b !== a ? a : null, e.clientX, e.clientY, 78);
+      if (b && b !== a) lineFrom = a; // the next click is this line's end again
+      hud.toast(hud.tapWords('It works at the green spot instead. Click again to build it there.'));
+      return 'shown';
     }
     [a, b, v] = near;
     v = { ...v, moved: true };
@@ -1318,6 +1365,8 @@ function tickStickers() {
       if (r?.width && p.x + 32 > r.left - 4 && p.x - 32 < r.right + 4 && p.y > r.top - 4 && p.y - 64 < r.bottom + 4)
         p.x = p.x - r.left < r.right - p.x ? r.left - 38 : r.right + 38;
     }
+    const f = world.free; // never over the status bar or the buttons (the sticker hangs 64 px above its point)
+    if (f) (p.y = Math.min(f.bottom, Math.max(f.top + 68, p.y))), (p.x = Math.min(f.right - 34, Math.max(f.left + 34, p.x)));
     s.el.style.transform = `translate(${p.x}px, ${p.y}px)`;
   }
 }
@@ -1597,7 +1646,7 @@ const events = {
       sfx.powerDown();
       hud.toast('<b>Power cut.</b> The substation flooded and the ward has gone dark. Hospitals run on backup diesel; homes do not.', 6000);
     }
-    if (what === 'unclog') { showFoam(false); hud.toast('<b>Drain cleared.</b> The water can flow out again.'); }
+    if (what === 'unclog') { showFoam(false); showTodo(); hud.toast(`<b>Drain cleared.</b> The water can flow out again.${s.more ? ' More foam is coming: keep an eye on the drain.' : ''}`); }
     if (what === 'delivered') sfx.saved(), hud.toast(`<b>Medicine delivered to ${s.name}.</b>`), showGoals(); // the goal count moves with the tower's tag
   },
   over: (r) => {
@@ -1891,11 +1940,11 @@ function showResult(r) {
   hud.hideMessages();
   hud.clearTags();
   idle = 0;
-  totals.safe += r.safe;
-  totals.total += r.total;
-  totals.saved += r.saved;
   if (r.level.endless) return showEndless(r);
+  wardResults[r.level.id] = r; // this session's latest result per ward: the campaign line sums all three, once each
   const last = levelIndex === LEVELS.length - 1;
+  const all = LEVELS.map((lv) => wardResults[lv.id]);
+  const campaign = last && all.every(Boolean) ? all.reduce((t, x) => ({ safe: t.safe + x.safe, total: t.total + x.total, saved: t.saved + x.saved }), { safe: 0, total: 0, saved: 0 }) : null;
   const got = r.stars.filter(Boolean).length;
   const key = `dm-stars-${r.level.id}`;
   const best = got > (+store.get(key) || 0); // read before it is overwritten
@@ -1927,7 +1976,7 @@ function showResult(r) {
   ].filter((t, k) => !r.stars[k]);
   $('result-sub').textContent =
     !got ? `No stars yet. To earn one: ${needs[0]}.`
-      : got === 3 ? (last ? `Across all three wards you kept ${totals.safe} of ${totals.total} people safe and avoided about ${hud.rupees(totals.saved)} of damage.` : 'Three stars: you beat the Monsoon AI in this ward.')
+      : got === 3 ? (campaign ? `Across all three wards you kept ${campaign.safe} of ${campaign.total} people safe and avoided about ${hud.rupees(campaign.saved)} of damage.` : 'Three stars: you beat the Monsoon AI in this ward.')
       : `${needs.length > 1 ? 'Two more stars' : 'One more star'}: ${needs.join(', and ')}.`; // the stars above already say how many
   const avg = totals.drawings ? totals.ms / totals.drawings : 0;
   $('result-stats').innerHTML = [
@@ -1957,8 +2006,7 @@ function showResult(r) {
 $('next').onclick = () => {
   if (levelIndex === SECRET) return turnPage('Doodle Monsoon', toTitle);
   if (levelIndex === LEVELS.length) {
-    Object.assign(totals, { safe: 0, total: 0, saved: 0 });
-    go(0);
+      go(0);
   } else go(levelIndex + 1);
 };
 
@@ -2167,6 +2215,9 @@ function openEnter(k) {
   // a first-timer picking a ward gets the practice offer on this same card: one card, one decision
   const first = firstTime(p.i);
   $('enter-first').hidden = $('enter-skip').hidden = !first;
+  // the practice teaches four tools: name the ward's others too, so the card never seems to leave any out
+  const taught = ['wall', 'drain', 'ladder', 'boat'], more = lv.tools ? lv.tools.filter((t) => !taught.includes(t)) : [];
+  $('enter-first').innerHTML = `<b>First time?</b> Try the 2-minute practice: it teaches the wall, drain, ladder and boat that save people.${more.length ? ` This ward also has the ${orList(toolNames(more)).replace(/ or (?=[^,]*$)/, ' and ')}.` : ''}`;
   $('enter-skip').textContent = `Skip to ${p.i === LEVELS.length ? 'the endless storm' : `Ward ${p.i + 1}`}`;
   $('enter-go').textContent = first ? 'Play the practice' : p.i < 0 ? 'Start the practice' : 'Enter ward';
   $('title').inert = true; // Tab stays in the card (and the keydown below wraps it)
@@ -2311,13 +2362,19 @@ function titleFrame(dt) {
   // read the layout once, then write: a read after a write would force a layout per label
   const top = $('title').querySelector('.title-head').getBoundingClientRect().bottom, bottom = $('title').querySelector('.ward-pick').getBoundingClientRect().top;
   const rect = world.renderer.domElement.getBoundingClientRect(), tags = [...$('cloud-tags').children];
-  // a sticker rides on the top-right corner (10 px out, 13 px up): count it on both sides, as the spread centres labels
-  const sizes = tags.map((b) => (b.querySelector('.sticker') ? [b.offsetWidth + 22, b.offsetHeight + 14] : [b.offsetWidth, b.offsetHeight]));
+  // a label and its sticker (★★★, 'next', a best time) are spread as one box: [width, height, centre offset]. The
+  // sticker hangs off the top-right corner and can be wider than a short label such as '???'
+  const sizes = tags.map((b) => {
+    const st = b.querySelector('.sticker'), bw = b.offsetWidth, bh = b.offsetHeight;
+    if (!st) return [bw, bh, 0];
+    const l = Math.min(0, st.offsetLeft), r = Math.max(bw, st.offsetLeft + st.offsetWidth), t = Math.min(0, st.offsetTop);
+    return [r - l + 6, bh - t + 4, (l + r) / 2 - bw / 2];
+  });
   if (closed($('enter'))) diorama.setBand(top + 44, bottom - 10); // the camera frames every cloud and label in this strip (held still while the card is open, so the island stays put behind it)
   // never off screen or under the title: clamp with a small margin (labels hang above their point)
   const spots = tags.map((_, k) => {
-    const at = diorama.labelAt(k, rect), [w, h] = sizes[k];
-    return at && { x: Math.min(innerWidth - w / 2 - 8, Math.max(w / 2 + 8, at.x)), y: Math.min(innerHeight - 8, Math.max(top + h + 4, at.y)), w, h };
+    const at = diorama.labelAt(k, rect), [w, h, dx] = sizes[k];
+    return at && { x: Math.min(innerWidth - w / 2 - 8, Math.max(w / 2 + 8, at.x + dx)), y: Math.min(innerHeight - 8, Math.max(top + h + 4, at.y)), w, h, dx };
   });
   // labels never cover each other: two that overlap are pushed apart, half each, along the shorter overlap
   // (sideways when they sit side by side, up and down when stacked), then kept on screen. A few passes settle six.
@@ -2325,7 +2382,7 @@ function titleFrame(dt) {
   tags.forEach((b, k) => {
     const at = spots[k];
     b.hidden = !at || (titlePages[k]?.lv.survive && diorama.revealing); // behind the camera, or the secret cloud still rolling in
-    if (at) b.style.transform = `translate(${at.x}px, ${at.y}px)`;
+    if (at) b.style.transform = `translate(${at.x - at.dx}px, ${at.y}px)`;
   });
   placeDoodles(diorama.islandRect(rect), spots, top, bottom);
   const base = struck >= 0 && !OLD && diorama.labelAt(struck, rect, -1.1);
@@ -2341,7 +2398,6 @@ function toTitle() {
   closePause();
   countdown = 0;
   showCount('');
-  Object.assign(totals, { safe: 0, total: 0, saved: 0 });
   $('hud').hidden = $('result').hidden = $('coach').hidden = true;
   $('title').hidden = false;
   $('paper').hidden = $('doodles').hidden = false;
@@ -2438,7 +2494,7 @@ function edgeArrows(g) {
   const box = $('sv-edges'), W = innerWidth, H = innerHeight, cx = W / 2, cy = H / 2;
   // the free part of the screen: below the goal line and any pills along the top (phones), left of the
   // gauge and pills on the right (desktop), 60 px in from the other edges
-  const pills = ['sv-gauge', 'sv-nb', 'sv-boat', 'sv-compass'].map((id) => $(id).getBoundingClientRect()).filter((r) => r.width);
+  const pills = ['sv-gauge', 'sv-nb', 'sv-boat', 'sv-compass', 'director', 'sv-prompt'].map((id) => $(id).getBoundingClientRect()).filter((r) => r.width); // the Monsoon AI strip too
   const top = pills.filter((r) => r.bottom < H / 4), side = pills.filter((r) => r.bottom >= H / 4 && r.left > cx);
   // a phone pins them to the very edges (60 px in would put them mid-screen there), and above the stick and buttons
   const inset = W < 600 ? 8 : 60, pad = $('sv-touch').hidden ? null : $('sv-stick').getBoundingClientRect();
@@ -2460,8 +2516,11 @@ function edgeArrows(g) {
     const w = el.offsetWidth, h = el.offsetHeight; // the whole arrow inside the frame, not just its middle
     const at = { x: Math.min(fr.r - w / 2, Math.max(fr.l + (inset > 8 ? -40 : 0) + w / 2, cx + dx / s)), y: Math.min(fr.b - h / 2, Math.max(fr.t + h / 2, cy + dy / s)), w, h };
     // never on the gauge or a pill: step sideways off it (a phone keeps the gauge on the left edge)
-    for (const r of pills) if (Math.abs(r.left + r.width / 2 - at.x) < (r.width + w) / 2 + 4 && Math.abs(r.top + r.height / 2 - at.y) < (r.height + h) / 2 + 4)
-      at.x = r.left + r.width / 2 < cx ? r.right + w / 2 + 8 : r.left - w / 2 - 8;
+    for (const r of pills) if (Math.abs(r.left + r.width / 2 - at.x) < (r.width + w) / 2 + 4 && Math.abs(r.top + r.height / 2 - at.y) < (r.height + h) / 2 + 4) {
+      // a wide strip (the Monsoon AI line) can't be stepped round sideways: go below it
+      if (r.width > W / 3) at.y = r.bottom + h / 2 + 8;
+      else at.x = r.left + r.width / 2 < cx ? r.right + w / 2 + 8 : r.left - w / 2 - 8;
+    }
     // never on top of another arrow: step down (or up, at the bottom) until clear
     for (let i = 0; i < 4 && shown.some((o) => Math.abs(o.x - at.x) < (o.w + at.w) / 2 && Math.abs(o.y - at.y) < (o.h + at.h) / 2 + 4); i++) at.y += at.y > H - 100 ? -(at.h + 6) : at.h + 6;
     shown.push(at);

@@ -272,8 +272,8 @@ export function jobStatus(g) {
 export function clearFoam(g, p) {
   const c = g.sim.clog;
   if (!c || Math.hypot(p.x - c.x, p.z - c.z) > 6) return false;
-  unclog(g.sim);
-  g.events.site?.('unclog', c);
+  unclog(g.sim, g.sim.time);
+  g.events.site?.('unclog', { ...c, more: g.level.twists?.some((t) => t.clog && !t.fired) });
   return true;
 }
 

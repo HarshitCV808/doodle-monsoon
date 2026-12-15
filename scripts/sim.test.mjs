@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createSim, step, totalWater, addBlock, idx, N, depthAt } from '../src/sim.js';
 import { LEVELS, PRACTICE, ENDLESS } from '../src/levels.js';
-import { runBaseline, freshLevel, stormStep, unclog, addSink, TICK } from '../src/storm.js';
+import { runBaseline, freshLevel, stormStep, unclog, addSink, TICK, FOAM_GAP } from '../src/storm.js';
 import { lineCells, wardStars, familyTick, snapshot, changes, undoLast, forecastSub, update, hospitalWall, check } from '../src/game.js';
 import { createDirector, directorStep } from '../src/director.js';
 
@@ -105,7 +105,20 @@ for (const lv of LEVELS) {
   const s = run(silk, road);
   assert.ok(s.worst > 0.45, `the ambulance road floods when idle (${s.worst.toFixed(2)} m)`);
   const b = run(bel, () => 0);
-  assert.ok(b.twists === 3 && b.sim.clog, 'Bellandur clogs its drain and surges');
+  assert.ok(b.twists === 2 && b.sim.clog, 'Bellandur clogs its drain and surges (no second pile while the first is still there)');
+  // foam cleared just before the second pile is due: the next one waits at least FOAM_GAP seconds
+  for (const clearAt of [40, 70]) {
+    const lv = freshLevel(bel), sim = createSim(lv);
+    let piled = null;
+    for (let k = 0; k < bel.duration / TICK; k++) {
+      if (sim.clog && sim.time >= clearAt && sim.time < clearAt + TICK) unclog(sim, sim.time);
+      const had = !!sim.clog;
+      stormStep(sim, lv);
+      if (!had && sim.clog && sim.time > 30) piled ??= sim.time;
+    }
+    const due = Math.max(72, clearAt + FOAM_GAP);
+    assert.ok(piled >= due - TICK && piled < due + 1, `cleared at ${clearAt} s: the next pile comes at ${piled?.toFixed(1)} s, not before ${due} s`);
+  }
   unclog(b.sim);
   assert.ok(!b.sim.clog && b.sim.sink[idx(bel.outlets[0].x, bel.outlets[0].z)] > 0.5, 'clearing the foam restores the outlet');
 }

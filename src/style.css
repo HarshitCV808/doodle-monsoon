@@ -85,6 +85,8 @@ button { touch-action: manipulation; }
 @media (prefers-reduced-motion: no-preference) { #hospital-meter.rising { animation: meter-flash 0.8s steps(2, jump-none) infinite; } }
 @keyframes meter-flash { 50% { outline-color: transparent; } }
 #people-count { font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+.meters, .meter { flex: none; } /* 'People safe' over '22 of 22': two lines, never squeezed to four */
+.meter > div { white-space: nowrap; }
 
 /* ---- the notebook ---- */
 #notebook {
@@ -564,7 +566,9 @@ button { touch-action: manipulation; }
   .todo li:nth-child(n + 2) { display: none; } /* the most urgent thing only: the sheet is small */
   .pad-wrap { grid-column: 1; grid-row: 2 / span 3; width: max(200px, min(54vw, 30vh)); }
   #guesses, .build-hint, .pad-foot { grid-column: 2; margin-left: 0; }
-  .trace-bar { grid-column: 1 / -1; grid-row: 5; margin: 8px 0 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-right: 24px;
+  .drag-sticker { grid-column: 1; grid-row: 5; margin: 6px 0 0; justify-self: start; }
+  .drag-sticker.off, body.folded .drag-sticker { display: none; }
+  .trace-bar { grid-column: 1 / -1; grid-row: 6; margin: 8px 0 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-right: 24px;
     mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); } /* 7-8 tools scroll sideways; the fade says there is more */
   .trace-bar button { flex: none; }
   .trace-bar::before { display: none; }
@@ -593,8 +597,8 @@ button { touch-action: manipulation; }
   .meter-label { font-size: 0.75rem; }
   .coach { left: 10px; right: 10px; top: calc(var(--status-h, 96px) + 8px); bottom: auto; width: auto; max-height: max(160px, calc(100dvh - var(--status-h, 96px) - var(--sheet-h, 240px) - 20px)); overflow: auto; z-index: 3; } /* always above the sheet, so its buttons are never under it */
   .coach p { font-size: 1.02rem; }
-  .toast { bottom: auto; top: calc(var(--status-h, 96px) + 8px); min-width: 0; max-width: calc(100vw - 24px); }
-  .director { top: auto; bottom: calc(var(--sheet-h, 240px) + 12px); max-width: calc(100vw - 24px); } /* just above the notebook sheet (measured in world.resize), clear of the toast */
+  .toast { top: auto; bottom: calc(var(--sheet-h, 240px) + 8px); min-width: 0; max-width: calc(100vw - 24px); } /* a bar at the bottom of the map, never over the status bar */
+  .director { bottom: auto; top: calc(var(--status-h, 96px) + 8px); max-width: calc(100vw - 24px); } /* under the status bar, clear of the toast */
   .title-card h1 { font-size: clamp(2.2rem, 11vw, 3rem); }
   .tagline { font-size: 1.05rem; }
   .ward-card { width: calc(100vw - 24px); grid-template-columns: 1fr; padding: 10px 14px 12px 26px; }
@@ -760,17 +764,16 @@ html.style-old #grain { display: none; }
 /* the wall/drain preview: its length and ink cost by the end of the line */
 .line-len { position: absolute; left: 0; top: 0; padding: 3px 9px; border-radius: 8px; background: #1f2a44; color: #fff; font-size: 0.88rem; font-weight: 700; white-space: nowrap; pointer-events: none; }
 /* the named drawing as a sticker on the pad: drag it onto the map. It lifts while dragged; its bottom tip is the drop point */
-.drag-sticker { position: fixed; left: 0; top: 0; z-index: 8; display: grid; justify-items: center; gap: 2px; width: 112px; padding: 8px 6px 6px; border: 2px solid #1f2a44; border-radius: 10px; background: #fffbe8; color: #1f2a44; box-shadow: 0 6px 0 #b8901c, 0 10px 22px rgba(0, 0, 0, 0.3); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; animation: sticker-in 220ms var(--ease-out); }
-.drag-sticker[hidden] { display: none; }
-.drag-sticker img { width: 72px; height: 72px; pointer-events: none; }
-.drag-sticker span { font: 700 0.8rem/1.15 system-ui, sans-serif; text-align: center; }
-.drag-sticker.dragging { cursor: grabbing; width: 84px; padding: 4px; opacity: 0.92; box-shadow: 0 12px 24px rgba(0, 0, 0, 0.35); animation: none; }
-.drag-sticker.dragging img { width: 56px; height: 56px; }
-.drag-sticker.dragging span { display: none; }
-.drag-sticker.dragging::after { content: ''; position: absolute; left: 50%; bottom: -9px; width: 14px; height: 14px; background: #fffbe8; border: 2px solid #1f2a44; border-top: 0; border-left: 0; transform: translateX(-50%) rotate(45deg); }
+.drag-sticker { display: flex; align-items: center; gap: 8px; margin: 6px 0 0 24px; padding: 3px 10px 3px 3px; border: 2px solid #1f2a44; border-radius: 10px; background: #fffbe8; color: #1f2a44; box-shadow: 0 3px 0 #b8901c; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.drag-sticker.off { visibility: hidden; } /* keeps its row, so the pad never jumps when a drawing is named */
+.drag-sticker:active { cursor: grabbing; translate: 0 1px; box-shadow: 0 2px 0 #b8901c; }
+.drag-sticker img { width: 40px; height: 40px; flex: none; pointer-events: none; }
+.drag-sticker span { font: 700 0.85rem/1.15 system-ui, sans-serif; }
 .drag-sticker:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
-@keyframes sticker-in { from { opacity: 0; scale: 0.9; } }
-@media (prefers-reduced-motion: reduce) { .drag-sticker { animation: none; } }
+/* the copy of the drawing that follows the pointer: its bottom edge is where it lands */
+.drag-float { position: fixed; left: 0; top: 0; z-index: 9; width: 60px; height: 60px; padding: 3px; border: 2px solid #1f2a44; border-radius: 10px; background: #fffbe8; box-shadow: 0 10px 22px rgba(0, 0, 0, 0.35); opacity: 0.92; pointer-events: none; }
+.drag-float[hidden] { display: none; }
+#pad.lifting { cursor: grabbing; }
 /* the placing ghost's one-line verdict, above the pointer (well above a finger): green will work, red won't */
 .place-why { position: absolute; left: 0; top: 0; z-index: 3; max-width: min(320px, 70vw); padding: 4px 10px; border-radius: 8px; border: 2px solid #1f2a44; background: #fff; color: #1f2a44; font-size: 0.88rem; font-weight: 700; line-height: 1.25; pointer-events: none; }
 .place-why.ok { background: #d9f5e1; }

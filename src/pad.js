@@ -1,7 +1,7 @@
 // The notebook sketch pad. Ink follows the pointer 1:1 (coalesced events, no smoothing lag);
 // a pause after lifting the pen asks the model what it is.
 
-export function createPad(canvas, { onStrokesChanged }) {
+export function createPad(canvas, { onStrokesChanged, onLeave = () => false }) {
   const g = canvas.getContext('2d');
   let strokes = [], cur = null, dpr = 1, timer = 0;
 
@@ -52,6 +52,14 @@ export function createPad(canvas, { onStrokesChanged }) {
   });
   canvas.addEventListener('pointermove', (e) => {
     if (!cur) return;
+    // a stroke that runs off the pad with a named drawing on it is a drag of that drawing: the stroke is taken back
+    const r = canvas.getBoundingClientRect(), [px, py] = pt(e);
+    if ((px < -8 || py < -8 || px > r.width + 8 || py > r.height + 8) && onLeave(e)) {
+      strokes.pop();
+      cur = null;
+      redraw();
+      return;
+    }
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
     for (const ce of evs) {
       const p = pt(ce), last = cur[cur.length - 1];

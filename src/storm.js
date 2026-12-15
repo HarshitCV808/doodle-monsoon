@@ -27,6 +27,8 @@ export function stormStep(sim, level) {
   const fired = [];
   for (const tw of level.twists || []) {
     if (tw.fired || t < tw.at) continue;
+    if (tw.clog && sim.clog) { tw.fired = true; continue; } // still there: no new pile to announce
+    if (tw.clog && t - (sim.clearedAt ?? -1e9) < FOAM_GAP) continue; // never right after one is cleared: it waits
     tw.fired = true;
     for (const b of tw.bursts || []) sim.bursts.push({ ...b, t: b.len });
     if (tw.surge && sim.inflow) sim.inflow.rate = tw.surge;
@@ -47,9 +49,11 @@ export function clog(sim, o) {
   });
   sim.clog = { x: o.x, z: o.z, cells };
 }
-export function unclog(sim) {
+export const FOAM_GAP = 10; // s: at least this long between clearing foam and the next pile
+export function unclog(sim, t) {
   for (const [i, s] of sim.clog?.cells || []) sim.sink[i] = s;
   sim.clog = null;
+  sim.clearedAt = t;
 }
 
 export function freshLevel(level) {
