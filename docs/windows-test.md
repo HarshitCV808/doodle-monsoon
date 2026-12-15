@@ -1,8 +1,8 @@
-# Windows test checklist (Intel Core i5-12450H laptop)
+# Windows test checklist (Intel Core i5-13420H laptop)
 
 The rules say development, testing and the demo must happen on an Intel Windows PC. Do this on the laptop at least once before submitting (15 Dec, 12 PM) and again the evening before the finals (17 Dec). Write down every number. They go into the form's "How did Intel technology boost your game?" answer.
 
-The laptop: Intel Core i5-12450H (12th gen, 8 cores), Intel UHD Graphics (Xe), no NPU.
+The laptop: Intel Core i5-13420H (13th gen, 8 cores), Intel UHD Graphics (Xe), no NPU.
 
 ## Before you start
 - [ ] Windows updated, Intel graphics driver updated (Intel Driver & Support Assistant).

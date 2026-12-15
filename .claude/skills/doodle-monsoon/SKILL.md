@@ -107,7 +107,7 @@ To add an object: add the entry and classes in `drawables.js`, a mesh in `object
 - Commit attribution follows the session's instructions. The gh token lacks the `workflow` scope, so there's no GitHub Actions.
 
 ## Windows Intel laptop
-Target: Intel Core i5-12450H, Intel UHD (Xe) graphics, no NPU. The full checklist is in `docs/windows-test.md`; teammates follow it. Numbers from it (ms per backend, fps) go into the submission form and the pitch.
+Target: Intel Core i5-13420H, Intel UHD (Xe) graphics, no NPU. The full checklist is in `docs/windows-test.md`; teammates follow it. Numbers from it (ms per backend, fps) go into the submission form and the pitch.
 
 ## Trailer (≤ 1.5 min, ≤ 100 MB; made by the user and Claude)
 Record on the Intel laptop at 1080p (Xbox Game Bar: Win+Alt+R), no voice-over needed, captions on screen:
