@@ -932,13 +932,13 @@ function familyAt(e) {
   }
   return best;
 }
-// the practice's guide posts stand 2.5 m tall: a click anywhere on one (its top hits the ground behind it, and after a
-// Q/E turn that lands off to the side) means its foot
+// the practice's guide pins stand about 4 m tall: a click anywhere on one (its head hits the ground behind it, and
+// after a Q/E turn that lands off to the side) means its foot
 function postAt(e) {
-  if (!tutorial || !posts?.visible || !choice) return null; // a click anywhere on a post means its foot
-  for (const m of posts.children) {
+  if (!tutorial || !posts?.visible || !choice) return null; // a click anywhere on a pin means its foot
+  for (const m of posts.userData.pins) {
     const foot = groundAt(g.sim, m.position.x, m.position.z);
-    const a = toScreen(world, m.position.x, foot, m.position.z), b = toScreen(world, m.position.x, foot + 5, m.position.z);
+    const a = toScreen(world, m.position.x, foot, m.position.z), b = toScreen(world, m.position.x, foot + 4.4, m.position.z);
     const dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((e.clientX - a.x) * dx + (e.clientY - a.y) * dy) / (dx * dx + dy * dy || 1)));
     if (Math.hypot(e.clientX - a.x - t * dx, e.clientY - a.y - t * dy) < 28) return { x: m.position.x, z: m.position.z, y: foot };
   }
@@ -1405,24 +1405,38 @@ function coach(html, spot, go, alt) {
 }
 
 const clearSpot = () => document.querySelectorAll('.spotlight').forEach((e) => e.classList.remove('spotlight'));
-// tall, and drawn over the water, so a post standing in a pool still shows
-const POST = [new THREE.CylinderGeometry(0.4, 0.4, 5, 8), new THREE.MeshBasicMaterial({ color: '#f2c230', depthTest: false, transparent: true })];
+// guide pins: a map pin in a ring on the ground, inked like the stickers, joined by a dotted path. Drawn over the
+// water (no depth test), so the pin standing in a pool still shows
+const PIN = new THREE.MeshBasicMaterial({ color: '#f2c230', depthTest: false, transparent: true });
+const PIN_INK = new THREE.MeshBasicMaterial({ color: '#1f2a44', depthTest: false, transparent: true, side: THREE.BackSide });
+const PIN_GEO = { head: new THREE.SphereGeometry(0.45, 16, 12), tip: new THREE.ConeGeometry(0.3, 1.2, 12).rotateX(Math.PI).translate(0, 0.6, 0), ring: new THREE.RingGeometry(0.75, 1.0, 28).rotateX(-Math.PI / 2) };
+function makePin() {
+  const pin = new THREE.Group(), head = new THREE.Group();
+  const part = (geo, mat, order, scale = 1) => { const m = new THREE.Mesh(geo, mat); m.renderOrder = order; m.scale.setScalar(scale); return m; };
+  head.add(part(PIN_GEO.tip, PIN_INK, 4, 1.12), part(PIN_GEO.tip, PIN, 5), part(PIN_GEO.head, PIN_INK, 4, 1.15), part(PIN_GEO.head, PIN, 5));
+  head.children[2].position.y = head.children[3].position.y = 1.5;
+  const ring = part(PIN_GEO.ring, PIN, 3);
+  ring.position.y = 0.06;
+  pin.add(ring, head);
+  pin.userData.head = head;
+  pin.scale.setScalar(1.8); // readable from the default camera
+  return pin;
+}
 
 function startTutorial() {
   tutorial = { step: 'draw' };
   g.paused = true;
   // the practice ward reports to the tutorial instead of the usual toasts and result screen
   g.events = { ...events, family: (f, what) => (familySound(what), tutorialStep(what, f)), over: practiceOver };
-  // two yellow posts show where the wall should go
-  POST[1].color.set('#f2c230');
+  // two yellow pins show where the wall should go
   posts = new THREE.Group();
-  for (const p of [g.level.guide.from, g.level.guide.to]) {
-    const m = new THREE.Mesh(...POST);
-    m.renderOrder = 4;
-    m.position.set(p.x, groundAt(g.sim, p.x, p.z) + 2.5, p.z);
-    posts.add(m);
-  }
+  const path = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(6, 3)), new THREE.LineDashedMaterial({ color: '#1f2a44', dashSize: 0.5, gapSize: 0.35, depthTest: false }));
+  path.renderOrder = 3;
+  path.frustumCulled = false;
+  posts.userData = { pins: [makePin(), makePin()], path };
+  posts.add(...posts.userData.pins, path);
   world.layer.add(posts);
+  showPosts(g.level.guide);
   coach('Rain is about to pour down this valley onto <b>the Lees</b>. Draw a <b>fence</b> on the notebook: two long lines across and a few posts. (About 2 minutes: wall, drain, ladder, boat.)', 'pad');
 }
 
@@ -1532,11 +1546,15 @@ function practiceMiss(key, a, b) {
 }
 
 function showPosts(guide, color = '#f2c230') {
-  POST[1].color.set(color); // yellow for the wall, blue for the drain: each step has its own markers
-  posts.children.forEach((m, k) => {
+  PIN.color.set(color); // yellow for the wall, blue for the drain: each step has its own markers
+  const { pins, path } = posts.userData, pos = path.geometry.attributes.position;
+  pins.forEach((m, k) => {
     const p = k ? guide.to : guide.from;
-    m.position.set(p.x, groundAt(g.sim, p.x, p.z) + 2.5, p.z);
+    m.position.set(p.x, groundAt(g.sim, p.x, p.z), p.z);
+    pos.setXYZ(k, p.x, m.position.y + 0.15, p.z);
   });
+  pos.needsUpdate = true;
+  path.computeLineDistances();
   posts.visible = true;
 }
 
@@ -2796,6 +2814,7 @@ function frame(now) {
   if (mode === 'replay') replayFrame(dt);
   syncWater(world, g.sim, dt);
   tickStickers();
+  if (posts?.visible && !reduceMotion) for (const m of posts.userData.pins) m.userData.head.position.y = 0.12 * Math.sin(performance.now() / 320); // the pins bob gently
   if (mode === 'play') {
     hud.showStatus(g);
     const canUndo = !tutorial && !demo && !g.over && g.built.length > 0 && g.sim.time - g.built.at(-1).at <= UNDO_WINDOW;
@@ -2904,4 +2923,4 @@ function handOver() {
 }
 
 // dev-only handle for playtests and trailer capture (stripped from production builds)
-if (import.meta.env.DEV) window.__dm = { world, pad, diorama, pickAt: (x, y) => pick(world, x, y), get look() { return look; }, get quality() { return quality; }, bolt: (...a) => bolt(...a), get g() { return g; }, get tutorial() { return tutorial; }, build: (...a) => build(g, ...a), play, update: (dt) => update(g, dt), step: (...a) => tutorialStep(...a), pick: (label, p = 0.9) => select([{ label, p }], 0), get choice() { return choice; }, safeTarget: () => safeTarget(g) };
+if (import.meta.env.DEV) window.__dm = { world, pad, diorama, pickAt: (x, y) => pick(world, x, y), get look() { return look; }, get quality() { return quality; }, bolt: (...a) => bolt(...a), get g() { return g; }, get tutorial() { return tutorial; }, build: (...a) => build(g, ...a), play, update: (dt) => update(g, dt), step: (...a) => tutorialStep(...a), pick: (label, p = 0.9) => select([{ label, p }], 0), get choice() { return choice; }, safeTarget: () => safeTarget(g), screen: (p) => toScreen(world, p.x, groundAt(g.sim, p.x, p.z), p.z) };
