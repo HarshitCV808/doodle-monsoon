@@ -49,6 +49,16 @@ How it's measured in the game:
 - **Sketch AI panel** (bottom left): the engine in use, milliseconds per drawing, a timing graph, frame rate, and **Compare backends**, which times each engine on the same drawing.
 - **Where your drawings ran:** every result screen times *your own last drawing* on every engine, and **Test the AI** on the title does the same.
 
+Measured with **Compare backends** on our demo laptop (Intel Core i5-13420H, Intel UHD Graphics, OpenVINO 2026.5.1), with the panel showing 60 fps:
+
+| Engine | Time per drawing |
+|---|---|
+| CPU (WebAssembly) | 2.30 ms |
+| OpenVINO on the Intel GPU, including the trip to the local server and back | 5.10 ms |
+| Intel GPU (WebGPU) | 51.80 ms |
+
+The model is so small that the CPU is quickest from pen to answer. These are from one run on one laptop, which has no NPU.
+
 On the public link the game uses CPU and GPU. Web pages served over https can't reach a server on your computer, so OpenVINO is used when the game is opened from the local server (`http://127.0.0.1:8765/doodle-monsoon/`), which is how we demo it on our Intel laptop.
 
 ## Run it on Windows (Intel laptop)
@@ -62,6 +72,8 @@ Open https://harshitcv808.github.io/doodle-monsoon/ in Chrome or Edge. Nothing t
 3. Double-click `server\start-openvino.bat`. The first run installs OpenVINO, FastAPI and NumPy into `server\.venv` (a few minutes, needs internet once).
 4. The window prints the devices OpenVINO found (for example `['CPU', 'GPU']`, or `['CPU', 'GPU', 'NPU']` on a Core Ultra AI PC) and the device the model runs on: the NPU if there is one, else the GPU, else the CPU. If a device fails to load, it moves on to the next one. It opens the game at **http://127.0.0.1:8765/doodle-monsoon/**. The Sketch AI panel shows **OpenVINO**.
 5. To pick the device: `start-openvino.bat --device CPU` (or `GPU`, `NPU`, `AUTO`). Close the window to stop the server; the game then falls back to the browser engines on its own.
+
+**Make a single .exe (optional).** From the same unzipped folder on a Windows PC, double-click `server\build-exe.bat` (5-10 minutes, needs Python and internet). When the window says **Built**, press any key to close it. The game and the OpenVINO AI are now in one file, `server\dist\DoodleMonsoon.exe`: double-click it to start the AI and open the game. The PC that runs the .exe doesn't need Python.
 
 A full test checklist for the demo laptop is in [docs/windows-test.md](docs/windows-test.md).
 
